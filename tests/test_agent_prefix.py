@@ -32,7 +32,13 @@ def test_no_prefix_outside_forethought(tmp_path, monkeypatch):
     (tmp_path / "forethought-other").mkdir()
     monkeypatch.chdir(tmp_path / "forethought-other")
     assert agent_prefix.apply("Hola", None, "t") == "Hola"
-    assert agent_prefix.apply("[agent] Hola", None, "t") == "Hola"
+
+
+def test_typed_prefix_is_kept_outside_forethought(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent_prefix, "FORETHOUGHT", tmp_path / "forethought")
+    monkeypatch.chdir(tmp_path)
+    assert agent_prefix.apply("[agent] Hola", None, "t") == "[agent] Hola"
+    assert agent_prefix.apply("[agent] Hola", None, "t", True) == "Hola"
 
 
 def test_programmatic_send_goes_unprefixed(in_forethought):

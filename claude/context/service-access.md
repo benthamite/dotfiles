@@ -131,7 +131,8 @@ invoked that names the message. Run in `~/repos/forethought` or below,
 `wa-send`, `slack.py send` and `gmail.py send|reply` add the `[agent] ` prefix
 themselves (`claude/bin/agent_prefix.py`; rule in that folder's `AGENTS.md`);
 elsewhere they send no prefix, except that `slack.py` and `copy-slack-draft`
-add it to anything posted to the forethought workspace. Pass `--programmatic`
+add it to anything posted to the forethought workspace, and that a text you
+start with `[agent] ` because Pablo asked for the prefix keeps it (2026-11-24). Pass `--programmatic`
 when a skill step or other programmatic path sends the message (2026-11-02),
 and `--reviewed
 FILE` only for text Pablo approved in a review file: the tool checks

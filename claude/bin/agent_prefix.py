@@ -6,7 +6,9 @@ Forethought destination (the forethought Slack workspace), a message starts with
 "[agent] " only when Pablo asked an agent, in an interactive session, to send
 it.  A message sent as a step of a skill or another programmatic path, and text
 Pablo approved in a review file, go out under his own name.  Outside that folder
-no message carries the prefix.  The send paths of wa-send, slack.py, gmail.py
+no message carries the prefix by default, but one the agent typed at the start
+of the text, because Pablo asked for it, is kept (2026-11-24: a FIAS message he
+wanted marked went out unmarked).  The send paths of wa-send, slack.py, gmail.py
 and copy-slack-draft call `apply`.  Within Forethought the prefix is the default
 because interactive sends are free-form, while each programmatic send has its
 command written down: --programmatic omits the prefix.  Everywhere, with
@@ -43,7 +45,8 @@ def apply(text: str, reviewed: str | None, tool: str,
     FORETHOUGHT true says the message goes to a Forethought destination, which
     brings it under the rule wherever the tool runs.
     """
-    body = text[len(PREFIX):] if text.startswith(PREFIX) else text
+    typed = text.startswith(PREFIX)
+    body = text[len(PREFIX):] if typed else text
     if programmatic:
         if reviewed:
             sys.exit(f"{tool}: --programmatic and --reviewed are alternatives; "
@@ -67,4 +70,4 @@ def apply(text: str, reviewed: str | None, tool: str,
                      "comment from Pablo ({>>...<<}); send it before removing his "
                      "comment, or without --reviewed")
         return body
-    return PREFIX + body if forethought or _in_forethought() else body
+    return PREFIX + body if typed or forethought or _in_forethought() else body

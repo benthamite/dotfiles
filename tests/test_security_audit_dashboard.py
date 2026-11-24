@@ -1,0 +1,482 @@
+"""Tests for the security-audit dashboard. Synthetic fixtures only."""
+
+import http.client
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SKILLS = [ROOT / "macos" / tool / "skills" / "security-audit" for tool in (".claude", ".codex")]
+SCRIPT = SKILLS[0] / "scripts" / "dashboard.py"
+REFERENCES = SKILLS[0] / "references"
+DOMAIN_REFERENCES = ("agents.md", "secrets.md", "supply-chain.md", "machine.md", "accounts.md", "habits.md")
+# Headings of the domain references that describe no check of their own.
+NON_CHECK_HEADINGS = {
+    "Reference maintenance", "Severity guidance", "How to ask", "Reporting", "Account tiers",
+}
+
+CATALOG = {"version": 1, "items": [
+    {"id": "machine.disk", "domain": "machine", "group": "Platform", "title": "Encrypt the disk",
+     "why": "A stolen Mac is unreadable.", "checklist": [], "kind": "check", "read": "script",
+     "requires": [], "fix": "manual-only", "ref": "machine.md#Platform controls"},
+    {"id": "machine.guest", "domain": "machine", "group": "Platform", "title": "Turn off the guest account",
+     "why": "Nobody signs in without a password.", "checklist": [], "kind": "check", "read": "script",
+     "requires": [], "fix": "prepared", "ref": "machine.md#Platform controls"},
+    {"id": "machine.cleanup", "domain": "machine", "group": "Apps", "title": "Remove stale launch items",
+     "why": "Less code runs at login.", "checklist": [], "kind": "check", "read": "agent",
+     "requires": [], "fix": "agent", "ref": "machine.md#Privileged applications and persistence"},
+    {"id": "accounts.money.2fa", "domain": "accounts", "group": "Money", "per": "account",
+     "title": "Use a second factor on money accounts", "why": "A leaked password is not enough.",
+     "checklist": [], "kind": "check", "read": "agent", "requires": ["browser"], "fix": "manual-only",
+     "ref": "accounts.md#Money, identity and communication accounts"},
+    {"id": "accounts.phone.lock", "domain": "accounts", "group": "Phone", "per": "device",
+     "title": "Hide lock-screen notification content", "why": "Codes stay hidden on a locked phone.",
+     "checklist": [], "kind": "check", "read": "agent", "requires": ["adb"], "fix": "agent",
+     "ref": "accounts.md#The second-factor phone"},
+    {"id": "habits.calls", "domain": "habits", "group": "Calls", "title": "Give callers no codes",
+     "why": "A caller cannot prove who they are.", "checklist": [], "kind": "interview", "read": "ask",
+     "requires": [], "fix": "none", "ref": "habits.md#Calls"},
+]}
+
+PROFILE = """# Security profile
+
+Prose that must survive untouched.
+
+## Decisions that stand
+
+| Decision | Date | Note |
+|---|---|---|
+| Something kept | 2026-01-01 | his own |
+
+## Accounts
+
+| ID | Item | State | As of | Basis | Note |
+|---|---|---|---|---|---|
+| accounts.money.2fa:bank-a | Bank A: second factor | not in place | 2026-01-02 | seen | none set |
+| accounts.money.2fa:bank-b | Bank B: second factor | in place | 2026-01-02 | seen | passkey |
+| accounts.phone.lock:phone | Phone lock screen | not in place | 2026-01-02 | seen | shows content |
+| accounts.phone.lock:tablet | Tablet lock screen | unknown | | | |
+
+## Machine
+
+| ID | Item | State | As of | Basis | Note |
+|---|---|---|---|---|---|
+| machine.disk | Disk encryption | in place | 2026-01-03 | seen | on |
+| machine.guest | Guest account | accepted | 2026-01-03 | seen | he uses it \\| rarely |
+| machine.cleanup | Stale launch items | not in place | 2026-01-03 | seen | <b>about 20</b> |
+
+## Practices
+
+| ID | Item | State | As of | Basis | Note |
+|---|---|---|---|---|---|
+| habits.calls | Calls | unknown | | | |
+"""
+
+CONFIG = {
+    "connectors": [
+        {"id": "phone-adb", "kind": "adb", "label": "Phone", "probe": ["true"]},
+        {"id": "tablet-adb", "kind": "adb", "label": "Tablet", "probe": ["false"]},
+        {"id": "chrome", "kind": "browser", "label": "Signed-in browser"},
+    ],
+    "devices": [
+        {"id": "phone", "label": "Phone", "connector": "phone-adb"},
+        {"id": "tablet", "label": "Tablet", "connector": "tablet-adb"},
+    ],
+}
+
+
+def load_module():
+    loader = importlib.machinery.SourceFileLoader("security_audit_dashboard", str(SCRIPT))
+    spec = importlib.util.spec_from_loader("security_audit_dashboard", loader)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_module()
+        self.directory = tempfile.TemporaryDirectory()
+        self.base = pathlib.Path(self.directory.name)
+        self.profile = self.base / "profile.md"
+        self.profile.write_text(PROFILE)
+        (self.base / "catalog.json").write_text(json.dumps(CATALOG))
+        self.config = dict(CONFIG, profile=str(self.profile))
+        (self.base / "config.json").write_text(json.dumps(self.config))
+        self.run = self.base / "run"
+        patcher = mock.patch.dict(os.environ, {
+            "SECURITY_AUDIT_CONFIG": str(self.base / "config.json"),
+            "SECURITY_AUDIT_CATALOG": str(self.base / "catalog.json"),
+            "SECURITY_AUDIT_RUN_DIR": str(self.run),
+        })
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.directory.cleanup)
+
+    def cli(self, *argv):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            code = self.mod.main(list(argv))
+        return code, output.getvalue()
+
+    def state(self):
+        return self.mod.build_state(self.mod.load_config(), self.mod.run_dir())
+
+    def row(self, row_id):
+        return next(row for row in self.state()["rows"] if row["id"] == row_id)
+
+
+class ProfileTest(Fixture):
+    def test_set_rewrites_one_row_and_nothing_else(self):
+        before = PROFILE.split("\n")
+        code, _ = self.cli("set", "machine.cleanup", "--state", "in place", "--basis", "seen", "--note", "none left")
+        self.assertEqual(code, 0)
+        after = self.profile.read_text().split("\n")
+        changed = [index for index, (old, new) in enumerate(zip(before, after)) if old != new]
+        self.assertEqual(len(before), len(after))
+        self.assertEqual(len(changed), 1)
+        self.assertRegex(after[changed[0]],
+                         r"^\| machine\.cleanup \| Stale launch items \| in place \| \d{4}-\d\d-\d\d \| seen \| none left \|$")
+
+    def test_two_instances_are_set_independently(self):
+        self.cli("set", "accounts.money.2fa:bank-a", "--state", "in place", "--basis", "told")
+        self.assertEqual(self.row("accounts.money.2fa:bank-a")["state"], "in place")
+        self.assertEqual(self.row("accounts.money.2fa:bank-b")["asof"], "2026-01-02")
+
+    def test_set_without_note_keeps_the_note_and_escaped_pipe(self):
+        self.cli("set", "machine.guest", "--state", "in place", "--basis", "seen")
+        self.assertIn("he uses it \\| rarely", self.profile.read_text())
+
+    def test_set_adds_a_new_instance_after_its_siblings(self):
+        code, _ = self.cli("set", "accounts.money.2fa:bank-c", "--state", "unknown", "--basis", "told",
+                           "--item", "Bank C: second factor")
+        self.assertEqual(code, 0)
+        lines = self.profile.read_text().split("\n")
+        index = next(i for i, line in enumerate(lines) if "bank-c" in line)
+        self.assertIn("bank-b", lines[index - 1])
+
+    def test_set_refuses_unknown_catalog_id_and_missing_row(self):
+        self.assertEqual(self.cli("set", "machine.nope", "--state", "in place", "--basis", "seen")[0], 2)
+        self.assertEqual(self.cli("set", "machine.disk:x", "--state", "in place", "--basis", "seen")[0], 2)
+        self.assertEqual(self.profile.read_text(), PROFILE)
+
+    def test_state_mapping(self):
+        mapping = self.mod.page_state
+        self.assertEqual(mapping("in place", "agent"), "done")
+        self.assertEqual(mapping("partly", "agent"), "todo")
+        self.assertEqual(mapping("not in place", "manual-only"), "needs-you")
+        self.assertEqual(mapping("accepted", "agent"), "decided")
+        self.assertEqual(mapping("deferred", "manual"), "decided")
+        self.assertEqual(mapping("n/a", "agent"), "na")
+        self.assertEqual(mapping("unknown", "agent"), "unknown")
+
+    def test_check_profile_passes_and_catches_problems(self):
+        code, output = self.cli("check-profile")
+        self.assertEqual(code, 0, output)
+        self.profile.write_text(PROFILE.replace("| machine.disk |", "| |")
+                                .replace("accounts.phone.lock:tablet", "accounts.phone.lock:watch")
+                                .replace("| habits.calls | Calls | unknown | | | |", "| habits.calls | Calls |"))
+        code, output = self.cli("check-profile")
+        report = json.loads(output)
+        self.assertEqual(code, 1)
+        self.assertEqual(report["rows_without_id"], ["Disk encryption"])
+        self.assertEqual(report["bad_device_instances"], ["accounts.phone.lock:watch"])
+        self.assertIn("machine.disk", report["missing_items"])
+        self.assertEqual(len(report["unparsed"]), 1)
+
+    def test_check_profile_against_catches_a_changed_cell(self):
+        old = self.base / "old.md"
+        old.write_text(PROFILE.replace("| ID | ", "| ").replace("|---|---|---|---|---|---|", "|---|---|---|---|---|")
+                       .replace("| machine.disk | ", "| ").replace("| machine.guest | ", "| ")
+                       .replace("| machine.cleanup | ", "| "))
+        code, output = self.cli("check-profile", "--against", str(old))
+        self.assertEqual(code, 0, output)
+        self.profile.write_text(PROFILE.replace("<b>about 20</b>", "about 2"))
+        code, output = self.cli("check-profile", "--against", str(old))
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(output)["against"]["rows_changed_or_lost"], ["Stale launch items"])
+
+
+class RunStateTest(Fixture):
+    def test_failed_read_leaves_state_and_date_and_shows_not_verified(self):
+        self.cli("checked", "machine.disk", "--result", "not-checked", "--reason", "tool missing")
+        row = self.row("machine.disk")
+        self.assertEqual((row["state"], row["asof"]), ("in place", "2026-01-03"))
+        self.assertEqual(row["checked"], {"result": "not-checked", "reason": "tool missing"})
+        self.assertEqual(self.profile.read_text(), PROFILE)
+
+    def test_devices_bind_to_their_own_connectors(self):
+        code, output = self.cli("probe-connectors")
+        self.assertEqual(code, 0)
+        statuses = {entry["id"]: entry["status"] for entry in map(json.loads, output.splitlines())}
+        self.assertEqual(statuses, {"phone-adb": "connected", "tablet-adb": "missing", "chrome": "agent-must-probe"})
+        self.assertEqual(self.row("accounts.phone.lock:phone")["waiting"], [])
+        self.assertEqual(self.row("accounts.phone.lock:tablet")["waiting"], ["Tablet"])
+        self.assertEqual(self.row("accounts.money.2fa:bank-a")["waiting"], ["Signed-in browser"])
+        self.cli("connector", "chrome", "--status", "connected")
+        self.assertEqual(self.row("accounts.money.2fa:bank-a")["waiting"], [])
+
+    def test_flag_and_progress_show_on_the_row(self):
+        self.cli("flag", "machine.guest", "--note", "a visitor now uses the Mac")
+        self.cli("progress", "machine.cleanup", "--status", "running")
+        self.assertEqual(self.row("machine.guest")["flags"]["note"], "a visitor now uses the Mac")
+        self.assertEqual(self.row("machine.guest")["page"], "decided")
+        self.assertEqual(self.row("machine.cleanup")["progress"]["status"], "running")
+
+    def test_ask_answer_updates_its_row(self):
+        self.cli("set", "habits.calls", "--state", "in place", "--basis", "told", "--note", "hangs up and calls back")
+        row = self.row("habits.calls")
+        self.assertEqual((row["page"], row["basis"]), ("done", "told"))
+
+
+class EventTest(Fixture):
+    def validate(self, body):
+        return self.mod.validate_event(body, self.mod.load_config())
+
+    def test_valid_events(self):
+        self.assertEqual(self.validate({"action": "scan", "domain": "machine", "extra": "x"}),
+                         {"action": "scan", "domain": "machine"})
+        self.assertEqual(self.validate({"action": "ask", "domain": "habits"}), {"action": "ask", "domain": "habits"})
+        event = self.validate({"action": "apply", "rows": ["machine.cleanup", "accounts.phone.lock:phone"],
+                               "manual": ["accounts.money.2fa:bank-a"]})
+        self.assertEqual(event["rows"], ["machine.cleanup", "accounts.phone.lock:phone"])
+        self.assertEqual(event["manual"], ["accounts.money.2fa:bank-a"])
+        self.assertEqual(self.validate({"action": "told-done", "rows": ["accounts.money.2fa:bank-a"]})["rows"],
+                         ["accounts.money.2fa:bank-a"])
+
+    def test_decided_row_can_be_reopened(self):
+        self.assertEqual(self.validate({"action": "apply", "rows": ["machine.guest"]})["rows"], ["machine.guest"])
+
+    def test_refusals(self):
+        for body in (
+            {"action": "run", "rows": []},
+            {"action": "scan", "domain": "everything"},
+            {"action": "apply", "rows": ["machine.nope"]},
+            {"action": "apply", "rows": ["accounts.money.2fa:bank-a"]},      # manual-only as a change
+            {"action": "apply", "rows": ["accounts.money.2fa"]},             # instance lost
+            {"action": "apply", "rows": [], "manual": ["machine.cleanup"]},  # not a manual row
+            {"action": "apply", "rows": [], "manual": []},
+            {"action": "apply", "rows": "machine.cleanup"},
+            {"action": "told-done", "rows": ["machine.disk", "machine.guest"]},
+            "apply",
+        ):
+            with self.assertRaises(ValueError, msg=body):
+                self.validate(body)
+
+    def test_done_row_cannot_be_applied(self):
+        self.cli("set", "machine.cleanup", "--state", "in place", "--basis", "seen")
+        with self.assertRaises(ValueError):
+            self.validate({"action": "apply", "rows": ["machine.cleanup"]})
+
+
+class ServerTest(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.directory_run = self.mod.run_dir()
+        self.server, self.url = self.mod.start_server(self.mod.load_config(), self.directory_run)
+        self.port = self.server.server_address[1]
+        (self.directory_run / "server.json").write_text(json.dumps({"pid": os.getpid(), "port": self.port}))
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.cookie = self.request("GET", "/?" + self.url.split("?")[1])[1].get("Set-Cookie").split(";")[0]
+
+    def request(self, method, path, body=None, headers=None, host=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        connection.putrequest(method, path, skip_host=True)
+        connection.putheader("Host", host or f"127.0.0.1:{self.port}")
+        payload = json.dumps(body).encode() if body is not None else b""
+        for name, value in (headers or {}).items():
+            connection.putheader(name, value)
+        if body is not None:
+            connection.putheader("Content-Length", str(len(payload)))
+        connection.endheaders(payload)
+        response = connection.getresponse()
+        result = (response.status, response.headers, response.read().decode())
+        connection.close()
+        return result
+
+    def post(self, body, **overrides):
+        headers = {"Cookie": self.cookie, "Origin": f"http://127.0.0.1:{self.port}",
+                   "Content-Type": "application/json"}
+        headers.update(overrides)
+        headers = {name: value for name, value in headers.items() if value is not None}
+        return self.request("POST", "/api/event", body, headers)
+
+    def test_token_sets_cookie_and_page_needs_it(self):
+        self.assertIn("HttpOnly", self.request("GET", "/?" + self.url.split("?")[1])[1]["Set-Cookie"])
+        self.assertEqual(self.request("GET", "/?t=wrong")[0], 403)
+        self.assertEqual(self.request("GET", "/")[0], 403)
+        self.assertEqual(self.request("GET", "/api/state")[0], 403)
+        status, headers, body = self.request("GET", "/", headers={"Cookie": self.cookie})
+        self.assertEqual(status, 200)
+        self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertNotIn("Access-Control-Allow-Origin", headers)
+
+    def test_page_holds_no_profile_text_and_state_is_json(self):
+        _, _, page = self.request("GET", "/", headers={"Cookie": self.cookie})
+        self.assertNotIn("about 20", page)
+        self.assertNotIn("innerHTML", page)
+        status, headers, body = self.request("GET", "/api/state", headers={"Cookie": self.cookie})
+        self.assertEqual((status, headers["Content-Type"]), (200, "application/json"))
+        note = next(row for row in json.loads(body)["rows"] if row["id"] == "machine.cleanup")["note"]
+        self.assertEqual(note, "<b>about 20</b>")
+
+    def test_bad_host_origin_cookie_and_type_are_refused(self):
+        event = {"action": "scan", "domain": "machine"}
+        self.assertEqual(self.request("GET", "/api/state", headers={"Cookie": self.cookie},
+                                      host=f"evil.example:{self.port}")[0], 403)
+        self.assertEqual(self.post(event, Origin="http://evil.example")[0], 403)
+        self.assertEqual(self.post(event, Origin=None)[0], 403)
+        self.assertEqual(self.post(event, Cookie="sa=wrong")[0], 403)
+        self.assertEqual(self.post(event, **{"Content-Type": "text/plain"})[0], 415)
+        self.assertEqual(self.post({"action": "apply", "rows": ["accounts.money.2fa:bank-a"]})[0], 400)
+        self.assertFalse(list((self.directory_run / "events").glob("*.json"))
+                         if (self.directory_run / "events").exists() else [])
+
+    def test_wait_delivers_queued_events_in_order(self):
+        self.assertEqual(self.post({"action": "scan", "domain": "machine"})[0], 200)
+        self.assertEqual(self.post({"action": "apply", "rows": ["machine.cleanup"]})[0], 200)
+        first = json.loads(self.cli("wait", "--timeout", "5")[1])
+        self.assertEqual(first, {"action": "scan", "domain": "machine"})
+        self.assertEqual(self.state()["busy"]["action"], "scan")
+        second = json.loads(self.cli("wait", "--timeout", "5")[1])
+        self.assertEqual(second, {"action": "apply", "rows": ["machine.cleanup"], "manual": []})
+        self.assertEqual(json.loads(self.cli("wait", "--timeout", "0.6")[1]), {"action": "timeout"})
+        self.assertIsNone(self.state()["busy"])
+
+
+class ScanLocalTest(Fixture):
+    def test_results_advice_and_not_checked(self):
+        def failing():
+            raise self.mod.NotChecked("tool missing")
+
+        reads = {"machine.disk": lambda: ("not in place", "off"),
+                 "machine.guest": lambda: ("not in place", "guest account enabled"),
+                 "machine.cleanup": failing, "machine.absent": lambda: ("in place", "")}
+        catalog = self.mod.load_catalog()
+        recorded = {"machine.disk": "in place", "machine.guest": "accepted"}
+        results = {entry["id"]: entry for entry in self.mod.scan_local(catalog, recorded, "machine", reads)}
+        self.assertEqual(results["machine.disk"]["advice"], "regressed")
+        self.assertEqual(results["machine.guest"]["advice"], "keep-decision")
+        self.assertEqual(results["machine.cleanup"], {"id": "machine.cleanup", "result": "not-checked",
+                                                      "reason": "tool missing"})
+        self.assertNotIn("machine.absent", results)
+        self.assertEqual(self.mod.scan_local(catalog, recorded, "habits", reads), [])
+        self.assertEqual(self.profile.read_text(), PROFILE)
+
+    def test_auto_login_reads_the_exit_status_not_the_wording(self):
+        with mock.patch.object(self.mod, "command_result", return_value=(1, "could not find key")):
+            self.assertEqual(self.mod.read_auto_login()[0], "in place")
+        with mock.patch.object(self.mod, "command_result", return_value=(0, "someone\n")):
+            self.assertEqual(self.mod.read_auto_login()[0], "not in place")
+
+    def test_launchd_service_states(self):
+        listing = '\t"com.openssh.sshd" => enabled\n\t"com.apple.smbd" => disabled\n'
+        with mock.patch.object(self.mod, "command_result", return_value=(0, listing)):
+            self.assertEqual(self.mod.read_remote_login()[0], "not in place")
+            self.assertEqual(self.mod.read_file_sharing()[0], "in place")
+            self.assertEqual(self.mod.read_screen_sharing()[0], "in place")
+        with mock.patch.object(self.mod, "command_result", return_value=(1, "denied")):
+            with self.assertRaises(self.mod.NotChecked):
+                self.mod.read_remote_login()
+
+    def test_missing_config_stops_with_a_message(self):
+        with mock.patch.dict(os.environ, {"SECURITY_AUDIT_CONFIG": str(self.base / "absent.json")}):
+            code, output = self.cli("scan-local")
+        self.assertEqual(code, 2)
+        self.assertIn("no configuration", json.loads(output)["reason"])
+
+
+class CatalogTest(unittest.TestCase):
+    """The published catalog agrees with the references it indexes."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load_module()
+        cls.items = json.loads((REFERENCES / "catalog.json").read_text())["items"]
+
+    def headings(self, name):
+        return {match.group(1).strip() for match in
+                re.finditer(r"^#{2,3} (.+)$", (REFERENCES / name).read_text(), re.MULTILINE)}
+
+    def test_entries_are_well_formed(self):
+        ids = [item["id"] for item in self.items]
+        self.assertEqual(len(ids), len(set(ids)))
+        for item in self.items:
+            self.assertRegex(item["id"], r"^[a-z0-9.-]+$")
+            self.assertIn(item["domain"], self.mod.DOMAINS)
+            self.assertTrue(item["id"].startswith(item["domain"] + "."), item["id"])
+            self.assertIn(item["kind"], ("check", "hardening", "interview"))
+            self.assertIn(item["read"], ("script", "agent", "ask"))
+            self.assertIn(item["fix"], self.mod.FIXES)
+            self.assertIn(item.get("per"), (None, "account", "device", "messenger", "browser"))
+            self.assertLessEqual(set(item["requires"]), set(self.mod.CONNECTOR_KINDS))
+            self.assertTrue(item["title"] and item["why"] and item["group"])
+
+    def test_script_reads_match_the_local_scan(self):
+        scripted = {item["id"] for item in self.items if item["read"] == "script"}
+        self.assertEqual(scripted, set(self.mod.LOCAL_READS))
+
+    def test_every_essential_checklist_item_is_carried(self):
+        coverage = (REFERENCES / "checklist-coverage.md").read_text().split("## Narrowed items")[0]
+        titles = set()
+        for line in coverage.splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if line.startswith("|") and len(cells) == 3 and cells[0] not in ("Item", "---") and set(cells[0]) != {"-"}:
+                titles.add(cells[0])
+        self.assertGreaterEqual(len(titles), 90)
+        carried = {title for item in self.items for title in item["checklist"]}
+        self.assertEqual(titles - carried, set())
+        self.assertEqual(carried - titles, set())
+
+    def test_refs_resolve_and_every_check_section_is_indexed(self):
+        used = {}
+        for item in self.items:
+            name, _, heading = item["ref"].partition("#")
+            self.assertIn(name, DOMAIN_REFERENCES, item["id"])
+            self.assertIn(heading, self.headings(name), item["id"])
+            used.setdefault(name, set()).add(heading)
+        for name in DOMAIN_REFERENCES:
+            unindexed = self.headings(name) - used.get(name, set()) - NON_CHECK_HEADINGS
+            self.assertEqual(unindexed, set(), name)
+
+    def test_manual_only_list_is_never_agent_fixable(self):
+        risky = re.compile(r"second factor|2-step|two-step|passkey|security key|recovery (key|contact|code)|"
+                           r"advanced data protection|lockdown mode|filevault", re.IGNORECASE)
+        for item in self.items:
+            if risky.search(item["title"]):
+                self.assertNotIn(item["fix"], ("agent", "prepared"), item["id"])
+
+    def test_catalog_names_nobody(self):
+        for item in self.items:
+            shown = " ".join([item["id"], item["group"], item["title"], item["why"]])
+            self.assertNotRegex(shown, r"Pablo|stafforini", item["id"])
+
+
+class CopiesTest(unittest.TestCase):
+    def test_both_skill_copies_carry_the_same_dashboard_files(self):
+        for relative in ("scripts/dashboard.py", "references/catalog.json"):
+            self.assertEqual((SKILLS[0] / relative).read_bytes(), (SKILLS[1] / relative).read_bytes(), relative)
+
+    def test_script_help_runs(self):
+        result = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

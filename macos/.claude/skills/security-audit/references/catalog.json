@@ -1,0 +1,2918 @@
+{
+ "version": 1,
+ "items": [
+  {
+   "id": "accounts.root.reset-graph",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Map which mailbox or phone can reset each root account",
+   "why": "A single mailbox or number that resets everything, or two accounts that recover each other, is the shortest takeover path.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser",
+    "op"
+   ],
+   "fix": "none",
+   "ref": "accounts.md#Reset graph and root accounts"
+  },
+  {
+   "id": "accounts.root.2fa",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Use a phishing-resistant second factor on every root account",
+   "why": "A stolen or breached password alone then cannot open the account.",
+   "checklist": [
+    "Enable 2-Factor Authentication",
+    "Keep your Account Secure"
+   ],
+   "kind": "check",
+   "per": "account",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.root.recovery",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Review each root account's recovery email, contacts and keys",
+   "why": "Account recovery is the way around the password and the second factor.",
+   "checklist": [],
+   "kind": "check",
+   "per": "account",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Reset graph and root accounts"
+  },
+  {
+   "id": "accounts.root.recovery-phone",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Keep carrier phone numbers off root-account recovery",
+   "why": "A SIM swap or port-out then cannot reset the account.",
+   "checklist": [],
+   "kind": "check",
+   "per": "account",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Phone-number exposure"
+  },
+  {
+   "id": "accounts.root.password",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Give each root account a unique password changed since any breach",
+   "why": "A password that leaked or is used elsewhere is replayed against the account.",
+   "checklist": [
+    "Don't Reuse Passwords"
+   ],
+   "kind": "check",
+   "per": "account",
+   "read": "agent",
+   "requires": [
+    "browser",
+    "op"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.root.backup-codes",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Keep root-account backup codes on paper, apart from the phone",
+   "why": "Codes in the vault or a synced folder give whoever takes that one place every account.",
+   "checklist": [
+    "Keep Backup Codes Safe"
+   ],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Reset graph and root accounts"
+  },
+  {
+   "id": "accounts.root.devices",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Remove signed-in devices and sessions you do not recognize or use",
+   "why": "An old or unknown session keeps access after a password change.",
+   "checklist": [],
+   "kind": "check",
+   "per": "account",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.root.third-party-apps",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Prune third-party apps with access to mail, files or sign-in",
+   "why": "A breach of the app's vendor reads the mailbox or drive with its token.",
+   "checklist": [],
+   "kind": "check",
+   "per": "account",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.root.app-passwords",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Remove app passwords that are no longer used",
+   "why": "An app password bypasses the second factor for as long as it exists.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.root.advanced-protection",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Consider Google's Advanced Protection Program",
+   "why": "It restricts sign-in to passkeys and security keys and limits third-party access.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.root.sign-in-addresses",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Record which address signs in to each root and money account",
+   "why": "A published address that also signs in to root accounts is the one phishing and breaches target.",
+   "checklist": [
+    "Have more than one email address",
+    "Keep Email Address Private"
+   ],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [
+    "op"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Reset graph and root accounts"
+  },
+  {
+   "id": "accounts.mail.forwarding-filters",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Check mail forwarding and filters that forward, delete or hide mail",
+   "why": "A forwarding rule keeps an attacker reading mail after losing the password, and a filter can hide security alerts.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "agent",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.registrar.security",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Protect the registrar account: second factor and transfer lock",
+   "why": "Whoever takes the registrar controls the domain's mail and can reset every account on it.",
+   "checklist": [],
+   "kind": "check",
+   "per": "account",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Reset graph and root accounts"
+  },
+  {
+   "id": "accounts.github.tokens",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Replace GitHub tokens that never expire or are broader than needed",
+   "why": "A leaked long-lived token gives standing access to every repository in its scope.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.github.keys",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Review GitHub SSH and signing keys and narrow broad ones",
+   "why": "A key on a lost or compromised device can push to every repository it reaches.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.github.grants",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Review GitHub OAuth apps, GitHub Apps and sessions",
+   "why": "An unused grant is access that a breach of its vendor inherits.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.discovery.unknown",
+   "domain": "accounts",
+   "group": "Discovery and breaches",
+   "title": "Find accounts the configuration and vault do not list",
+   "why": "An account nobody remembers is not protected, and one you did not open is identity fraud.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "op"
+   ],
+   "fix": "none",
+   "ref": "accounts.md#Account discovery"
+  },
+  {
+   "id": "accounts.discovery.dormant",
+   "domain": "accounts",
+   "group": "Discovery and breaches",
+   "title": "Close accounts you no longer use",
+   "why": "A closed account cannot be taken over.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "op"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Account discovery"
+  },
+  {
+   "id": "accounts.discovery.no-vault-item",
+   "domain": "accounts",
+   "group": "Discovery and breaches",
+   "title": "Add a vault item for every account found without one",
+   "why": "Its password may be reused or stored somewhere unprotected.",
+   "checklist": [
+    "Use a Secure Password Manager"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "op"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Account discovery"
+  },
+  {
+   "id": "accounts.breach.exposure",
+   "domain": "accounts",
+   "group": "Discovery and breaches",
+   "title": "Check every email address for breaches",
+   "why": "A breach tells you which passwords to change and what phishing will know about you.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "none",
+   "ref": "accounts.md#Breach exposure"
+  },
+  {
+   "id": "accounts.breach.changed-since",
+   "domain": "accounts",
+   "group": "Discovery and breaches",
+   "title": "Change the password of every breached site still using the old one",
+   "why": "Breached passwords are replayed against the site and against others.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Breach exposure"
+  },
+  {
+   "id": "accounts.vault.password-manager",
+   "domain": "accounts",
+   "group": "Password manager",
+   "title": "Keep every password in a password manager",
+   "why": "Unique random passwords are only practical when something else remembers them.",
+   "checklist": [
+    "Use a Secure Password Manager"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "op"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Vault hygiene"
+  },
+  {
+   "id": "accounts.vault.watchtower",
+   "domain": "accounts",
+   "group": "Password manager",
+   "title": "Clear compromised, reused and weak passwords and unused 2FA",
+   "why": "Reused and weak passwords are what breach replays and guessing succeed against.",
+   "checklist": [
+    "Use a Strong Password",
+    "Don't Reuse Passwords"
+   ],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Vault hygiene"
+  },
+  {
+   "id": "accounts.vault.shared-accounts",
+   "domain": "accounts",
+   "group": "Password manager",
+   "title": "Share accounts only through a shared vault, with current members",
+   "why": "A password sent by message stays in both histories, and a shared account is as safe as the other person's devices.",
+   "checklist": [
+    "Avoid Sharing Passwords"
+   ],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Vault hygiene"
+  },
+  {
+   "id": "accounts.vault.account-password-unique",
+   "domain": "accounts",
+   "group": "Password manager",
+   "title": "Use the password manager's account password nowhere else",
+   "why": "A breach elsewhere would otherwise hand over the key to every password.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual-only",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.vault.emergency-kit",
+   "domain": "accounts",
+   "group": "Password manager",
+   "title": "Keep a printed Emergency Kit, with no copy in a synced or shared place",
+   "why": "It is the way back into the vault, and a copy with the password written in holds both secrets together.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.vault.recovery-code",
+   "domain": "accounts",
+   "group": "Password manager",
+   "title": "Set up the password manager's recovery code",
+   "why": "Without it, losing the password or Secret Key loses the vault.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual-only",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.money.2fa",
+   "domain": "accounts",
+   "group": "Money and identity accounts",
+   "title": "Use a second factor on every money account",
+   "why": "A breached or phished password alone then cannot move money.",
+   "checklist": [
+    "Enable 2-Factor Authentication"
+   ],
+   "kind": "check",
+   "per": "account",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.money.alerts",
+   "domain": "accounts",
+   "group": "Money and identity accounts",
+   "title": "Turn on alerts for sign-ins, transfers and changed details",
+   "why": "An alert you see is how a takeover is caught while it can still be stopped.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.money.limits",
+   "domain": "accounts",
+   "group": "Money and identity accounts",
+   "title": "Set transfer limits and keep instant-payment balances low",
+   "why": "Money that moves slowly limits what a takeover can drain.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.money.connections",
+   "domain": "accounts",
+   "group": "Money and identity accounts",
+   "title": "Remove connected apps that can move money without needing to",
+   "why": "A breach of the connected app acts on the account with its access.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.ai.providers",
+   "domain": "accounts",
+   "group": "Money and identity accounts",
+   "title": "Review AI and cloud accounts: keys, spend limits, members, connectors",
+   "why": "A leaked key runs up charges, and a connector reaches mail, files or code.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.identity.portals",
+   "domain": "accounts",
+   "group": "Money and identity accounts",
+   "title": "Use a second factor on tax and identity portals",
+   "why": "These portals can file, authorize and prove identity in your name.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.identity.credit-files",
+   "domain": "accounts",
+   "group": "Money and identity accounts",
+   "title": "Turn on the freeze, alert or monitoring your credit files offer",
+   "why": "It stops or reveals credit opened in your name.",
+   "checklist": [
+    "Sign up for Fraud Alerts and Credit Monitoring",
+    "Apply a Credit Freeze"
+   ],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.comm.2fa",
+   "domain": "accounts",
+   "group": "Communication accounts",
+   "title": "Use a second factor on every social and communication account",
+   "why": "A takeover lets an attacker impersonate you to your contacts.",
+   "checklist": [
+    "Secure your Account"
+   ],
+   "kind": "check",
+   "per": "account",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.comm.family-verification",
+   "domain": "accounts",
+   "group": "Communication accounts",
+   "title": "Agree with family how to verify an urgent request for money",
+   "why": "A cloned voice or hijacked account then fails the agreed check.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.messaging.encryption",
+   "domain": "accounts",
+   "group": "Messaging apps",
+   "title": "Keep sensitive chats in end-to-end encrypted messengers",
+   "why": "Chats that are not end-to-end encrypted are readable by the service and whoever breaches it.",
+   "checklist": [
+    "Only Use Fully End-to-End Encrypted Messengers",
+    "Use only Open Source Messaging Platforms",
+    "Use a \"Trustworthy\" Messaging Platform",
+    "Create a Safe Environment for Communication"
+   ],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Messaging apps"
+  },
+  {
+   "id": "accounts.messaging.registration-lock",
+   "domain": "accounts",
+   "group": "Messaging apps",
+   "title": "Turn on two-step verification or registration lock in each messenger",
+   "why": "Whoever receives the SMS registration code otherwise takes over the account.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.messaging.linked-devices",
+   "domain": "accounts",
+   "group": "Messaging apps",
+   "title": "Unlink messenger devices you do not recognize or no longer use",
+   "why": "Every linked device receives a copy of the messages.",
+   "checklist": [
+    "Disable Cloud Services"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Messaging apps"
+  },
+  {
+   "id": "accounts.messaging.backups",
+   "domain": "accounts",
+   "group": "Messaging apps",
+   "title": "Encrypt messenger cloud backups end to end",
+   "why": "An unencrypted backup lets whoever takes the cloud account restore the whole history.",
+   "checklist": [
+    "Disable Cloud Services"
+   ],
+   "kind": "check",
+   "per": "messenger",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Messaging apps"
+  },
+  {
+   "id": "accounts.messaging.security-notifications",
+   "domain": "accounts",
+   "group": "Messaging apps",
+   "title": "Turn on messenger security notifications",
+   "why": "A changed security code is the visible sign that a contact's account moved to another phone.",
+   "checklist": [
+    "Check Security Settings"
+   ],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Messaging apps"
+  },
+  {
+   "id": "accounts.messaging.group-adds",
+   "domain": "accounts",
+   "group": "Messaging apps",
+   "title": "Restrict who can add you to groups",
+   "why": "A stranger adding you to a group is a common opening for scams.",
+   "checklist": [
+    "Check Security Settings",
+    "Secure Group Chats"
+   ],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Messaging apps"
+  },
+  {
+   "id": "accounts.social.connected-apps",
+   "domain": "accounts",
+   "group": "Social accounts and public exposure",
+   "title": "Remove connected apps you no longer use from social accounts",
+   "why": "An app that can post or read messages acts as you if its vendor is breached.",
+   "checklist": [
+    "Be Careful of 3rd-Party Integrations"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Social accounts and public exposure"
+  },
+  {
+   "id": "accounts.social.social-sign-in",
+   "domain": "accounts",
+   "group": "Social accounts and public exposure",
+   "title": "Record accounts opened through \"Sign in with\" another provider",
+   "why": "Such an account is recovered by the provider's account, so it is only as strong as that one.",
+   "checklist": [
+    "Be Careful of 3rd-Party Integrations"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "none",
+   "ref": "accounts.md#Social accounts and public exposure"
+  },
+  {
+   "id": "accounts.social.audience",
+   "domain": "accounts",
+   "group": "Social accounts and public exposure",
+   "title": "Review who can see posts, contacts, phone and email on each profile",
+   "why": "Lookup by phone or email confirms to a stranger which number or address is yours.",
+   "checklist": [
+    "Check Privacy Settings",
+    "Don't Share Email or Phone Number"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Social accounts and public exposure"
+  },
+  {
+   "id": "accounts.social.public-data",
+   "domain": "accounts",
+   "group": "Social accounts and public exposure",
+   "title": "Check what is public about you against what providers accept as proof",
+   "why": "A public birth date or ID number that a carrier or bank accepts as proof is a way in.",
+   "checklist": [
+    "Don't Reveal too Much",
+    "Don't Share Email or Phone Number"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Social accounts and public exposure"
+  },
+  {
+   "id": "accounts.social.people-search",
+   "domain": "accounts",
+   "group": "Social accounts and public exposure",
+   "title": "Ask people-search sites to remove their listings of you",
+   "why": "A listing gives a stranger your address and phone for phishing or worse.",
+   "checklist": [
+    "Opt-Out of Public Records"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Social accounts and public exposure"
+  },
+  {
+   "id": "accounts.phone.updates",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Keep each phone and tablet on a model that still gets security updates",
+   "why": "A device past its last update holds your second factors behind known holes.",
+   "checklist": [],
+   "kind": "check",
+   "per": "device",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.screen-lock",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Lock the phone with a PIN of six or more digits or a password",
+   "why": "The screen lock is all that protects the second factors on a lost phone.",
+   "checklist": [],
+   "kind": "check",
+   "per": "device",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.theft-protection",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Turn on the phone's theft protection",
+   "why": "It locks a snatched phone before the thief can use the open session.",
+   "checklist": [],
+   "kind": "check",
+   "per": "device",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.lock-screen",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Hide notification content on the lock screen",
+   "why": "Otherwise whoever holds the locked phone reads the codes that arrive.",
+   "checklist": [],
+   "kind": "check",
+   "per": "device",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "agent",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.authenticator",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Know where authenticator codes are backed up",
+   "why": "A synced authenticator makes that cloud account a path to every code; an unsynced one is lost with the phone.",
+   "checklist": [],
+   "kind": "check",
+   "per": "device",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.sim-pin",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Set a SIM PIN",
+   "why": "A stolen SIM card then cannot be used in another phone.",
+   "checklist": [],
+   "kind": "hardening",
+   "per": "device",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.encryption",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Confirm the phone's storage is encrypted",
+   "why": "An unencrypted phone gives up its data to anyone who holds it.",
+   "checklist": [
+    "Encrypt your Device"
+   ],
+   "kind": "check",
+   "per": "device",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.find",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Turn on find, lock and erase for the phone",
+   "why": "A lost phone that holds the second factors can then be locked or wiped.",
+   "checklist": [
+    "Never Leave Device Unattended"
+   ],
+   "kind": "check",
+   "per": "device",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.app-sources",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Keep app scanning on and limit which apps may install apps",
+   "why": "A browser or messenger allowed to install apps turns one tap on a download into an install.",
+   "checklist": [
+    "Only install Apps from official source",
+    "Install Reputable Software from Trusted Sources"
+   ],
+   "kind": "check",
+   "per": "device",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "agent",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.special-access",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Review apps with accessibility, notification, admin and SMS access",
+   "why": "Such an app can read the screen and every code that arrives.",
+   "checklist": [
+    "Don't Grant Unnecessary Permissions",
+    "App Permissions"
+   ],
+   "kind": "check",
+   "per": "device",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.app-count",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Remove unused apps and pause the rest when unused",
+   "why": "Every installed app is code that updates itself and keeps its permissions.",
+   "checklist": [
+    "Keep app count to a minimum"
+   ],
+   "kind": "check",
+   "per": "device",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.stalkerware",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Check the phone for stalkerware when someone else has had access",
+   "why": "A monitoring app forwards messages, location and codes to whoever installed it.",
+   "checklist": [
+    "Watch out for Stalkerware"
+   ],
+   "kind": "check",
+   "per": "device",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.developer-options",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Turn off developer options and wireless debugging when not in use",
+   "why": "An open debugging channel lets a paired computer read and change the phone.",
+   "checklist": [],
+   "kind": "check",
+   "per": "device",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.number.sms-on-root",
+   "domain": "accounts",
+   "group": "Phone number",
+   "title": "List root accounts where SMS or a call is a factor or recovery path",
+   "why": "Each one is only as safe as the carrier's SIM-replacement checks.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "none",
+   "ref": "accounts.md#Phone-number exposure"
+  },
+  {
+   "id": "accounts.number.carrier-protections",
+   "domain": "accounts",
+   "group": "Phone number",
+   "title": "Turn on the port-out and SIM-swap protections the carrier offers",
+   "why": "They stop the carrier handing your number to an attacker.",
+   "checklist": [
+    "Set up a mobile carrier PIN"
+   ],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Phone-number exposure"
+  },
+  {
+   "id": "machine.os-current",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Install pending macOS security updates",
+   "why": "Published fixes describe the holes they close.",
+   "checklist": [
+    "Keep your System up-to-date"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "prepared",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.auto-updates",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Turn on automatic security updates",
+   "why": "Fixes then arrive without waiting for you to notice.",
+   "checklist": [
+    "Keep your System up-to-date"
+   ],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "prepared",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.filevault",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Turn on FileVault",
+   "why": "A lost or stolen Mac's disk is then unreadable without the password.",
+   "checklist": [
+    "Encrypt your Device"
+   ],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "manual-only",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.gatekeeper",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Keep Gatekeeper on",
+   "why": "It blocks unsigned and un-notarized apps from running on a double-click.",
+   "checklist": [
+    "Install Reputable Software from Trusted Sources"
+   ],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "prepared",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.sip",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Keep System Integrity Protection on",
+   "why": "It stops even root from altering system files and protected processes.",
+   "checklist": [],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.firewall",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Turn on the application firewall",
+   "why": "It refuses unsolicited inbound connections on networks you do not control.",
+   "checklist": [],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "prepared",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.outbound-firewall",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Review outbound-firewall rules for interpreters and network tools",
+   "why": "An allow-any rule for a script host lets any script it runs send data anywhere.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.lock-idle",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Require the password immediately after sleep or screen saver",
+   "why": "An unattended Mac then locks itself.",
+   "checklist": [
+    "Activate Screen-Lock when Idle",
+    "Never Leave Device Unattended"
+   ],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "agent",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.auto-login",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Keep automatic login off",
+   "why": "With it on, whoever opens the lid is signed in.",
+   "checklist": [],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "prepared",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.guest-account",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Turn off the guest account",
+   "why": "It gives anyone at the keyboard a session on the Mac.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "script",
+   "requires": [],
+   "fix": "prepared",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.login-password",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Use a long login password that is used nowhere else",
+   "why": "It is what protects the disk at power-on and approves every admin action.",
+   "checklist": [
+    "Use a Strong Password"
+   ],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual-only",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.unlock",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Record what unlocks the Mac besides the password",
+   "why": "A watch or fingerprint that unlocks the Mac also approves password requests.",
+   "checklist": [
+    "Avoid Quick Unlock"
+   ],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.accessories",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Ask before new accessories connect",
+   "why": "A device plugged into a locked Mac then cannot attach by itself.",
+   "checklist": [
+    "Be Careful Plugging USB Devices into your Computer"
+   ],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.find-my",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Turn on Find My Mac",
+   "why": "A lost Mac that comes online can be locked or erased, and Activation Lock makes it useless to a thief.",
+   "checklist": [
+    "Never Leave Device Unattended"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.profiles",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Review configuration profiles and device management",
+   "why": "A profile can install a root certificate, route traffic or grant privacy permissions.",
+   "checklist": [
+    "Watch out for Stalkerware"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.voice-assistants",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Keep the voice assistant off the lock screen and know where audio goes",
+   "why": "An assistant that answers on a locked Mac answers anyone nearby.",
+   "checklist": [
+    "Disable Cortana or Siri"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.analytics",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Turn off analytics sharing",
+   "why": "Usage data then stays on the Mac.",
+   "checklist": [
+    "Disallow Usage Data from being sent to the Cloud"
+   ],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.lockdown-mode",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Consider Lockdown Mode if targeted attacks are a concern",
+   "why": "It removes the features that targeted exploits most often use.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual-only",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.remote-login",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Turn off Remote Login, or limit it to keys and one account",
+   "why": "An open SSH service is a way in for anyone who guesses or steals a credential.",
+   "checklist": [],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "prepared",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.screen-sharing",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Keep Screen Sharing and Remote Management off",
+   "why": "They give full control of the screen to whoever authenticates.",
+   "checklist": [],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "prepared",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.file-sharing",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Turn off File Sharing, or limit who can connect",
+   "why": "A share open on every network exposes files to anyone who has an account password.",
+   "checklist": [],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "prepared",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.listening-services",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Review services listening on non-loopback addresses",
+   "why": "A service bound to the network is reachable by every device on it, and by the internet if forwarded.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.vpn-mesh",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Review mesh-VPN peers and what the Mac serves to them",
+   "why": "Every peer on the tailnet can reach the services the Mac exposes there.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.isolation.untrusted-code",
+   "domain": "machine",
+   "group": "Isolation",
+   "title": "Run untrusted code inside a real sandbox or VM",
+   "why": "Code that runs as you reads your files, sessions and credentials.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Actual isolation"
+  },
+  {
+   "id": "machine.isolation.browser-profiles",
+   "domain": "machine",
+   "group": "Isolation",
+   "title": "Keep finance and mail sign-ins in a separate browser profile",
+   "why": "An extension or session in the everyday profile then cannot reach them.",
+   "checklist": [
+    "Compartmentalise Your Browsing"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Actual isolation"
+  },
+  {
+   "id": "machine.browser.version",
+   "domain": "machine",
+   "group": "Browsers and mail",
+   "title": "Keep each browser on its current version",
+   "why": "A browser left open for weeks runs with published holes.",
+   "checklist": [
+    "Keep Browser Up-to-date"
+   ],
+   "kind": "check",
+   "per": "browser",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Browsers and mail clients"
+  },
+  {
+   "id": "machine.browser.safe-browsing",
+   "domain": "machine",
+   "group": "Browsers and mail",
+   "title": "Keep Safe Browsing on in every profile",
+   "why": "It warns before known phishing and malware pages load.",
+   "checklist": [
+    "Watch out for Browser Malware"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "machine.md#Browsers and mail clients"
+  },
+  {
+   "id": "machine.browser.https",
+   "domain": "machine",
+   "group": "Browsers and mail",
+   "title": "Keep HTTPS warnings on",
+   "why": "A page loaded over plain HTTP can be read and altered by the network.",
+   "checklist": [
+    "Check for HTTPS"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "machine.md#Browsers and mail clients"
+  },
+  {
+   "id": "machine.browser.secure-dns",
+   "domain": "machine",
+   "group": "Browsers and mail",
+   "title": "Use secure DNS",
+   "why": "Lookups are then hidden from the local network.",
+   "checklist": [
+    "Use DNS-over-HTTPS"
+   ],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "machine.md#Browsers and mail clients"
+  },
+  {
+   "id": "machine.browser.content-blocker",
+   "domain": "machine",
+   "group": "Browsers and mail",
+   "title": "Run a content blocker in every general-browsing profile",
+   "why": "Ads carry malware and fake sign-in pages.",
+   "checklist": [
+    "Block Ads",
+    "Block Third-Party Trackers"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "machine.md#Browsers and mail clients"
+  },
+  {
+   "id": "machine.browser.third-party-cookies",
+   "domain": "machine",
+   "group": "Browsers and mail",
+   "title": "Block third-party cookies",
+   "why": "Sites then cannot follow you across other sites with them.",
+   "checklist": [
+    "Block Third-Party Cookies"
+   ],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "machine.md#Browsers and mail clients"
+  },
+  {
+   "id": "machine.browser.sessions",
+   "domain": "machine",
+   "group": "Browsers and mail",
+   "title": "Know which profile holds which signed-in sessions",
+   "why": "Sessions, not stale cookies, are what a process reading the profile takes.",
+   "checklist": [
+    "Manage Cookies"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "none",
+   "ref": "machine.md#Browsers and mail clients"
+  },
+  {
+   "id": "machine.browser.choice",
+   "domain": "machine",
+   "group": "Browsers and mail",
+   "title": "Record the browser and search engine in use",
+   "why": "They decide who sees your searches and how trackable the browser is.",
+   "checklist": [
+    "Use a Privacy-Respecting Browser",
+    "Use a Private Search Engine",
+    "Understand Your Browser Fingerprint"
+   ],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [],
+   "fix": "none",
+   "ref": "machine.md#Browsers and mail clients"
+  },
+  {
+   "id": "machine.browser.extensions",
+   "domain": "machine",
+   "group": "Browsers and mail",
+   "title": "Remove browser extensions you do not need, all-site ones first",
+   "why": "An extension with all-site access reads and changes every page, and can be sold or hijacked.",
+   "checklist": [
+    "Remove Unnecessary Browser Addons",
+    "Watch out for Browser Malware"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Privileged applications and persistence"
+  },
+  {
+   "id": "machine.mail.remote-content",
+   "domain": "machine",
+   "group": "Browsers and mail",
+   "title": "Stop mail clients loading remote images automatically",
+   "why": "Loading an image tells the sender the message was opened, and from where.",
+   "checklist": [
+    "Disable Automatic Loading of Remote Content"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "agent",
+   "ref": "machine.md#Browsers and mail clients"
+  },
+  {
+   "id": "machine.privacy-grants.executors",
+   "domain": "machine",
+   "group": "Privileged apps and persistence",
+   "title": "Remove privacy grants that script hosts and terminals do not need",
+   "why": "A grant to an interpreter or terminal extends to every script it runs.",
+   "checklist": [
+    "Manage Permissions"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Privileged applications and persistence"
+  },
+  {
+   "id": "machine.privacy-grants.camera-mic",
+   "domain": "machine",
+   "group": "Privileged apps and persistence",
+   "title": "Review camera, microphone, location and contacts grants",
+   "why": "An app with the grant can record or locate you whenever it runs.",
+   "checklist": [
+    "Prevent Camfecting"
+   ],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Privileged applications and persistence"
+  },
+  {
+   "id": "machine.stale-grants",
+   "domain": "machine",
+   "group": "Privileged apps and persistence",
+   "title": "Remove grants and launch items left by deleted apps",
+   "why": "Whatever is later installed at the same path inherits them.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "prepared",
+   "ref": "machine.md#Privileged applications and persistence"
+  },
+  {
+   "id": "machine.apps.installed",
+   "domain": "machine",
+   "group": "Privileged apps and persistence",
+   "title": "Uninstall apps you no longer use",
+   "why": "Every installed app is code that updates itself and may keep helpers running.",
+   "checklist": [
+    "Review your Installed Apps"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Privileged applications and persistence"
+  },
+  {
+   "id": "machine.launch-items",
+   "domain": "machine",
+   "group": "Privileged apps and persistence",
+   "title": "Review login items and launch agents",
+   "why": "A launch item runs at every login, which is how malware persists.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Privileged applications and persistence"
+  },
+  {
+   "id": "machine.launch-items.root",
+   "domain": "machine",
+   "group": "Privileged apps and persistence",
+   "title": "Remove root launch items whose target is missing or user-writable",
+   "why": "Root runs whatever that path holds next.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "prepared",
+   "ref": "machine.md#Privileged applications and persistence"
+  },
+  {
+   "id": "machine.cron-hooks",
+   "domain": "machine",
+   "group": "Privileged apps and persistence",
+   "title": "Check crontabs, periodic scripts and login hooks",
+   "why": "They run code on a schedule or at login without appearing among login items.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "prepared",
+   "ref": "machine.md#Privileged applications and persistence"
+  },
+  {
+   "id": "machine.startup-files",
+   "domain": "machine",
+   "group": "Privileged apps and persistence",
+   "title": "Keep shell and editor startup files reviewed and out of synced folders",
+   "why": "Anything that can write them runs code at your next shell or editor start.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "machine.md#Privileged applications and persistence"
+  },
+  {
+   "id": "machine.sudoers",
+   "domain": "machine",
+   "group": "Privileged apps and persistence",
+   "title": "Keep sudo free of passwordless rules",
+   "why": "A passwordless rule for a program that runs code gives every process root.",
+   "checklist": [],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "prepared",
+   "ref": "machine.md#Privileged applications and persistence"
+  },
+  {
+   "id": "machine.path-order",
+   "domain": "machine",
+   "group": "Privileged apps and persistence",
+   "title": "Keep user-writable directories after the system ones in PATH",
+   "why": "Any process running as you could otherwise shadow sudo, ssh or git.",
+   "checklist": [],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "agent",
+   "ref": "machine.md#Privileged applications and persistence"
+  },
+  {
+   "id": "machine.quarantine-stripping",
+   "domain": "machine",
+   "group": "Privileged apps and persistence",
+   "title": "Remove scripts and settings that strip the quarantine flag",
+   "why": "Stripping it skips the Gatekeeper check for whatever was downloaded.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "machine.md#Privileged applications and persistence"
+  },
+  {
+   "id": "machine.clipboard-history",
+   "domain": "machine",
+   "group": "Privileged apps and persistence",
+   "title": "Limit clipboard-history and dictation-history retention",
+   "why": "Copied passwords and tokens stay readable in the history.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "machine.md#Privileged applications and persistence"
+  },
+  {
+   "id": "machine.ssh-files",
+   "domain": "machine",
+   "group": "Authentication and recovery",
+   "title": "Keep SSH key files private and agent forwarding off",
+   "why": "A readable key or a forwarded agent lets another machine or user log in as you.",
+   "checklist": [],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "agent",
+   "ref": "machine.md#Authentication and recovery"
+  },
+  {
+   "id": "machine.backup.current",
+   "domain": "machine",
+   "group": "Authentication and recovery",
+   "title": "Keep a current, encrypted backup",
+   "why": "It is the only recovery from loss, theft or ransomware.",
+   "checklist": [
+    "Backup Important Data"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Authentication and recovery"
+  },
+  {
+   "id": "machine.backup.offline",
+   "domain": "machine",
+   "group": "Authentication and recovery",
+   "title": "Keep one backup copy the Mac cannot reach or delete",
+   "why": "Malware running as you can otherwise encrypt or delete every copy.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Authentication and recovery"
+  },
+  {
+   "id": "machine.backup.integrity",
+   "domain": "machine",
+   "group": "Authentication and recovery",
+   "title": "Keep backup version history long enough to predate a compromise",
+   "why": "A recent clean-looking copy may already contain what you are recovering from.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "machine.md#Authentication and recovery"
+  },
+  {
+   "id": "machine.backup.restore-test",
+   "domain": "machine",
+   "group": "Authentication and recovery",
+   "title": "Test a restore into a disposable location",
+   "why": "A backup that has never been restored is not known to work.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Authentication and recovery"
+  },
+  {
+   "id": "machine.documents",
+   "domain": "machine",
+   "group": "Authentication and recovery",
+   "title": "Know where identity, tax and medical documents are kept",
+   "why": "Whoever takes that cloud account or mailbox reads them.",
+   "checklist": [
+    "Store personal data securely"
+   ],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Authentication and recovery"
+  },
+  {
+   "id": "machine.adp",
+   "domain": "machine",
+   "group": "Authentication and recovery",
+   "title": "Consider Advanced Data Protection for cloud storage",
+   "why": "The provider, and whoever compels or breaches it, then cannot read the files.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual-only",
+   "ref": "machine.md#Authentication and recovery"
+  },
+  {
+   "id": "machine.devices.updates",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Keep every always-on device on supported, updating firmware",
+   "why": "A router, camera or hub that no longer gets updates is a standing way into the network.",
+   "checklist": [
+    "Keep router firmware up-to-date",
+    "Keep firmware up-to-date"
+   ],
+   "kind": "check",
+   "per": "device",
+   "read": "agent",
+   "requires": [
+    "web"
+   ],
+   "fix": "manual",
+   "ref": "machine.md#Other devices on Pablo's network"
+  },
+  {
+   "id": "machine.devices.admin-password",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Replace default or reused admin passwords on network devices",
+   "why": "The default is printed on the device and listed online.",
+   "checklist": [
+    "Change your Router Password"
+   ],
+   "kind": "check",
+   "per": "device",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Other devices on Pablo's network"
+  },
+  {
+   "id": "machine.devices.remote-admin",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Turn off remote administration, UPnP and unneeded port forwards",
+   "why": "Each one exposes a device or service to the whole internet.",
+   "checklist": [],
+   "kind": "check",
+   "per": "device",
+   "read": "agent",
+   "requires": [
+    "web"
+   ],
+   "fix": "manual",
+   "ref": "machine.md#Other devices on Pablo's network"
+  },
+  {
+   "id": "machine.devices.vendor-account",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Use a second factor on smart-home vendor accounts",
+   "why": "The vendor account controls the lock or camera from anywhere.",
+   "checklist": [
+    "Don't link your smart home devices to your real identity"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "machine.md#Other devices on Pablo's network"
+  },
+  {
+   "id": "machine.devices.mic-camera",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Know which devices have a microphone or camera and how to mute them",
+   "why": "A compromised device with one listens or watches.",
+   "checklist": [
+    "Disable microphone and camera when not in use"
+   ],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Other devices on Pablo's network"
+  },
+  {
+   "id": "machine.devices.names",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Give devices and networks names that do not reveal make and model",
+   "why": "The name tells an attacker which exploit to try.",
+   "checklist": [
+    "Rename devices to not specify brand/model"
+   ],
+   "kind": "hardening",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Other devices on Pablo's network"
+  },
+  {
+   "id": "machine.devices.data-sharing",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Review what smart-home vendors collect and opt out of sharing",
+   "why": "Less data held by the vendor is less to leak.",
+   "checklist": [
+    "Understand what data is collected, stored and transmitted",
+    "Set privacy settings, and opt out of sharing data with third parties"
+   ],
+   "kind": "hardening",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Other devices on Pablo's network"
+  },
+  {
+   "id": "machine.wifi.security-mode",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Use WPA3, or WPA2 (AES) where nothing better works",
+   "why": "Older modes let someone in range recover the key or read traffic.",
+   "checklist": [
+    "Use WPA2, and a strong password",
+    "Protect your Network"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Wi-Fi"
+  },
+  {
+   "id": "machine.wifi.passphrase",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Replace the Wi-Fi passphrase printed on the router",
+   "why": "The printed one is known to anyone who has seen the router.",
+   "checklist": [
+    "Use WPA2, and a strong password"
+   ],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Wi-Fi"
+  },
+  {
+   "id": "machine.wifi.wps",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Turn off WPS",
+   "why": "Its PIN mode bypasses the passphrase.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "web"
+   ],
+   "fix": "manual",
+   "ref": "machine.md#Wi-Fi"
+  },
+  {
+   "id": "machine.wifi.separation",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Put guests and smart-home devices on a separate network",
+   "why": "A compromised gadget then cannot reach the Mac, phone or backup target.",
+   "checklist": [
+    "Protect your Network"
+   ],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [
+    "web"
+   ],
+   "fix": "manual",
+   "ref": "machine.md#Wi-Fi"
+  },
+  {
+   "id": "machine.network.untrusted",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Decide what protects you on hotel, café and conference Wi-Fi",
+   "why": "The network sees which sites you visit and can tamper with anything unencrypted.",
+   "checklist": [
+    "Use a VPN"
+   ],
+   "kind": "hardening",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Untrusted networks"
+  },
+  {
+   "id": "secrets.brokered",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "Fetch credentials from the vault per process, not from files",
+   "why": "A credential in a file or global environment is readable by every process running as you.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "secrets.md#Checks"
+  },
+  {
+   "id": "secrets.scan",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "Scan worktree, index and history of your repositories for credentials",
+   "why": "A committed credential is exposed to everyone who can read the repository.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "secrets.md#Checks"
+  },
+  {
+   "id": "secrets.git-encryption",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "Verify that files meant to be encrypted in git really are",
+   "why": "A missing filter publishes the plaintext.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "secrets.md#Checks"
+  },
+  {
+   "id": "secrets.env-files",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "Keep secret-bearing .env files untracked and ignored",
+   "why": "A tracked env file ships its secrets with the repository.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "secrets.md#Checks"
+  },
+  {
+   "id": "secrets.envrc",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "Review what .envrc files export and to which commands",
+   "why": "Every command run in that directory inherits the exported secrets.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "secrets.md#Checks"
+  },
+  {
+   "id": "secrets.shell-history",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "Clear credentials from shell and REPL history",
+   "why": "History files keep pasted keys in plain text.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "secrets.md#Checks"
+  },
+  {
+   "id": "secrets.file-modes",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "Keep credential files owner-only and out of synced folders",
+   "why": "A group-readable or synced credential file is read by others.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "secrets.md#Checks"
+  },
+  {
+   "id": "secrets.stale-credential-files",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "Remove credential files for accounts you no longer use",
+   "why": "A forgotten credential still works for whoever finds it.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "secrets.md#Checks"
+  },
+  {
+   "id": "secrets.repo-encryption-key",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "Know where copies of repository encryption keys are kept",
+   "why": "A lost key loses the files; a copy in the wrong place decrypts them.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "secrets.md#Checks"
+  },
+  {
+   "id": "secrets.published-artifacts",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "Check published packages, images and CI artifacts for credentials",
+   "why": "A clean source tree does not mean the shipped artifact is clean.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "secrets.md#Published artifacts"
+  },
+  {
+   "id": "secrets.rotate-leaked",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "Rotate every credential known to have leaked",
+   "why": "A leaked credential works until it is revoked.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "secrets.md#Recovery beyond rotation"
+  },
+  {
+   "id": "secrets.post-incident-access",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "After a leak, look for sessions, keys and grants an attacker added",
+   "why": "Rotation closes the leaked key, not the access created with it.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "secrets.md#Recovery beyond rotation"
+  },
+  {
+   "id": "secrets.shell-exports",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "Classify what shell startup files export",
+   "why": "A secret exported globally reaches every program started from the shell.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "secrets.md#Shell export classifier"
+  },
+  {
+   "id": "secrets.incident-registry",
+   "domain": "secrets",
+   "group": "Secrets",
+   "title": "Keep a ledger of leaked credentials and their state",
+   "why": "Without it a leak is forgotten before it is rotated.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "secrets.md#Credential incident memory"
+  },
+  {
+   "id": "supply-chain.release-age",
+   "domain": "supply-chain",
+   "group": "Dependencies",
+   "title": "Refuse package versions published in the last few days",
+   "why": "Most malicious releases are pulled within a day or two of publication.",
+   "checklist": [],
+   "kind": "check",
+   "read": "script",
+   "requires": [],
+   "fix": "agent",
+   "ref": "supply-chain.md#Dependencies and install behavior"
+  },
+  {
+   "id": "supply-chain.lockfiles",
+   "domain": "supply-chain",
+   "group": "Dependencies",
+   "title": "Commit lockfiles and install from them",
+   "why": "A floating range installs whatever was published last.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "supply-chain.md#Dependencies and install behavior"
+  },
+  {
+   "id": "supply-chain.install-scripts",
+   "domain": "supply-chain",
+   "group": "Dependencies",
+   "title": "Limit which packages may run install scripts",
+   "why": "An install script runs with your access the moment the package is fetched.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "supply-chain.md#Dependencies and install behavior"
+  },
+  {
+   "id": "supply-chain.python-builds",
+   "domain": "supply-chain",
+   "group": "Dependencies",
+   "title": "Prefer wheels and pinned hashes for Python installs",
+   "why": "A source build runs the package's code at install time.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "supply-chain.md#Dependencies and install behavior"
+  },
+  {
+   "id": "supply-chain.advisories",
+   "domain": "supply-chain",
+   "group": "Dependencies",
+   "title": "Fix dependencies with known advisories",
+   "why": "A published advisory describes the hole to anyone looking for it.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "supply-chain.md#Advisory collection"
+  },
+  {
+   "id": "supply-chain.editor-packages",
+   "domain": "supply-chain",
+   "group": "Other code you run",
+   "title": "Pin editor packages and review updates before taking them",
+   "why": "An editor package runs with full access every time the editor starts.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "supply-chain.md#Other executable supply chains"
+  },
+  {
+   "id": "supply-chain.homebrew",
+   "domain": "supply-chain",
+   "group": "Other code you run",
+   "title": "Review Homebrew taps, casks and downloaded installers",
+   "why": "A third-party tap or installer runs code no store has checked.",
+   "checklist": [
+    "Install Reputable Software from Trusted Sources"
+   ],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "supply-chain.md#Other executable supply chains"
+  },
+  {
+   "id": "supply-chain.transient-launchers",
+   "domain": "supply-chain",
+   "group": "Other code you run",
+   "title": "Pin what npx, uvx and MCP launchers fetch",
+   "why": "An unpinned launcher runs the newest published version, unreviewed, every time.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "supply-chain.md#Other executable supply chains"
+  },
+  {
+   "id": "supply-chain.ci-actions",
+   "domain": "supply-chain",
+   "group": "Other code you run",
+   "title": "Pin third-party CI actions and give CI tokens the least permission",
+   "why": "A hijacked action runs with the workflow's token and secrets.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "supply-chain.md#Other executable supply chains"
+  },
+  {
+   "id": "agents.version-current",
+   "domain": "agents",
+   "group": "Agent configuration",
+   "title": "Keep coding agents on a current version",
+   "why": "Agent releases fix permission and sandbox bugs.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "agents.md#Discover the effective configuration"
+  },
+  {
+   "id": "agents.effective-config",
+   "domain": "agents",
+   "group": "Agent configuration",
+   "title": "Know each agent's effective settings across accounts and projects",
+   "why": "A second config directory or project override can carry looser permissions than the one you read.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "none",
+   "ref": "agents.md#Discover the effective configuration"
+  },
+  {
+   "id": "agents.permission-mode",
+   "domain": "agents",
+   "group": "Agent controls",
+   "title": "Record what each agent can read, write and reach without approval",
+   "why": "That is the damage an injected instruction can do.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "none",
+   "ref": "agents.md#Evaluate controls, not counts"
+  },
+  {
+   "id": "agents.guard-fail-closed",
+   "domain": "agents",
+   "group": "Agent controls",
+   "title": "Make guard hooks fail closed",
+   "why": "A hook that errors and lets the action proceed protects nothing.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "agents.md#Evaluate controls, not counts"
+  },
+  {
+   "id": "agents.guard-self-modification",
+   "domain": "agents",
+   "group": "Agent controls",
+   "title": "Stop agents rewriting their own guards and instructions",
+   "why": "An agent that can edit its guard can remove it.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "agents.md#Evaluate controls, not counts"
+  },
+  {
+   "id": "agents.guard-control-weakening",
+   "domain": "agents",
+   "group": "Agent controls",
+   "title": "Deny agent commands that weaken firewall, privacy or disk controls",
+   "why": "An agent with UI automation can click through the prompts meant to contain it.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "agents.md#Evaluate controls, not counts"
+  },
+  {
+   "id": "agents.sensitive-reads",
+   "domain": "agents",
+   "group": "Agent controls",
+   "title": "Deny agent reads of credential files, cookies and histories",
+   "why": "What an agent can read, an injected instruction can send out.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "agents.md#Evaluate controls, not counts"
+  },
+  {
+   "id": "agents.credential-reach",
+   "domain": "agents",
+   "group": "Agent controls",
+   "title": "Map which credentials an agent's processes can reach",
+   "why": "A reachable signing agent or unlocked vault session lets injected instructions act as you.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "agents.md#Evaluate controls, not counts"
+  },
+  {
+   "id": "agents.os-sandbox",
+   "domain": "agents",
+   "group": "Agent controls",
+   "title": "Run sessions that read untrusted content inside an OS sandbox",
+   "why": "Hooks running as the same user are not a boundary against code the agent executes.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "agents.md#Evaluate controls, not counts"
+  },
+  {
+   "id": "agents.prompt-injection",
+   "domain": "agents",
+   "group": "Prompt injection and data",
+   "title": "Test that injected instructions cannot read and send out secrets",
+   "why": "A model declining one lure does not prove the access is denied.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "none",
+   "ref": "agents.md#Prompt-injection paths"
+  },
+  {
+   "id": "agents.ai-data-destinations",
+   "domain": "agents",
+   "group": "Prompt injection and data",
+   "title": "Know where each AI client sends prompts and how long they are kept",
+   "why": "A reseller or proxy in the path receives everything you send.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "agents.md#AI clients and data destinations"
+  },
+  {
+   "id": "agents.mcp-inventory",
+   "domain": "agents",
+   "group": "Integrations",
+   "title": "Review MCP servers, plugins and connectors and what each can do",
+   "why": "Each one adds tools and data an injected instruction can use.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "agents.md#Integrations and data reach"
+  },
+  {
+   "id": "agents.mcp-credentials",
+   "domain": "agents",
+   "group": "Integrations",
+   "title": "Scope and broker the credentials integrations use",
+   "why": "A broad token in a config file is readable by every agent session.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "agents.md#Integrations and data reach"
+  },
+  {
+   "id": "agents.oauth-grants",
+   "domain": "agents",
+   "group": "Integrations",
+   "title": "Review OAuth grants held by agent tools",
+   "why": "A grant with write access acts on the account whenever the tool is told to.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "agents.md#Integrations and data reach"
+  },
+  {
+   "id": "agents.browser-site-grants",
+   "domain": "agents",
+   "group": "Integrations",
+   "title": "Revoke standing browser-automation access to sensitive sites",
+   "why": "A standing grant lets any session drive the site while you are signed in.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "agents.md#Integrations and data reach"
+  },
+  {
+   "id": "agents.browser-automation",
+   "domain": "agents",
+   "group": "Integrations",
+   "title": "Limit which browser profile an agent can drive, and auto-connect",
+   "why": "An agent driving your everyday profile acts with every session in it.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "agents.md#Integrations and data reach"
+  },
+  {
+   "id": "agents.remote-access",
+   "domain": "agents",
+   "group": "Integrations",
+   "title": "Restrict remote-control channels into agent sessions",
+   "why": "Whoever reaches the channel can instruct the agent on your machine.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "agents.md#Integrations and data reach"
+  },
+  {
+   "id": "agents.transcripts",
+   "domain": "agents",
+   "group": "Integrations",
+   "title": "Check agent memory and transcripts for credentials and where they sync",
+   "why": "Transcripts keep whatever was pasted or printed in a session.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "agents.md#Integrations and data reach"
+  },
+  {
+   "id": "agents.ai-spend-limits",
+   "domain": "agents",
+   "group": "Integrations",
+   "title": "Set usage alerts and spending limits on AI credentials",
+   "why": "A leaked key then runs up a bounded bill and is noticed.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "agents.md#Integrations and data reach"
+  },
+  {
+   "id": "habits.links.sign-in-start",
+   "domain": "habits",
+   "group": "Links, sign-ins and prompts",
+   "title": "Start sign-ins from a bookmark, typed address or the password manager",
+   "why": "A link in a message can lead to a copy of the site; a padlock does not make it the real one.",
+   "checklist": [
+    "Ensure Website is Legitimate",
+    "Check for HTTPS",
+    "Do not assume a site is secure, just because it is `HTTPS`"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Links, sign-ins and prompts"
+  },
+  {
+   "id": "habits.links.autofill",
+   "domain": "habits",
+   "group": "Links, sign-ins and prompts",
+   "title": "Treat missing password autofill as a warning",
+   "why": "The manager fills only on the real domain, so a refusal is the phishing signal.",
+   "checklist": [
+    "Educate yourself about phishing attacks"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Links, sign-ins and prompts"
+  },
+  {
+   "id": "habits.links.money-requests",
+   "domain": "habits",
+   "group": "Links, sign-ins and prompts",
+   "title": "Confirm requests for money or codes on a second channel",
+   "why": "Sender names, addresses and voices can be forged.",
+   "checklist": [
+    "Verify Recipients"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Links, sign-ins and prompts"
+  },
+  {
+   "id": "habits.links.popups",
+   "domain": "habits",
+   "group": "Links, sign-ins and prompts",
+   "title": "Close pop-ups that ask you to install, update, call or sign in",
+   "why": "Fake update and support prompts are how malware gets installed by its victim.",
+   "checklist": [
+    "Don't Trust Your Popup Notifications",
+    "Watch out for Browser Malware"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Links, sign-ins and prompts"
+  },
+  {
+   "id": "habits.calls.inbound",
+   "domain": "habits",
+   "group": "Calls",
+   "title": "Give callers no data or codes; call back on a known number",
+   "why": "Anyone can claim to be the bank, and a code read aloud is a code given away.",
+   "checklist": [
+    "Don't Reveal Info on Inbound Calls"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Calls"
+  },
+  {
+   "id": "habits.sharing.public-permanent",
+   "domain": "habits",
+   "group": "Sharing and posting",
+   "title": "Post as if anyone can read it and it cannot be withdrawn",
+   "why": "Audience settings change and copies outlive deletion.",
+   "checklist": [
+    "Think of All Interactions as Public",
+    "Think of All Interactions as Permanent"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Sharing and posting"
+  },
+  {
+   "id": "habits.sharing.location",
+   "domain": "habits",
+   "group": "Sharing and posting",
+   "title": "Post where you are only after you have left",
+   "why": "A live location shows where you are and that the home is empty.",
+   "checklist": [
+    "Avoid Publishing Geo Data while still Onsite"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Sharing and posting"
+  },
+  {
+   "id": "habits.sharing.photos",
+   "domain": "habits",
+   "group": "Sharing and posting",
+   "title": "Check what the background of a photo shows before uploading",
+   "why": "Screens, documents, tickets and keys in the frame are readable.",
+   "checklist": [
+    "Be Careful what you Upload",
+    "Don't Reveal too Much"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Sharing and posting"
+  },
+  {
+   "id": "habits.sharing.identity-documents",
+   "domain": "habits",
+   "group": "Sharing and posting",
+   "title": "Redact and mark the recipient on identity documents you send",
+   "why": "A leaked copy is then traceable and harder to reuse.",
+   "checklist": [
+    "Obscure Personal Details from Documents",
+    "Watermark Documents"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Sharing and posting"
+  },
+  {
+   "id": "habits.sharing.passwords",
+   "domain": "habits",
+   "group": "Sharing and posting",
+   "title": "Share passwords through the vault, never by message or email",
+   "why": "A password in a message stays in both histories.",
+   "checklist": [
+    "Avoid Sharing Passwords"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Sharing and posting"
+  },
+  {
+   "id": "habits.messages.sensitive",
+   "domain": "habits",
+   "group": "Messages",
+   "title": "Send sensitive content only end-to-end encrypted, to trusted people",
+   "why": "A conversation is as exposed as its least protected member.",
+   "checklist": [
+    "Ensure your Recipients Environment is Secure",
+    "Create a Safe Environment for Communication"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Messages"
+  },
+  {
+   "id": "habits.messages.groups",
+   "domain": "habits",
+   "group": "Messages",
+   "title": "Check who is in a group before sending something sensitive",
+   "why": "The larger the group, the more devices hold a copy.",
+   "checklist": [
+    "Secure Group Chats"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Messages"
+  },
+  {
+   "id": "habits.devices.stepping-away",
+   "domain": "habits",
+   "group": "Devices in public and at home",
+   "title": "Lock the Mac and phone every time you step away",
+   "why": "The automatic lock is only the backstop.",
+   "checklist": [
+    "Never Leave Device Unattended",
+    "Physically Secure Devices"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Devices in public and at home"
+  },
+  {
+   "id": "habits.devices.screens",
+   "domain": "habits",
+   "group": "Devices in public and at home",
+   "title": "Keep sensitive material off the screen where others can read it",
+   "why": "A glance or a camera over the shoulder is enough.",
+   "checklist": [
+    "Stay protected from shoulder surfers",
+    "Physically Secure Devices"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Devices in public and at home"
+  },
+  {
+   "id": "habits.devices.usb",
+   "domain": "habits",
+   "group": "Devices in public and at home",
+   "title": "Do not plug in found drives or use public charging ports for data",
+   "why": "A USB device can act as a keyboard or carry malware.",
+   "checklist": [
+    "Be Careful Plugging USB Devices into your Computer"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Devices in public and at home"
+  },
+  {
+   "id": "habits.devices.other-computer",
+   "domain": "habits",
+   "group": "Devices in public and at home",
+   "title": "Avoid signing in on someone else's computer",
+   "why": "The machine may record what you type and keep the session.",
+   "checklist": [
+    "Use Incognito"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Devices in public and at home"
+  },
+  {
+   "id": "habits.devices.radios",
+   "domain": "habits",
+   "group": "Devices in public and at home",
+   "title": "Turn off Bluetooth, NFC and Wi-Fi auto-join where unused",
+   "why": "An unused radio is still reachable by whoever is nearby.",
+   "checklist": [
+    "Turn off connectivity features that aren't being used"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Devices in public and at home"
+  },
+  {
+   "id": "habits.devices.camera-mic",
+   "domain": "habits",
+   "group": "Devices in public and at home",
+   "title": "Mute or unplug smart speakers and cameras for sensitive conversations",
+   "why": "A device that listens for a phrase is always listening.",
+   "checklist": [
+    "Disable microphone and camera when not in use",
+    "Prevent Camfecting"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Devices in public and at home"
+  },
+  {
+   "id": "habits.devices.pin",
+   "domain": "habits",
+   "group": "Devices in public and at home",
+   "title": "Shield the PIN and look for added parts on card readers",
+   "why": "A watched PIN plus a skimmed card is a cloned card.",
+   "checklist": [
+    "Protect your PIN",
+    "Check for Skimmers"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Devices in public and at home"
+  },
+  {
+   "id": "habits.devices.out-of-sight",
+   "domain": "habits",
+   "group": "Devices in public and at home",
+   "title": "Keep devices out of sight from the street and out of parked cars",
+   "why": "A visible device is the one that gets taken.",
+   "checklist": [
+    "Keep Devices Out of Direct Sight"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Devices in public and at home"
+  },
+  {
+   "id": "habits.devices.home",
+   "domain": "habits",
+   "group": "Devices in public and at home",
+   "title": "Know who holds keys to the home and lock devices when they are in",
+   "why": "Someone alone with an unlocked device or a recovery printout needs minutes.",
+   "checklist": [
+    "Secure Perimeter"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Devices in public and at home"
+  },
+  {
+   "id": "habits.devices.unlock-codes",
+   "domain": "habits",
+   "group": "Devices in public and at home",
+   "title": "Know who else knows the phone PIN or Mac password",
+   "why": "Anyone who does could have installed a monitoring app.",
+   "checklist": [],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Devices in public and at home"
+  },
+  {
+   "id": "habits.devices.travel",
+   "domain": "habits",
+   "group": "Devices in public and at home",
+   "title": "Shut devices down before a border crossing or leaving them in a hotel",
+   "why": "A powered-off encrypted device needs the password; a sleeping one is unlocked data behind a lock screen.",
+   "checklist": [
+    "Power Off Computer, instead of Standby"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Devices in public and at home"
+  },
+  {
+   "id": "habits.devices.surroundings",
+   "domain": "habits",
+   "group": "Devices in public and at home",
+   "title": "Notice who can watch or reach your devices before settling in",
+   "why": "It decides what is safe to open there.",
+   "checklist": [
+    "Stay Alert"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Devices in public and at home"
+  },
+  {
+   "id": "habits.paper.disposal",
+   "domain": "habits",
+   "group": "Paper and records",
+   "title": "Shred papers with identity, account or health details",
+   "why": "Discarded paper, old recovery printouts included, is read by whoever takes the bin.",
+   "checklist": [
+    "Destroy Sensitive Documents"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Paper and records"
+  },
+  {
+   "id": "habits.paper.listings",
+   "domain": "habits",
+   "group": "Paper and records",
+   "title": "Look for people-search listings of your address and phone",
+   "why": "A listing hands a stranger what phishing and SIM-swap attempts need.",
+   "checklist": [
+    "Opt-Out of Public Records"
+   ],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Paper and records"
+  },
+  {
+   "id": "habits.paper.recovery-material",
+   "domain": "habits",
+   "group": "Paper and records",
+   "title": "Keep paper recovery material at home, apart from the phone",
+   "why": "It is the independent way back in when the phone or vault is lost.",
+   "checklist": [],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Paper and records"
+  }
+ ]
+}

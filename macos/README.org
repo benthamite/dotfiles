@@ -121,6 +121,18 @@ it and lists the items carried by a narrower check than the checklist words.
 The habits domain is an interview; its answers are optional hardening, not
 findings.
 
+The skill's dashboard (=scripts/dashboard.py=, selector =--dashboard=) serves
+one local page on =127.0.0.1= listing every recommendation in
+=references/catalog.json= with the state the private profile records. The
+owner connects the access the checks need, has the system scanned, ticks what
+they want, and the running agent session makes the changes it may and gives
+steps for the rest. The page's buttons only queue events (row IDs and fixed
+action names) for that session; the script changes nothing but profile rows
+the agent sets. A fixed manual-only list (second factors, recovery keys,
+account deletion and similar) is never changed by the agent. The profile
+path, connectors and devices live in =~/.config/security-audit/config.json=,
+outside this repository. Design: =docs/specs/2026-11-24-security-audit-dashboard-design.md=.
+
 The skill keeps a private standing profile of the owner's setup outside this
 repository. Each run reads it first, asks only for what it lacks, still reads
 every state it can observe, and updates it before ending, so a control or

@@ -291,3 +291,19 @@ findings, all accepted as defects and folded in above: row IDs for repeated
 items; an `ask` path for interview items; scan coverage kept apart from
 profile state; migration and own-check coverage verified; "Reopen" and
 `flag` for decided rows; a `devices` list in the configuration.
+
+## As built
+
+Differences from the text above, found while building (2026-11-24):
+
+- An `apply` event carries two lists: `rows` (changes the agent makes; the
+  server refuses a `manual` or `manual-only` row there) and `manual` (rows
+  the owner wants steps for; nothing is changed). This lets the owner ask
+  for steps on a manual-only row without weakening decision 3.
+- `probe-connectors` runs the configured `probe` commands; a connector
+  without one is reported `agent-must-probe`.
+- `progress` has a fifth status, `needs-you`, whose detail holds the steps.
+- `scan-local` adds `advice` to each observation (`record`, `refresh`,
+  `keep-decision`, `regressed`), comparing it with the profile entry.
+- `serve` does not find the session's process by itself; it stops on `stop`,
+  after 12 hours, or when the process given with `--session-pid` is gone.

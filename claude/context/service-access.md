@@ -306,6 +306,14 @@ corrections, no drafts files and no pre-authorized-action policies.
   --project P --note "..." --deadline 'YYYY-MM-DD HH:MM'` with no `--channel`
   (Pablo, 24 Nov 2026, after a wait for an action ended five times in a day on
   unrelated messages).
+- To close a Protean task whose work is done, mark its Org heading `DONE`
+  and save the file. Emacs reports the change to the engine. Never run
+  `protean close`. That command is Emacs's report of a change already made in
+  Org: run alone, it leaves the heading open, and Emacs reopens the ticket
+  within a minute. A reassessment can then raise its urgency (ticket 606, 22
+  Nov 2026). In a live Emacs, find the heading by searching the buffer for its
+  `:ID:` line rather than with `org-id-find`, whose cached position can point at
+  another heading. Leave the buffer untouched if it has unsaved changes.
 - Draft replies, decisions and tasks only Pablo can do live in the Org task
   Protean creates for the message, under the project's heading in
   `~/repos/notes/protean-projects.org` or, for Forethought,

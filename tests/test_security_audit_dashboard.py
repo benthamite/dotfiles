@@ -402,6 +402,89 @@ class ScanLocalTest(Fixture):
         self.assertIn("no configuration", json.loads(output)["reason"])
 
 
+class FirstRunTest(Fixture):
+    """A machine with no configuration and no profile."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.base / "fresh"
+        self.new_config = self.home / "config" / "config.json"
+        self.new_profile = self.home / "notes" / "profile.md"
+        catalog = dict(CATALOG, connector_kinds={
+            "browser": {"label": "Signed-in browser", "unlocks": "Reads account pages.",
+                        "ask": "A browser?", "steps": "Sign in."},
+            "adb": {"label": "Android device", "unlocks": "Reads the phone.",
+                    "ask": "A phone?", "steps": "Turn on debugging."},
+        })
+        (self.base / "catalog.json").write_text(json.dumps(catalog))
+        patcher = mock.patch.dict(os.environ, {"SECURITY_AUDIT_CONFIG": str(self.new_config)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_setup_status_needs_no_configuration_and_names_each_access(self):
+        code, output = self.cli("setup-status")
+        self.assertEqual(code, 0)
+        report = json.loads(output)
+        self.assertTrue(report["first_run"])
+        self.assertFalse(report["config_exists"])
+        access = {entry["kind"]: entry for entry in report["access"]}
+        self.assertEqual(access["browser"]["recommendations"], 1)
+        self.assertEqual(access["adb"]["recommendations"], 1)
+        self.assertEqual(access["adb"]["configured"], [])
+        self.assertEqual(access["browser"]["ask"], "A browser?")
+        self.assertFalse(self.new_config.exists())
+
+    def test_init_creates_both_files_privately_and_the_profile_passes_the_check(self):
+        code, output = self.cli("init", "--profile", str(self.new_profile))
+        self.assertEqual((code, json.loads(output)["created"]), (0, ["config", "profile"]))
+        for path in (self.new_config, self.new_profile):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        code, output = self.cli("check-profile")
+        self.assertEqual(code, 0, output)
+        states = {row["id"]: row["state"] for row in self.state()["rows"]}
+        self.assertEqual(set(states), {item["id"] for item in CATALOG["items"]})
+        self.assertEqual(set(states.values()), {"unknown"})
+
+    def test_init_overwrites_nothing(self):
+        self.cli("init", "--profile", str(self.new_profile))
+        self.cli("set", "machine.disk", "--state", "in place", "--basis", "seen")
+        before = self.new_profile.read_text()
+        code, output = self.cli("init", "--profile", str(self.new_profile))
+        self.assertEqual((code, json.loads(output)["created"]), (0, []))
+        self.assertEqual(self.new_profile.read_text(), before)
+        code, _ = self.cli("init", "--profile", str(self.home / "other.md"))
+        self.assertEqual(code, 2)
+
+    def test_page_names_access_that_is_not_set_up_until_a_connector_is_added(self):
+        self.cli("init", "--profile", str(self.new_profile))
+        state = self.state()
+        self.assertEqual({entry["kind"]: entry["waiting"] for entry in state["unconfigured"]},
+                         {"browser": 1, "adb": 1})
+        self.assertEqual(self.row("accounts.money.2fa")["waiting"], ["Signed-in browser (not set up)"])
+        self.assertEqual(self.row("machine.disk")["waiting"], [])
+        code, _ = self.cli("add-connector", "browser", "chrome")
+        self.assertEqual(code, 0)
+        state = self.state()
+        self.assertEqual([entry["kind"] for entry in state["unconfigured"]], ["adb"])
+        self.assertEqual(state["connectors"][0]["steps"], "Sign in.")
+        self.assertEqual(self.row("accounts.money.2fa")["waiting"], ["Signed-in browser"])
+
+    def test_add_connector_binds_a_device_and_refuses_a_duplicate(self):
+        self.cli("init", "--profile", str(self.new_profile))
+        code, _ = self.cli("add-connector", "adb", "phone-adb", "--label", "Phone", "--device", "phone:Phone")
+        self.assertEqual(code, 0)
+        config = json.loads(self.new_config.read_text())
+        self.assertEqual(config["devices"], [{"id": "phone", "label": "Phone", "connector": "phone-adb"}])
+        self.assertEqual(self.new_config.stat().st_mode & 0o777, 0o600)
+        code, _ = self.cli("add-connector", "adb", "phone-adb")
+        self.assertEqual(code, 2)
+
+    def test_commands_before_init_point_to_the_first_run(self):
+        code, output = self.cli("serve", "--no-open")
+        self.assertEqual(code, 2)
+        self.assertIn("First run", json.loads(output)["reason"])
+
+
 class CatalogTest(unittest.TestCase):
     """The published catalog agrees with the references it indexes."""
 
@@ -461,6 +544,14 @@ class CatalogTest(unittest.TestCase):
         for item in self.items:
             if risky.search(item["title"]):
                 self.assertNotIn(item["fix"], ("agent", "prepared"), item["id"])
+
+    def test_every_required_access_is_described(self):
+        kinds = json.loads((REFERENCES / "catalog.json").read_text())["connector_kinds"]
+        self.assertEqual(set(kinds), set(self.mod.CONNECTOR_KINDS))
+        for kind, described in kinds.items():
+            for key in ("label", "unlocks", "ask", "steps"):
+                self.assertTrue(described[key], (kind, key))
+            self.assertNotRegex(" ".join(described.values()), r"Pablo|stafforini", kind)
 
     def test_catalog_names_nobody(self):
         for item in self.items:

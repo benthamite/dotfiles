@@ -131,7 +131,10 @@ action names) for that session; the script changes nothing but profile rows
 the agent sets. A fixed manual-only list (second factors, recovery keys,
 account deletion and similar) is never changed by the agent. The profile
 path, connectors and devices live in =~/.config/security-audit/config.json=,
-outside this repository. Design: =docs/specs/2026-11-24-security-audit-dashboard-design.md=.
+outside this repository. On a first run (no configuration or no profile) the
+skill first tells the user what each kind of access lets it read, asks which
+they can give, and creates both files with =dashboard.py init= and
+=add-connector=; the page lists any access still not set up. Design: =docs/specs/2026-11-24-security-audit-dashboard-design.md=.
 
 The skill keeps a private standing profile of the owner's setup outside this
 repository. Each run reads it first, asks only for what it lacks, still reads

@@ -1,5 +1,37 @@
 {
  "version": 1,
+ "connector_kinds": {
+  "op": {
+   "label": "Password manager",
+   "unlocks": "Reads item titles, usernames and counts (never values) to find accounts, reused sign-in addresses and items without a second factor.",
+   "ask": "Do you use a password manager with a command-line tool the agent may query (1Password's CLI, for example)?",
+   "steps": "Install the password manager's command-line tool, turn on its desktop-app integration and unlock the app. The agent reads titles and counts only."
+  },
+  "browser": {
+   "label": "Signed-in browser",
+   "unlocks": "Reads the settings pages of your accounts (second factors, recovery options, devices, connected apps), and makes the changes there that an agent may make.",
+   "ask": "Is there a browser profile the agent can drive (Claude in Chrome, or another browser-control tool) where you are, or can be, signed in to your main accounts?",
+   "steps": "Install and sign in to the agent's browser extension in the browser profile that holds your accounts. Sign in to an account's settings page in the agent's tab when it asks."
+  },
+  "adb": {
+   "label": "Android phone or tablet",
+   "unlocks": "Reads the device's update level, lock, theft protection, install sources and special-access grants, and can change some settings.",
+   "ask": "Do you have an Android phone or tablet, above all the one that receives your sign-in codes, and can adb be installed on this computer? (An iPhone has no such path: its rows are asked instead.)",
+   "steps": "Install adb (Android platform tools). On the device: Settings > Developer options > Wireless debugging on, same Wi-Fi as this computer, and pair it once. Turn wireless debugging off again after the run."
+  },
+  "web": {
+   "label": "Router and device admin pages",
+   "unlocks": "Reads firmware and update state, remote administration, UPnP, port forwards, WPS and the guest network on the router, NAS, hubs and printers.",
+   "ask": "Which always-on devices are on your network (router, NAS, smart-home hub, printers, cameras), and can each one's admin page be opened from this computer or only from a phone app?",
+   "steps": "Be on the home network and sign in to the device's admin page in the agent's browser tab. For a device managed only from a phone app, connect that phone over adb or read the screens out."
+  },
+  "ssh": {
+   "label": "Another computer over SSH",
+   "unlocks": "Audits a second Mac with the same coverage as this one.",
+   "ask": "Is there another computer to audit whose owner has agreed to standing access?",
+   "steps": "Follow \"Remote target\" in SKILL.md; the access details go in the private profile."
+  }
+ },
  "items": [
   {
    "id": "accounts.root.reset-graph",

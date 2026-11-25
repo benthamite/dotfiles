@@ -11,6 +11,9 @@
     dashboard.py connector ID --status connected|missing [--detail TEXT]
     dashboard.py probe-connectors
     dashboard.py check-profile [--against OLD]
+    dashboard.py setup-status
+    dashboard.py init --profile PATH
+    dashboard.py add-connector KIND ID [--label TEXT] [--steps TEXT] [--device ID[:LABEL]]
     dashboard.py stop
 
 The page lists every recommendation in `references/catalog.json` with the
@@ -29,6 +32,12 @@ by SECURITY_AUDIT_CONFIG):
                      "steps": "How to connect it."}],
      "devices": [{"id": "phone", "label": "Phone", "connector": "phone-adb"}],
      "browser_open": ["open", "{url}"]}
+
+A first run has neither file. `setup-status` (which needs no configuration)
+lists each kind of access, what it lets the agent read and how many
+recommendations need it; `init` writes the configuration and a profile with
+every catalog row unknown; `add-connector` records each access the owner
+agrees to give. None of them overwrites an existing file or entry.
 
 Standard library only.
 """
@@ -82,8 +91,8 @@ def load_config() -> dict:
     path = config_path()
     if not path.is_file():
         raise DashboardError(
-            f"no configuration at {path}: create it with the owner "
-            "(keys: profile, connectors, devices, browser_open); see this script's docstring"
+            f"no configuration at {path}: this is a first run. Follow \"First run\" in "
+            "SKILL.md: `setup-status`, ask the owner, then `init --profile PATH` and `add-connector`"
         )
     try:
         config = json.loads(path.read_text())
@@ -123,6 +132,17 @@ def load_catalog() -> dict:
     except (OSError, ValueError) as error:
         raise DashboardError(f"cannot read the catalog: {error}") from None
     return {item["id"]: item for item in data["items"]}
+
+
+def load_connector_kinds() -> dict:
+    """Return {kind: {label, unlocks, ask, steps}} from the catalog, in CONNECTOR_KINDS order."""
+    try:
+        data = json.loads(catalog_path().read_text())
+    except (OSError, ValueError) as error:
+        raise DashboardError(f"cannot read the catalog: {error}") from None
+    described = data.get("connector_kinds", {})
+    return {kind: {"label": kind, "unlocks": "", "ask": "", "steps": "", **described.get(kind, {})}
+            for kind in CONNECTOR_KINDS}
 
 
 def run_dir() -> Path:
@@ -183,7 +203,9 @@ class Profile:
         try:
             self.text = path.read_text()
         except OSError as error:
-            raise DashboardError(f"cannot read the profile {path}: {error}") from None
+            raise DashboardError(
+                f"cannot read the profile {path}: {error}. "
+                "On a first run, create it with `init --profile PATH`") from None
         self.lines = self.text.split("\n")
         self.rows: list[Row] = []
         self.unparsed: list[dict] = []
@@ -404,6 +426,10 @@ def build_state(config: dict, directory: Path) -> dict:
     profile = Profile(profile_path(config))
     run = RunState(directory).read()
     connector_status = run.get("connectors", {})
+    kinds = load_connector_kinds()
+    configured_kinds = {connector["kind"] for connector in config.get("connectors", [])}
+    bound_devices = {device["id"] for device in config.get("devices", [])}
+    not_set_up: dict[str, int] = {}
     rows = []
     for row in profile.rows:
         item = catalog.get(row.catalog_id) if row.id else None
@@ -426,6 +452,11 @@ def build_state(config: dict, directory: Path) -> dict:
                 "waiting": [c.get("label", c["id"]) for c in needed
                             if connector_status.get(c["id"], {}).get("status") != "connected"],
             })
+            if not (item.get("per") == "device" and row.instance in bound_devices):
+                for kind in item.get("requires", []):
+                    if kind not in configured_kinds:
+                        not_set_up[kind] = not_set_up.get(kind, 0) + 1
+                        entry["waiting"].append(kinds[kind]["label"] + " (not set up)")
         for section in ("progress", "checked", "flags"):
             if row.id and row.id in run.get(section, {}):
                 entry[section] = run[section][row.id]
@@ -436,7 +467,7 @@ def build_state(config: dict, directory: Path) -> dict:
         connectors.append({
             "id": connector["id"], "kind": connector["kind"],
             "label": connector.get("label", connector["id"]),
-            "steps": connector.get("steps", ""),
+            "steps": connector.get("steps") or kinds[connector["kind"]]["steps"],
             "status": status.get("status", "unknown"), "detail": status.get("detail", ""),
             "waiting": sum(1 for r in rows if connector.get("label", connector["id"]) in r["waiting"]),
         })
@@ -445,7 +476,11 @@ def build_state(config: dict, directory: Path) -> dict:
     except OSError:
         listening = False
     queued = len(list((directory / "events").glob("*.json"))) if (directory / "events").is_dir() else 0
-    payload = {"rows": rows, "connectors": connectors, "unparsed": profile.unparsed,
+    unconfigured = [{"kind": kind, "label": kinds[kind]["label"], "unlocks": kinds[kind]["unlocks"],
+                     "steps": kinds[kind]["steps"], "waiting": not_set_up[kind]}
+                    for kind in CONNECTOR_KINDS if kind in not_set_up]
+    payload = {"rows": rows, "connectors": connectors, "unconfigured": unconfigured,
+               "unparsed": profile.unparsed,
                "listening": listening, "busy": run.get("busy"), "queued": queued,
                "domains": list(DOMAINS) + ["other"]}
     payload["version"] = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
@@ -583,7 +618,17 @@ function render(){
   const unparsed=document.getElementById("unparsed");unparsed.replaceChildren();
   for(const u of data.unparsed)unparsed.append(el("p","warn","Profile line "+u.line+" ("+u.section+") could not be read as a table row."));
   const cs=document.getElementById("connectors");cs.replaceChildren();
-  if(!data.connectors.length)cs.append(el("div","status","No connectors are configured."));
+  if(!data.connectors.length&&!data.unconfigured.length)cs.append(el("div","status","No recommendation needs access beyond this computer."));
+  if(data.unconfigured.length)cs.append(el("div","status","The agent can read and change more when you give it access. Tell it in the conversation which of these you can set up."));
+  for(const u of data.unconfigured){
+    const line=el("div","conn"),left=el("div");
+    left.append(el("div","t",u.label));
+    left.append(el("span","tag todo","Not set up"));
+    left.append(el("span","status",u.waiting+(u.waiting===1?" recommendation cannot":" recommendations cannot")+" be read without it"));
+    if(u.unlocks)left.append(el("div","m",u.unlocks));
+    if(u.steps)left.append(el("div","steps",u.steps));
+    line.append(left);cs.append(line);
+  }
   for(const c of data.connectors){
     const line=el("div","conn"),left=el("div");
     left.append(el("div","t",c.label));
@@ -1188,6 +1233,149 @@ def command_probe_connectors(_args) -> int:
     return 0
 
 
+DOMAIN_HEADINGS = {"accounts": "Accounts", "machine": "Machine", "secrets": "Secrets",
+                   "supply-chain": "Supply chain", "agents": "Agents", "habits": "Practices"}
+
+PROFILE_HEADER = """# Security profile
+
+The standing record of how the owner's security is set up. The
+`security-audit` skill reads it before every run, asks only for what it lacks
+or marks unknown, and updates it before the run ends. Dated reports kept
+beside it are history; this file is the current state. It is private.
+
+States: **in place**; **partly**; **not in place**; **accepted** (left as is
+by the owner's decision); **deferred** (by the owner, to be raised again);
+**n/a**; **unknown** (never established: read it or ask).
+
+Basis: **seen** (read by a run or done in a session), **told** (the owner's
+answer, not seen), **inferred** (from other records).
+
+An item that repeats per account or device gets one row each, with the ID
+followed by `:name` (for example `:phone`).
+
+## Decisions that stand
+
+Do not raise these again unless a fact behind the decision changed.
+
+| Decision | Date | Note |
+|---|---|---|
+"""
+
+
+def new_profile_text(catalog: dict) -> str:
+    """A profile holding every catalog item as an unknown row."""
+    lines = [PROFILE_HEADER.rstrip("\n")]
+    for domain in DOMAINS:
+        items = [item for item in catalog.values() if item["domain"] == domain]
+        if not items:
+            continue
+        lines += ["", f"## {DOMAIN_HEADINGS[domain]}"]
+        groups: dict[str, list[dict]] = {}
+        for item in items:
+            groups.setdefault(item["group"], []).append(item)
+        for group, members in groups.items():
+            lines += ["", f"### {group}", "", "| ID | Item | State | As of | Basis | Note |",
+                      "|---|---|---|---|---|---|"]
+            lines += [join_row([item["id"], clean_cell(item["title"]), "unknown", "", "", ""])
+                      for item in members]
+    return "\n".join(lines) + "\n"
+
+
+def write_private(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w") as handle:
+        handle.write(text)
+
+
+def setup_status() -> dict:
+    """What access the catalog's reads need and what is configured. Needs no configuration."""
+    catalog = load_catalog()
+    kinds = load_connector_kinds()
+    path = config_path()
+    config = load_config() if path.is_file() else None
+    profile = profile_path(config) if config else None
+    report: dict = {
+        "config": str(path), "config_exists": config is not None,
+        "profile": str(profile) if profile else None,
+        "profile_exists": bool(profile and profile.is_file()),
+        "recommendations": len(catalog),
+        "read_on_this_computer": sum(1 for item in catalog.values()
+                                     if not item["requires"] and item["read"] != "ask"),
+        "asked": sum(1 for item in catalog.values() if item["read"] == "ask"),
+        "access": [],
+    }
+    for kind, described in kinds.items():
+        needing = sum(1 for item in catalog.values() if kind in item["requires"])
+        if not needing and kind != "ssh":
+            continue
+        report["access"].append({
+            "kind": kind, "label": described["label"], "recommendations": needing,
+            "configured": [c["id"] for c in (config or {}).get("connectors", []) if c["kind"] == kind],
+            "unlocks": described["unlocks"], "ask": described["ask"], "steps": described["steps"],
+        })
+    report["first_run"] = config is None or not report["profile_exists"]
+    return report
+
+
+def command_setup_status(_args) -> int:
+    print(json.dumps(setup_status(), indent=2))
+    return 0
+
+
+def command_init(args) -> int:
+    catalog = load_catalog()
+    path = config_path()
+    created = []
+    if path.is_file():
+        config = load_config()
+        if Path(os.path.expanduser(args.profile)) != profile_path(config):
+            raise DashboardError(f"{path} already names another profile: {config['profile']}")
+    else:
+        os.makedirs(path.parent, mode=0o700, exist_ok=True)
+        write_private(path, json.dumps({"profile": args.profile, "connectors": [], "devices": [],
+                                        "browser_open": ["open", "{url}"]}, indent=1) + "\n")
+        created.append("config")
+        config = load_config()
+    profile = profile_path(config)
+    if not profile.exists():
+        write_private(profile, new_profile_text(catalog))
+        created.append("profile")
+    print(json.dumps({"status": "ok", "created": created, "config": str(path), "profile": str(profile)}))
+    return 0
+
+
+def command_add_connector(args) -> int:
+    path = config_path()
+    load_config()
+    raw = json.loads(path.read_text())
+    connectors = raw.setdefault("connectors", [])
+    devices = raw.setdefault("devices", [])
+    if not re.fullmatch(r"[a-z0-9-]+", args.id):
+        raise DashboardError("a connector ID must match [a-z0-9-]+")
+    if any(connector.get("id") == args.id for connector in connectors):
+        raise DashboardError(f"connector {args.id} is already configured")
+    kinds = load_connector_kinds()
+    connector = {"id": args.id, "kind": args.kind, "label": args.label or kinds[args.kind]["label"]}
+    if args.steps:
+        connector["steps"] = args.steps
+    connectors.append(connector)
+    if args.device:
+        device_id, _, label = args.device.partition(":")
+        if not re.fullmatch(r"[a-z0-9-]+", device_id):
+            raise DashboardError("a device ID must match [a-z0-9-]+")
+        if any(device.get("id") == device_id for device in devices):
+            raise DashboardError(f"device {device_id} is already configured")
+        devices.append({"id": device_id, "label": label or connector["label"], "connector": args.id})
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(raw, indent=1) + "\n")
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+    load_config()
+    print(json.dumps({"status": "added", "connector": args.id}))
+    return 0
+
+
 def command_check_profile(args) -> int:
     config = load_config()
     against = Path(args.against) if args.against else None
@@ -1240,6 +1428,17 @@ def main(argv: list[str] | None = None) -> int:
     check = commands.add_parser("check-profile")
     check.add_argument("--against")
     check.set_defaults(run=command_check_profile)
+    commands.add_parser("setup-status").set_defaults(run=command_setup_status)
+    init = commands.add_parser("init")
+    init.add_argument("--profile", required=True)
+    init.set_defaults(run=command_init)
+    add = commands.add_parser("add-connector")
+    add.add_argument("kind", choices=CONNECTOR_KINDS)
+    add.add_argument("id")
+    add.add_argument("--label")
+    add.add_argument("--steps")
+    add.add_argument("--device")
+    add.set_defaults(run=command_add_connector)
     args = parser.parse_args(argv)
     try:
         return args.run(args)

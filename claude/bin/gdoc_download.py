@@ -29,6 +29,16 @@ one-word cells is as wide as a column of paragraphs. After those uploads,
 `fit_tables` gives each table fixed column widths that minimise its height in
 lines (asked by Pablo on 9 Nov 2026), and `fit-tables` does it for an existing
 doc.
+
+Upstream creates a document in the default account, which is the personal one,
+unless `--account` says otherwise. On 25 Nov 2026 an agent working in the
+Forethought folder made a Forethought document that way and it landed in
+Pablo's personal Drive. `new` and `cp` therefore refuse to run from a folder
+that belongs to an account (`ACCOUNT_TREES`) unless `--account` is given.
+
+A document made from a local file leaves that file behind as a second copy,
+which then drifts (Pablo, 25 Nov 2026: "you should not keep duplicate documents
+laying around"). After `new --file`, a note on stderr says to delete the file.
 """
 import argparse
 import contextlib
@@ -134,6 +144,53 @@ def refuse_empty_body(command):
                     "(pass --allow-empty to clear it deliberately)", exit_code=3)
         return command(args)
     return guarded
+
+
+# Folders whose work belongs to one Google account. A doc created from inside
+# one must name its account; add a tree here when another account gets one.
+ACCOUNT_TREES = {
+    Path.home() / "repos/forethought": "forethought",
+    Path.home() / "repos/forethought-notes": "forethought",
+}
+
+
+def tree_account(directory):
+    """The account that owns DIRECTORY's tree, or None."""
+    directory = Path(directory).resolve()
+    for tree, account in ACCOUNT_TREES.items():
+        tree = tree.resolve()
+        if directory == tree or tree in directory.parents:
+            return account
+    return None
+
+
+def require_tree_account(command, name):
+    """Wrap a command that creates a doc so it never lands in the wrong Drive."""
+    def guarded(args):
+        expected = tree_account(Path.cwd())
+        if expected and not getattr(args, "account", None):
+            raise GdocError(
+                f"gdoc {name} from {Path.cwd()} needs --account: this folder's "
+                f"documents belong to the {expected} account, and the default "
+                f"account is another one (pass --account {expected}; if that "
+                "fails, stop and report it instead of using another account)",
+                exit_code=3)
+        return command(args)
+    return guarded
+
+
+def note_source_is_now_a_duplicate(command):
+    """After `new --file`, say that the local file must not be kept."""
+    def new(args):
+        status = command(args)
+        source = getattr(args, "file_path", None)
+        if status == 0 and source:
+            sys.stderr.write(
+                f"Note: the new doc is now the only copy. Delete {source}, and any "
+                "repository note it was made from, and link the doc wherever that "
+                "note was listed; never keep both.\n")
+        return status
+    return new
 
 
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
@@ -772,6 +829,12 @@ def build_parser():
         upload.add_argument("--allow-empty", action="store_true",
                             help="Allow an empty file to clear the document")
         upload.set_defaults(func=refuse_empty_body(upload.get_default("func")))
+    for name in ("new", "cp"):
+        create = subparsers.choices[name]
+        guarded = require_tree_account(create.get_default("func"), name)
+        if name == "new":
+            guarded = note_source_is_now_a_duplicate(guarded)
+        create.set_defaults(func=guarded)
     cat = subparsers.choices["cat"]
     cat.add_argument("--no-comments", action="store_true",
                      help="Omit the comment threads appended by default")

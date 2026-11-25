@@ -150,6 +150,63 @@ class EmptyWriteGuardTests(unittest.TestCase):
                     self.upstream[command].reset_mock()
 
 
+@unittest.skipUnless(OWN_INTERPRETER, 'runs through DelegatedRun under the gdoc interpreter')
+class CreateGuardTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.tree = Path(self.directory.name).resolve() / 'forethought'
+        (self.tree / 'sub').mkdir(parents=True)
+        self.source = self.tree / 'note.md'
+        self.source.write_text('# Title\n')
+        trees = patch.object(module, 'ACCOUNT_TREES', {self.tree: 'forethought'})
+        trees.start()
+        self.addCleanup(trees.stop)
+        self.upstream = {}
+        for command in ('cmd_new', 'cmd_cp'):
+            patcher = patch.object(module.cli, command, return_value=0)
+            self.upstream[command] = patcher.start()
+            self.addCleanup(patcher.stop)
+        self.parser = module.build_parser()
+
+    def run_in(self, directory, argv):
+        args = self.parser.parse_args(argv)
+        stderr = io.StringIO()
+        with patch.object(module.Path, 'cwd', return_value=Path(directory)), \
+                redirect_stderr(stderr):
+            try:
+                return args.func(args), stderr.getvalue()
+            except module.GdocError as error:
+                return error, stderr.getvalue()
+
+    def test_creating_in_an_account_tree_without_account_is_refused(self):
+        for directory in (self.tree, self.tree / 'sub'):
+            for command, argv in [('cmd_new', ['new', 'T']), ('cmd_cp', ['cp', 'doc-id', 'T'])]:
+                with self.subTest(directory=directory, command=command):
+                    result, _ = self.run_in(directory, argv)
+                    self.assertIsInstance(result, module.GdocError)
+                    self.assertIn('--account forethought', str(result))
+                    self.upstream[command].assert_not_called()
+
+    def test_named_account_or_other_folder_reaches_upstream(self):
+        for directory, argv in [(self.tree, ['new', 'T', '--account', 'forethought']),
+                                (self.tree, ['cp', 'doc-id', 'T', '--account', 'personal']),
+                                (self.tree.parent, ['new', 'T'])]:
+            with self.subTest(argv=argv):
+                result, _ = self.run_in(directory, argv)
+                self.assertEqual(result, 0)
+
+    def test_new_from_a_file_says_to_delete_the_file(self):
+        argv = ['new', 'T', '--account', 'forethought']
+        _, quiet = self.run_in(self.tree, argv)
+        self.assertEqual(quiet, '')
+        _, note = self.run_in(self.tree, argv + ['--file', str(self.source)])
+        self.assertIn(f'Delete {self.source}', note)
+        self.upstream['cmd_new'].return_value = 3
+        _, failed = self.run_in(self.tree, argv + ['--file', str(self.source)])
+        self.assertEqual(failed, '')
+
+
 def thread(cid, quote, content='note'):
     return {'id': cid, 'content': content, 'author': {'displayName': 'Ann'},
             'createdTime': '2026-10-14T09:00:00Z', 'resolved': False,

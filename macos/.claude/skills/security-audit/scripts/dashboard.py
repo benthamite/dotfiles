@@ -12,6 +12,7 @@
     dashboard.py probe-connectors
     dashboard.py check-profile [--against OLD]
     dashboard.py setup-status
+    dashboard.py discover
     dashboard.py init --profile PATH
     dashboard.py add-connector KIND ID [--label TEXT] [--steps TEXT] [--device ID[:LABEL]]
     dashboard.py stop
@@ -35,7 +36,9 @@ by SECURITY_AUDIT_CONFIG):
 
 A first run has neither file. `setup-status` (which needs no configuration)
 lists each kind of access, what it lets the agent read and how many
-recommendations need it; `init` writes the configuration and a profile with
+recommendations need it; `discover` (also without configuration) proposes
+what this owner has, from installed apps and from what advertises itself on
+the local network, reading nothing that needs a sign-in; `init` writes the configuration and a profile with
 every catalog row unknown; `add-connector` records each access the owner
 agrees to give. None of them overwrites an existing file or entry.
 
@@ -1233,6 +1236,184 @@ def command_probe_connectors(_args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- discovery
+
+# Read-only, local, no sign-ins: what is installed here and what answers on
+# the local network. The result is a proposal for the owner to correct, never
+# the list itself, and every name in it is data read from other devices.
+
+PASSWORD_MANAGERS = {
+    "1Password": {"apps": ("1Password.app", "1Password 7.app"), "cli": "op"},
+    "Bitwarden": {"apps": ("Bitwarden.app",), "cli": "bw"},
+    "Dashlane": {"apps": ("Dashlane.app",), "cli": "dcli"},
+    "Proton Pass": {"apps": ("Proton Pass.app",), "cli": "pass-cli"},
+    "KeePassXC": {"apps": ("KeePassXC.app",), "cli": "keepassxc-cli"},
+    "Enpass": {"apps": ("Enpass.app",), "cli": None},
+    "NordPass": {"apps": ("NordPass.app",), "cli": None},
+    "Apple Passwords": {"apps": ("Passwords.app",), "cli": None},
+}
+BROWSERS = ("Google Chrome.app", "Safari.app", "Firefox.app", "Brave Browser.app", "Microsoft Edge.app",
+            "Arc.app", "Vivaldi.app", "Opera.app", "Chromium.app", "Orion.app", "Zen.app", "Tor Browser.app")
+APP_DIRECTORIES = ("/Applications", "/System/Applications", "/System/Cryptexes/App/System/Applications",
+                   "~/Applications")
+# Bonjour service type -> what kind of device advertises it.
+BONJOUR_TYPES = {
+    "_ipp._tcp": "printer", "_ipps._tcp": "printer", "_printer._tcp": "printer",
+    "_pdl-datastream._tcp": "printer", "_scanner._tcp": "printer",
+    "_smb._tcp": "file server", "_afpovertcp._tcp": "file server", "_nfs._tcp": "file server",
+    "_adisk._tcp": "file server",
+    "_home-assistant._tcp": "smart-home hub", "_hap._tcp": "smart-home device", "_hue._tcp": "smart-home hub",
+    "_matter._tcp": "smart-home device", "_matterc._udp": "smart-home device", "_esphomelib._tcp": "smart-home device",
+    "_rtsp._tcp": "camera", "_axis-video._tcp": "camera", "_onvif._tcp": "camera",
+    "_airplay._tcp": "media device", "_raop._tcp": "media device", "_googlecast._tcp": "media device",
+    "_spotify-connect._tcp": "media device", "_sonos._tcp": "media device", "_amzn-wplay._tcp": "media device",
+    "_ssh._tcp": "computer", "_sftp-ssh._tcp": "computer", "_rfb._tcp": "computer",
+    "_companion-link._tcp": "computer or phone", "_workstation._tcp": "computer",
+    "_adb-tls-connect._tcp": "Android device with wireless debugging on",
+    "_adb-tls-pairing._tcp": "Android device with wireless debugging on",
+    "_http._tcp": "device with an admin page", "_https._tcp": "device with an admin page",
+}
+BROWSE_SECONDS = 3.0
+# Which connector kind reads each kind of device, for the proposal.
+DEVICE_CONNECTOR = {
+    "printer": "web", "file server": "web", "smart-home hub": "web", "camera": "web",
+    "device with an admin page": "web", "smart-home device": "web",
+    "Android device with wireless debugging on": "adb", "computer": "ssh",
+}
+
+
+def safe_name(text: str) -> str:
+    """A device's advertised name, as inert display text."""
+    text = re.sub(r"\\(\d{3})", lambda match: chr(int(match.group(1))), text)
+    return "".join(ch for ch in text if ch.isprintable()).strip()[:80]
+
+
+def parse_browse(output: str) -> list[str]:
+    """Instance names from `dns-sd -B` output (lines whose event is Add)."""
+    names = []
+    for line in output.splitlines():
+        fields = line.split(None, 6)
+        if len(fields) == 7 and fields[1] == "Add":
+            name = re.sub(r"^[0-9A-Fa-f]{12}@", "", safe_name(fields[6]))
+            if name and name not in names:
+                names.append(name)
+    return names
+
+
+def group_devices(found: dict[str, list[str]], own_names: set[str]) -> list[dict]:
+    """Turn {service type: [instance names]} into one entry per advertised name."""
+    devices: dict[str, dict] = {}
+    for service, names in found.items():
+        for name in names:
+            entry = devices.setdefault(name, {"name": name, "services": [], "looks_like": []})
+            entry["services"].append(service)
+            kind = BONJOUR_TYPES.get(service, "")
+            if kind and kind not in entry["looks_like"]:
+                entry["looks_like"].append(kind)
+    result = []
+    for entry in sorted(devices.values(), key=lambda item: item["name"].lower()):
+        specific = [kind for kind in entry["looks_like"] if kind != "device with an admin page"]
+        entry["looks_like"] = specific or entry["looks_like"]
+        entry["this_computer"] = entry["name"].lower() in own_names
+        connectors = {DEVICE_CONNECTOR[kind] for kind in entry["looks_like"] if kind in DEVICE_CONNECTOR}
+        entry["connector_kind"] = sorted(connectors)[0] if connectors and not entry["this_computer"] else None
+        result.append(entry)
+    return result
+
+
+def _output(command: list[str], timeout: float = 5.0) -> str | None:
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def browse_network(seconds: float = BROWSE_SECONDS) -> dict[str, list[str]] | None:
+    """Listen for Bonjour advertisements of the known types. None when it cannot run."""
+    tool = shutil.which("dns-sd")
+    if not tool:
+        return None
+    processes = {}
+    for service in BONJOUR_TYPES:
+        try:
+            processes[service] = subprocess.Popen([tool, "-B", service, "local."], stdout=subprocess.PIPE,
+                                                  stderr=subprocess.DEVNULL, text=True)
+        except OSError:
+            continue
+    time.sleep(seconds)
+    found = {}
+    for service, process in processes.items():
+        process.terminate()
+        try:
+            output, _ = process.communicate(timeout=2)
+        except subprocess.SubprocessError:
+            process.kill()
+            continue
+        names = parse_browse(output)
+        if names:
+            found[service] = names
+    return found
+
+
+def discover() -> dict:
+    home = Path.home()
+    directories = [Path(os.path.expanduser(directory)) for directory in APP_DIRECTORIES]
+    installed = lambda app: any((directory / app).exists() for directory in directories)  # noqa: E731
+    managers = []
+    for name, spec in PASSWORD_MANAGERS.items():
+        app = any(installed(candidate) for candidate in spec["apps"])
+        cli = bool(spec["cli"] and shutil.which(spec["cli"]))
+        if app or cli:
+            managers.append({"name": name, "app": app, "command_line_tool": cli,
+                             "readable_by_agent": cli})
+    browsers = [app[:-4] for app in BROWSERS if installed(app)]
+    adb = shutil.which("adb")
+    attached = None
+    if adb:
+        listing = _output([adb, "devices"], timeout=15)
+        if listing is not None:
+            attached = sum(1 for line in listing.splitlines()[1:] if line.strip().endswith("device"))
+    own = set()
+    for key in ("ComputerName", "LocalHostName"):
+        value = _output(["scutil", "--get", key])
+        if value:
+            own.add(value.strip().lower())
+    found = browse_network()
+    route = _output(["route", "-n", "get", "default"]) or ""
+    gateway = re.search(r"gateway:\s*(\S+)", route)
+    neighbours = _output(["arp", "-an"])
+    network: dict = {"checked": found is not None}
+    if found is None:
+        network["reason"] = "dns-sd is not available"
+    else:
+        network["devices"] = group_devices(found, own)
+        if gateway:
+            network["devices"].insert(0, {
+                "name": "Router (this network's gateway)", "services": [], "looks_like": ["router"],
+                "this_computer": False, "connector_kind": "web"})
+        network["note"] = ("Only devices that advertise themselves appear. An empty list on a busy network "
+                           "usually means this app lacks the Local Network permission.")
+    network["router_address"] = gateway.group(1) if gateway else None
+    seen = sum(1 for line in (neighbours or "").splitlines() if "incomplete" not in line)
+    network["addresses_seen"] = seen or None
+    return {
+        "password_managers": managers,
+        "browsers": browsers,
+        "adb": {"installed": bool(adb), "attached_devices": attached},
+        "network": network,
+        "ios_backups": (home / "Library/Application Support/MobileSync/Backup").is_dir(),
+        "not_covered": ["phones and tablets that are off or on mobile data",
+                        "devices that do not advertise themselves (many routers, cameras and plugs)",
+                        "online accounts"],
+    }
+
+
+def command_discover(_args) -> int:
+    print(json.dumps(discover(), indent=2, ensure_ascii=False))
+    return 0
+
+
 DOMAIN_HEADINGS = {"accounts": "Accounts", "machine": "Machine", "secrets": "Secrets",
                    "supply-chain": "Supply chain", "agents": "Agents", "habits": "Practices"}
 
@@ -1429,6 +1610,7 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--against")
     check.set_defaults(run=command_check_profile)
     commands.add_parser("setup-status").set_defaults(run=command_setup_status)
+    commands.add_parser("discover").set_defaults(run=command_discover)
     init = commands.add_parser("init")
     init.add_argument("--profile", required=True)
     init.set_defaults(run=command_init)

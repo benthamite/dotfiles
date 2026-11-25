@@ -485,6 +485,55 @@ class FirstRunTest(Fixture):
         self.assertIn("First run", json.loads(output)["reason"])
 
 
+class DiscoverTest(unittest.TestCase):
+    """Discovery parses what other devices advertise as inert text. Synthetic output only."""
+
+    BROWSE = (
+        "Browsing for _ipp._tcp.local.\n"
+        "DATE: ---Mon 01 Jan 2026---\n"
+        "12:00:00.000  ...STARTING...\n"
+        "Timestamp     A/R    Flags  if Domain               Service Type         Instance Name\n"
+        "12:00:00.001  Add        2  14 local.               _ipp._tcp.           Office Printer [AB12]\n"
+        "12:00:00.002  Rmv        0  14 local.               _ipp._tcp.           Gone Printer\n"
+        "12:00:00.003  Add        2  14 local.               _ipp._tcp.           Office Printer [AB12]\n"
+    )
+
+    def setUp(self):
+        self.mod = load_module()
+
+    def test_parse_keeps_added_names_once(self):
+        self.assertEqual(self.mod.parse_browse(self.BROWSE), ["Office Printer [AB12]"])
+
+    def test_names_are_made_inert(self):
+        line = "12:00:00.001  Add  2  14 local.  _http._tcp.  AABBCCDDEEFF@Bad\\032Name\x1b[31m" + "x" * 200
+        (name,) = self.mod.parse_browse(line)
+        self.assertTrue(name.startswith("Bad Name[31m"))
+        self.assertLessEqual(len(name), 80)
+
+    def test_devices_are_grouped_and_given_a_connector_kind(self):
+        devices = {entry["name"]: entry for entry in self.mod.group_devices({
+            "_ipp._tcp": ["Office Printer"], "_http._tcp": ["Office Printer", "box"],
+            "_googlecast._tcp": ["Speaker"], "_smb._tcp": ["My Mac"], "_home-assistant._tcp": ["Home"],
+        }, {"my mac"})}
+        self.assertEqual(devices["Office Printer"]["looks_like"], ["printer"])
+        self.assertEqual(devices["Office Printer"]["connector_kind"], "web")
+        self.assertEqual(devices["box"]["looks_like"], ["device with an admin page"])
+        self.assertIsNone(devices["Speaker"]["connector_kind"])
+        self.assertEqual(devices["Home"]["looks_like"], ["smart-home hub"])
+        self.assertTrue(devices["My Mac"]["this_computer"])
+        self.assertIsNone(devices["My Mac"]["connector_kind"])
+
+    def test_discover_reports_a_network_it_could_not_read(self):
+        with mock.patch.object(self.mod, "browse_network", return_value=None), \
+                mock.patch.object(self.mod, "_output", return_value=None), \
+                mock.patch.object(self.mod.shutil, "which", return_value=None):
+            report = self.mod.discover()
+        self.assertEqual(report["network"]["checked"], False)
+        self.assertIn("reason", report["network"])
+        self.assertFalse(report["adb"]["installed"])
+        self.assertTrue(report["not_covered"])
+
+
 class CatalogTest(unittest.TestCase):
     """The published catalog agrees with the references it indexes."""
 

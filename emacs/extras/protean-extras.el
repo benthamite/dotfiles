@@ -37,6 +37,10 @@
 ;; emacs-slack (the thread's, for a message in one), and the input of
 ;; sgn, telega and wsp, replying to the message.  None sends anything,
 ;; and none overwrites text already there.
+;;
+;; A function for `protean-report-function', which starts an agent
+;; session in Protean's own source on the report of a task that looks
+;; wrong.
 
 ;;; Code:
 
@@ -44,6 +48,10 @@
 (require 'subr-x)
 (require 'eieio)
 
+(declare-function agent-session-create "agent")
+(declare-function agent-start-session "agent")
+(declare-function agent-backend "agent")
+(defvar agent-todo-backend)
 (declare-function mu4e-view-mode "mu4e-view")
 (declare-function mu4e-message-readable-path "mu4e-message")
 (declare-function mu4e--view-render-buffer "mu4e-view")
@@ -412,6 +420,46 @@ The evidence the note lists after it is left out.  Return nil when no
 reason is left."
   (let ((reason (string-trim (car (split-string text " Evidence: ")))))
     (unless (string-empty-p reason) reason)))
+
+;;;; Reporting a task that looks wrong
+
+(defcustom protean-extras-report-directory "~/.local/share/protean/src/"
+  "Directory in which a task that looks wrong is looked into.
+`protean-extras-report-to-session' starts its session there: Protean's
+own source, whose instructions say where its code may be changed."
+  :type 'directory
+  :group 'protean)
+
+(defcustom protean-extras-report-backend nil
+  "Backend of the session that looks into a task that looks wrong.
+A symbol naming a backend of agent.el, or nil for `agent-todo-backend',
+the backend that tasks are sent to."
+  :type '(choice (const :tag "The backend tasks are sent to" nil) symbol)
+  :group 'protean)
+
+(defun protean-extras-report-to-session (report)
+  "Start an agent session on REPORT, in Protean's own source.
+For `protean-report-function', which calls it with the report that
+`protean-report-task' wrote on the task at point: the user's note and
+the task by its ids.  REPORT is the session's first message.  The
+session runs in `protean-extras-report-directory' under
+`protean-extras-report-backend', with a name of its own, so that it
+starts beside any session already there.  Return its buffer."
+  (require 'agent)
+  (let ((backend (or protean-extras-report-backend
+                     (bound-and-true-p agent-todo-backend)
+                     (user-error "Set `protean-extras-report-backend' or `agent-todo-backend'")))
+        (directory (file-name-as-directory
+                    (expand-file-name protean-extras-report-directory))))
+    (unless (agent-backend backend)
+      (user-error "No agent backend named `%s'" backend))
+    (unless (file-directory-p directory)
+      (user-error "No directory %s" (abbreviate-file-name directory)))
+    (agent-start-session
+     (agent-session-create :backend backend
+                           :directory (abbreviate-file-name directory)
+                           :instance (format-time-string "report-%m%d-%H%M%S"))
+     :initial-prompt report)))
 
 (provide 'protean-extras)
 ;;; protean-extras.el ends here

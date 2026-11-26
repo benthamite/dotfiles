@@ -9550,7 +9550,7 @@ does not exist."
 :ID:       15499D3A-50ED-4FF1-9F74-06E995B6AECA
 :END:
 
-/[[file:extras/protean-extras.el][protean-extras]] opens a message of Protean's inbox preview in its own client: email rendered as mu4e renders it, Slack in emacs-slack, Signal in sgn, Telegram in telega, WhatsApp in wsp. It also puts a task's draft in that client as a reply for me to send (=R= in the inbox)./
+/[[file:extras/protean-extras.el][protean-extras]] opens a message of Protean's inbox preview in its own client: email rendered as mu4e renders it, Slack in emacs-slack, Signal in sgn, Telegram in telega, WhatsApp in wsp. It also puts a task's draft in that client as a reply for me to send (=R= in the inbox), and sends a task that looks wrong to a new agent session in Protean's source (=!= in the inbox)./
 
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-personal-package protean-extras
@@ -9566,7 +9566,10 @@ does not exist."
         protean-message-stage-functions (copy-sequence protean-extras-stagers))
   ;; A task the ph-ps sweep closed on Forethought's board is recorded as the
   ;; sweep's closing, not mine (same plan, stage 5).
-  (setopt protean-outside-closure-function #'protean-extras-closed-by-sweep))
+  (setopt protean-outside-closure-function #'protean-extras-closed-by-sweep)
+  ;; `!' in the inbox reports the task at point to a new agent session in
+  ;; Protean's own source, for it to find out what went wrong.
+  (setopt protean-report-function #'protean-extras-report-to-session))
 #+end_src
 
 ** =monet=

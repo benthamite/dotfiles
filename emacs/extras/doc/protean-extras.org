@@ -57,6 +57,16 @@ The same clients take a task's draft as a reply, for Protean's =R= (Protean's ma
 #+vindex: protean-extras-sweep-note-regexp
 On Forethought's board a shared sweep closes tasks that its evidence shows are done. It writes a note on the Linear issue first ("Sweep op sweep:DATE:N: closed as done: REASON Evidence: …") and org-linear brings the note and the Done state into Org together, where the closing looks like my own. ~protean-extras-closed-by-sweep~ is the value of ~protean-outside-closure-function~: called with point on a task Protean found closed, it returns =("sweep" REASON)= when the newest note of the entry is the sweep's closing note (~protean-extras-sweep-note-regexp~) taken within a day of the entry's =CLOSED= date, and nil otherwise, so that Protean records the closing as the sweep's finding, lists it with the tasks agents closed, and lets me undo it like any of them. A task I reopen and then close myself the same day, without a note, would still be taken for the sweep's.
 
+* Reporting a task that looks wrong
+:PROPERTIES:
+:CUSTOM_ID: h:report
+:END:
+
+#+findex: protean-extras-report-to-session
+#+vindex: protean-extras-report-directory
+#+vindex: protean-extras-report-backend
+~protean-extras-report-to-session~ is a function for Protean's ~protean-report-function~. Protean's ~protean-report-task~ (=!= in its inbox) asks what is wrong with the task at point and writes a report of it: the note, and the task by its ids alone. This function starts an agent session whose first message is that report, in ~protean-extras-report-directory~ (default =~/.local/share/protean/src/=, Protean's own source), so the session can find out why Protean did what it did. The session gets a name of its own (=report-MMDD-HHMMSS=) and so starts beside any session already running there. Its backend is ~protean-extras-report-backend~, or, when that is nil, ~agent-todo-backend~.
+
 * Signal and Telegram
 :PROPERTIES:
 :CUSTOM_ID: h:signal-telegram

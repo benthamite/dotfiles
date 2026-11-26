@@ -398,5 +398,35 @@ the room's; a compose buffer with text in it is left alone."
                (concat "** DONE Parent\nCLOSED: [2026-11-11 Wed 12:00]\n*** DONE Child\n:STATES:\n"
                        protean-extras-test--sweep-note ":END:\n"))))
 
+(defvar agent-todo-backend)
+
+(ert-deftest protean-extras-report-starts-a-session-on-the-report ()
+  "The report is the first message of a new, named session in the directory."
+  (let* ((directory (file-name-as-directory (make-temp-file "protean-extras-report-" t)))
+         (protean-extras-report-directory directory)
+         (protean-extras-report-backend nil)
+         (agent-todo-backend 'claude-code)
+         (started nil))
+    (unwind-protect
+        (protean-extras-test--with-features '(agent)
+          (cl-letf (((symbol-function 'agent-backend) (lambda (backend) (eq backend 'claude-code)))
+                    ((symbol-function 'agent-session-create) (lambda (&rest slots) slots))
+                    ((symbol-function 'agent-start-session)
+                     (lambda (session &rest options) (setq started (list session options)) 'buffer)))
+            (should (eq (protean-extras-report-to-session "The report.") 'buffer))
+            (pcase-let ((`(,session ,options) started))
+              (should (eq (plist-get session :backend) 'claude-code))
+              (should (equal (expand-file-name (plist-get session :directory)) directory))
+              (should (string-match-p "\\`report-[0-9]+-[0-9]+\\'" (plist-get session :instance)))
+              (should (equal options '(:initial-prompt "The report."))))
+            ;; A backend that is not registered, and a directory that is not there, start nothing.
+            (setq started nil)
+            (let ((protean-extras-report-backend 'nobody))
+              (should-error (protean-extras-report-to-session "x") :type 'user-error))
+            (let ((protean-extras-report-directory (expand-file-name "gone" directory)))
+              (should-error (protean-extras-report-to-session "x") :type 'user-error))
+            (should-not started)))
+      (delete-directory directory t))))
+
 (provide 'protean-extras-test)
 ;;; protean-extras-test.el ends here

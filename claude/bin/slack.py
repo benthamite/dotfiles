@@ -994,6 +994,30 @@ def cmd_mark(args):
     print(json.dumps(out, indent=2))
 
 
+def cmd_react(args):
+    """Add or remove one of Pablo's emoji reactions on the message at a permalink.
+
+    Already in the state asked for (Slack's `already_reacted` or `no_reaction`)
+    counts as done, so a repeated call is harmless."""
+    name = args.emoji.strip(":")
+    if not re.fullmatch(r"[a-z0-9_+'-]{1,100}", name):
+        _fail("emoji must be a Slack emoji name, such as done or agent-working-on-it", 2)
+    try:
+        info = parse_permalink(args.url)
+    except ValueError as e:
+        _fail(str(e), 2)
+    _verify_permalink_workspace(info)
+    method, settled = ("reactions.remove", "no_reaction") if args.remove else ("reactions.add", "already_reacted")
+    status = "removed" if args.remove else "added"
+    try:
+        call(method, channel=info["channel"], timestamp=info["message_ts"], name=name)
+    except ApiError as e:
+        if e.error != settled:
+            raise
+        status = "unchanged"
+    print(json.dumps({"status": status, "emoji": name, "channel": info["channel"], "ts": info["message_ts"]}))
+
+
 def cmd_unreads(args):
     """Internal client.counts endpoint — returns per-channel unread state.
     The unofficial slack-mcp-server's conversations_unreads tool wraps this."""
@@ -1336,6 +1360,12 @@ def main():
     m.add_argument("channel")
     m.add_argument("ts")
     m.set_defaults(func=cmd_mark)
+
+    re_ = sub.add_parser("react", help="add (or --remove) Pablo's emoji reaction on the message at a permalink")
+    re_.add_argument("url", help="the message's permalink")
+    re_.add_argument("emoji", help="emoji name, with or without colons")
+    re_.add_argument("--remove", action="store_true")
+    re_.set_defaults(func=cmd_react)
 
     sl = sub.add_parser("saved-list")
     sl.add_argument("--limit", type=int, default=50)

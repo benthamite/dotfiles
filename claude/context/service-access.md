@@ -177,6 +177,12 @@ if it still holds the unedited staged draft, so it can't go out twice; a
 receipt `"composer": "uncertain"` or `"kept"` means a copy or Pablo's own
 text may still be there, so tell him. Do not type messages into Slack in Chrome.
 
+React with `slack.py -w WORKSPACE react PERMALINK EMOJI [--remove]` (since
+2026-11-26): it adds or removes Pablo's own reaction, and a reaction already
+in the state asked for counts as done. Forethought's convention for Slack
+messages an agent is asked to handle (`agent-working-on-it`, then `done`) is
+in ph-ps `AGENTS.md`, "Conventions".
+
 ## Fireflies
 
 `fireflies list|get` reads Pablo's Forethought Fireflies meetings

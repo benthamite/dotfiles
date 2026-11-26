@@ -15,6 +15,7 @@
     dashboard.py discover
     dashboard.py init --profile PATH
     dashboard.py add-connector KIND ID [--label TEXT] [--steps TEXT] [--device ID[:LABEL]]
+                                 [--manager NAME]
     dashboard.py stop
 
 The page lists every recommendation in `references/catalog.json` with the
@@ -68,7 +69,7 @@ SKILL_DIR = Path(__file__).resolve().parent.parent
 STATES = ("in place", "partly", "not in place", "accepted", "deferred", "n/a", "unknown")
 BASES = ("seen", "told", "inferred", "")
 DOMAINS = ("accounts", "machine", "secrets", "supply-chain", "agents", "habits")
-CONNECTOR_KINDS = ("op", "browser", "adb", "web", "ssh")
+CONNECTOR_KINDS = ("password-manager", "browser", "adb", "web", "ssh")
 FIXES = ("agent", "prepared", "manual", "manual-only", "none")
 ACTIONS = ("scan", "apply", "told-done", "ask", "recheck-connectors")
 PROGRESS = ("running", "done", "failed", "skipped", "needs-you")
@@ -1242,12 +1243,20 @@ def command_probe_connectors(_args) -> int:
 # the local network. The result is a proposal for the owner to correct, never
 # the list itself, and every name in it is data read from other devices.
 
+# `read` says who can run the manager's command-line tool: "agent" when the
+# tool answers after the owner's one-time sign-in or a per-request approval,
+# "owner" when it asks for the main password each time, "ask" when there is
+# no tool and the owner reads the counts from the app. `inventory` is the
+# name `vault-inventory.py --manager` takes.
 PASSWORD_MANAGERS = {
-    "1Password": {"apps": ("1Password.app", "1Password 7.app"), "cli": "op"},
-    "Bitwarden": {"apps": ("Bitwarden.app",), "cli": "bw"},
-    "Dashlane": {"apps": ("Dashlane.app",), "cli": "dcli"},
-    "Proton Pass": {"apps": ("Proton Pass.app",), "cli": "pass-cli"},
-    "KeePassXC": {"apps": ("KeePassXC.app",), "cli": "keepassxc-cli"},
+    "1Password": {"apps": ("1Password.app", "1Password 7.app"), "cli": "op", "inventory": "1password",
+                  "read": "agent"},
+    "Bitwarden": {"apps": ("Bitwarden.app",), "cli": "bw", "inventory": "bitwarden", "read": "owner"},
+    "Dashlane": {"apps": ("Dashlane.app",), "cli": "dcli", "inventory": "dashlane", "read": "agent"},
+    "Proton Pass": {"apps": ("Proton Pass.app",), "cli": "pass-cli", "inventory": "proton-pass",
+                    "read": "agent"},
+    "KeePassXC": {"apps": ("KeePassXC.app",), "cli": "keepassxc-cli", "inventory": "keepassxc",
+                  "read": "owner"},
     "Enpass": {"apps": ("Enpass.app",), "cli": None},
     "NordPass": {"apps": ("NordPass.app",), "cli": None},
     "Apple Passwords": {"apps": ("Passwords.app",), "cli": None},
@@ -1366,7 +1375,8 @@ def discover() -> dict:
         cli = bool(spec["cli"] and shutil.which(spec["cli"]))
         if app or cli:
             managers.append({"name": name, "app": app, "command_line_tool": cli,
-                             "readable_by_agent": cli})
+                             "read": spec["read"] if cli else "ask",
+                             "inventory": spec["inventory"] if cli else None})
     browsers = [app[:-4] for app in BROWSERS if installed(app)]
     adb = shutil.which("adb")
     attached = None
@@ -1540,6 +1550,10 @@ def command_add_connector(args) -> int:
     connector = {"id": args.id, "kind": args.kind, "label": args.label or kinds[args.kind]["label"]}
     if args.steps:
         connector["steps"] = args.steps
+    if args.manager:
+        if args.kind != "password-manager":
+            raise DashboardError("--manager belongs to a password-manager connector")
+        connector["manager"] = args.manager
     connectors.append(connector)
     if args.device:
         device_id, _, label = args.device.partition(":")
@@ -1620,6 +1634,7 @@ def main(argv: list[str] | None = None) -> int:
     add.add_argument("--label")
     add.add_argument("--steps")
     add.add_argument("--device")
+    add.add_argument("--manager")
     add.set_defaults(run=command_add_connector)
     args = parser.parse_args(argv)
     try:

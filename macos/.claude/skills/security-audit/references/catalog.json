@@ -1,11 +1,11 @@
 {
  "version": 1,
  "connector_kinds": {
-  "op": {
+  "password-manager": {
    "label": "Password manager",
    "unlocks": "Reads item titles, usernames and counts (never values) to find accounts, reused sign-in addresses and items without a second factor.",
-   "ask": "Do you use a password manager with a command-line tool the agent may query (1Password's CLI, for example)?",
-   "steps": "Install the password manager's command-line tool, turn on its desktop-app integration and unlock the app. The agent reads titles and counts only."
+   "ask": "Which password manager do you use, and may the agent read its item titles, sign-in names and counts (never a password)? Some managers let the agent read these itself; for others you run one command in your own terminal, or read a few counts from the app.",
+   "steps": "The agent names the steps for your manager from references/password-managers.md: unlock the app, or run the inventory command it gives you in your own terminal. It reads titles and counts only."
   },
   "browser": {
    "label": "Signed-in browser",
@@ -44,7 +44,7 @@
    "read": "agent",
    "requires": [
     "browser",
-    "op"
+    "password-manager"
    ],
    "fix": "none",
    "ref": "accounts.md#Reset graph and root accounts"
@@ -114,7 +114,7 @@
    "read": "agent",
    "requires": [
     "browser",
-    "op"
+    "password-manager"
    ],
    "fix": "manual-only",
    "ref": "accounts.md#Root-account controls"
@@ -209,7 +209,7 @@
    "kind": "hardening",
    "read": "agent",
    "requires": [
-    "op"
+    "password-manager"
    ],
    "fix": "manual",
    "ref": "accounts.md#Reset graph and root accounts"
@@ -294,7 +294,7 @@
    "kind": "check",
    "read": "agent",
    "requires": [
-    "op"
+    "password-manager"
    ],
    "fix": "none",
    "ref": "accounts.md#Account discovery"
@@ -309,7 +309,7 @@
    "kind": "check",
    "read": "agent",
    "requires": [
-    "op"
+    "password-manager"
    ],
    "fix": "manual-only",
    "ref": "accounts.md#Account discovery"
@@ -326,7 +326,7 @@
    "kind": "check",
    "read": "agent",
    "requires": [
-    "op"
+    "password-manager"
    ],
    "fix": "manual",
    "ref": "accounts.md#Account discovery"
@@ -371,7 +371,7 @@
    "kind": "check",
    "read": "agent",
    "requires": [
-    "op"
+    "password-manager"
    ],
    "fix": "manual",
    "ref": "accounts.md#Vault hygiene"

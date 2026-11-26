@@ -137,10 +137,14 @@ they can give, and creates both files with =dashboard.py init= and
 =add-connector=; the page lists any access still not set up. Before asking,
 =dashboard.py discover= proposes what the user has from installed apps and
 from what advertises itself on the local network (read-only, no port scan),
-and the user corrects the proposal. Known limit: only 1Password's
-command-line tool is read; other password managers are detected and asked
-about (generalizing is deferred until someone with another manager uses the
-skill). Design: =docs/specs/2026-11-24-security-audit-dashboard-design.md=.
+and the user corrects the proposal. Password managers are read as
+=references/password-managers.md= says: =scripts/vault-inventory.py= runs the
+manager's command-line tool (1Password, Bitwarden, Dashlane, Proton Pass,
+KeePassXC) and prints titles, sign-in names and counts only, run by the agent
+or, where the tool asks for the main password, by the user in their own
+terminal; a manager with no such tool is covered by asking for the counts from
+its app. Known limit: the four managers other than 1Password were tested
+against synthetic tool output only. Design: =docs/specs/2026-11-24-security-audit-dashboard-design.md=.
 
 The skill keeps a private standing profile of the owner's setup outside this
 repository. Each run reads it first, asks only for what it lacks, still reads

@@ -608,9 +608,135 @@ class CatalogTest(unittest.TestCase):
             self.assertNotRegex(shown, r"Pablo|stafforini", item["id"])
 
 
+class VaultInventoryTest(unittest.TestCase):
+    """The reader prints metadata and never a value the tool printed."""
+
+    INVENTORY = SKILLS[0] / "scripts" / "vault-inventory.py"
+    PLANTED = "PLANTED-VALUE-7731"
+    FAKES = {
+        "bw": {
+            "status": {"status": "locked", "userEmail": "someone@example.org"},
+            "list items": [
+                {"type": 1, "name": "Example Bank", "notes": PLANTED, "revisionDate": "2026-01-02T03:04:05Z",
+                 "login": {"username": "User@Example.org", "password": PLANTED, "totp": PLANTED,
+                           "uris": [{"uri": "https://bank.example.org/login?token=" + PLANTED}],
+                           "fido2Credentials": []}},
+                {"type": 1, "name": "Forum\x1b[31m", "login": {"username": "user@example.org", "password": PLANTED,
+                                                              "totp": None, "uris": []}},
+                {"type": 2, "name": "A note", "notes": PLANTED},
+            ],
+            "report password-health --no-check-exposed": [
+                {"name": "Example Bank", "passwordStrength": 1, "reuseCount": 2, "exposed": False},
+                {"name": "Forum", "passwordStrength": 4, "reuseCount": 1, "exposed": False},
+            ],
+        },
+        "dcli": {"password -o json": [{"title": "Shop", "login": "buyer", "url": "shop.example.org/cart",
+                                       "password": PLANTED, "otpSecret": PLANTED, "note": PLANTED}]},
+        "pass-cli": {"item list --output json": {"items": [{"id": "1", "title": "Mail", "content": PLANTED}],
+                                                 "folders": []}},
+        "op": {"item list --format json": [
+            {"id": "x", "title": "Registrar", "category": "LOGIN", "additional_information": "owner@example.org",
+             "urls": [{"href": "https://registrar.example.org/"}], "vault": {"name": "Private"},
+             "updated_at": "2026-03-04T00:00:00Z"}]},
+    }
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.bin = pathlib.Path(self.directory.name)
+        for tool, answers in self.FAKES.items():
+            self.fake(tool, "import json, sys\nanswers = " + repr(answers) + "\nkey = ' '.join(sys.argv[1:])\n"
+                      "sys.stderr.write(" + repr(self.PLANTED) + ")\n"
+                      "sys.exit(3) if key not in answers else print(json.dumps(answers[key]))\n")
+        self.fake("keepassxc-cli", "import sys\nprint('Internet/\\nInternet/Example Bank\\nRouter\\n"
+                                   "Recycle Bin/\\nRecycle Bin/Old\\n')\n")
+
+    def fake(self, name, body):
+        path = self.bin / name
+        path.write_text(f"#!{sys.executable}\n{body}")
+        path.chmod(0o700)
+
+    def run_inventory(self, *arguments):
+        environment = dict(os.environ, PATH=f"{self.bin}{os.pathsep}/usr/bin:/bin")
+        result = subprocess.run([sys.executable, str(self.INVENTORY), *arguments], capture_output=True, text=True,
+                                check=False, env=environment, stdin=subprocess.DEVNULL)
+        self.assertNotIn(self.PLANTED, result.stdout + result.stderr)
+        return result.returncode, json.loads(result.stdout)
+
+    def test_bitwarden_status_and_metadata_only_listing(self):
+        self.assertEqual(self.run_inventory("status", "--manager", "bitwarden")[1]["status"], "locked")
+        code, report = self.run_inventory("list", "--manager", "bitwarden")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["items"], 3)
+        self.assertEqual(report["sign_in_names"], {"user@example.org": 2})
+        bank = report["entries"][0]
+        self.assertEqual((bank["title"], bank["hosts"], bank["one_time_code"], bank["passkey"]),
+                         ("Example Bank", ["bank.example.org"], True, False))
+        self.assertEqual(report["entries"][1]["title"], "Forum[31m")
+        self.assertEqual(set(bank), {"title", "username", "hosts", "vault", "kind", "one_time_code", "passkey",
+                                     "changed"})
+
+    def test_counts_only_names_nothing(self):
+        _code, report = self.run_inventory("list", "--manager", "bitwarden", "--counts-only")
+        self.assertNotIn("entries", report)
+        self.assertNotIn("sign_in_names", report)
+        self.assertEqual(report["items_with_a_one_time_code"], 1)
+
+    def test_bitwarden_health_lists_titles(self):
+        _code, report = self.run_inventory("health", "--manager", "bitwarden")
+        self.assertEqual((report["weak"], report["reused"], report["exposed"]),
+                         (["Example Bank"], ["Example Bank"], None))
+
+    def test_other_managers(self):
+        self.assertEqual(self.run_inventory("list", "--manager", "dashlane")[1]["entries"][0]["hosts"],
+                         ["shop.example.org"])
+        self.assertEqual(self.run_inventory("list", "--manager", "proton-pass")[1]["entries"][0]["title"], "Mail")
+        self.assertEqual(self.run_inventory("list", "--manager", "1password")[1]["entries"][0]["username"],
+                         "owner@example.org")
+        database = self.bin / "vault.kdbx"
+        database.write_text("")
+        _code, report = self.run_inventory("list", "--manager", "keepassxc", "--database", str(database))
+        self.assertEqual([entry["title"] for entry in report["entries"]], ["Example Bank", "Router"])
+
+    def test_a_refused_read_reports_no_tool_output(self):
+        code, report = self.run_inventory("status", "--manager", "dashlane")
+        self.assertEqual(code, 1)
+        self.assertIn("locked, signed out or refused", report["error"])
+        code, report = self.run_inventory("health", "--manager", "dashlane")
+        self.assertEqual(code, 1)
+
+    def test_out_file_is_private(self):
+        target = self.bin / "inventory.json"
+        code, report = self.run_inventory("list", "--manager", "bitwarden", "--out", str(target))
+        self.assertEqual((code, report["mode"]), (0, "0600"))
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(self.PLANTED, target.read_text())
+
+    def test_every_discovered_manager_with_a_tool_has_a_reader(self):
+        dashboard = load_module()
+        listed = {entry["manager"]: entry for entry in self.run_inventory("managers")[1]}
+        for name, spec in dashboard.PASSWORD_MANAGERS.items():
+            if spec["cli"]:
+                self.assertEqual(listed[spec["inventory"]]["program"], spec["cli"], name)
+                self.assertEqual(listed[spec["inventory"]]["run_by"], spec["read"], name)
+
+    def test_add_connector_records_the_manager(self):
+        dashboard = load_module()
+        config = self.bin / "config.json"
+        profile = self.bin / "profile.md"
+        environment = {"SECURITY_AUDIT_CONFIG": str(config)}
+        with mock.patch.dict(os.environ, environment), redirect_stdout(io.StringIO()):
+            self.assertEqual(dashboard.main(["init", "--profile", str(profile)]), 0)
+            self.assertEqual(dashboard.main(["add-connector", "password-manager", "vault", "--manager",
+                                             "Bitwarden"]), 0)
+        (connector,) = json.loads(config.read_text())["connectors"]
+        self.assertEqual((connector["kind"], connector["manager"]), ("password-manager", "Bitwarden"))
+
+
 class CopiesTest(unittest.TestCase):
     def test_both_skill_copies_carry_the_same_dashboard_files(self):
-        for relative in ("scripts/dashboard.py", "references/catalog.json"):
+        for relative in ("scripts/dashboard.py", "references/catalog.json", "scripts/vault-inventory.py",
+                         "references/password-managers.md"):
             self.assertEqual((SKILLS[0] / relative).read_bytes(), (SKILLS[1] / relative).read_bytes(), relative)
 
     def test_script_help_runs(self):

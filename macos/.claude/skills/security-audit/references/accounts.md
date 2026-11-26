@@ -105,6 +105,13 @@ root account found this way to the reset graph.
 
 ## Vault hygiene
 
+- Read [password managers](password-managers.md) first: it says, for the
+  manager the owner uses, who can read the vault's metadata, where its own
+  password report is, and which account controls to check. Everything below
+  written for 1Password applies to another manager through its entry there:
+  its own report takes Watchtower's place, and the manager's account is a
+  root account. With no password manager at all, that is the finding:
+  ask where passwords are kept, by kind of place only.
 - For each 1Password account in `op-desktop account list`, read Watchtower's
   counts and item titles for compromised websites, vulnerable passwords, reused
   passwords, weak passwords, and available-but-unused two-factor authentication.
@@ -153,6 +160,9 @@ root account found this way to the reset graph.
 
   Key derivation is fixed by 1Password and passkey unlock is a closed beta
   (checked 2026-11-15), so neither is a finding.
+- **Another password manager:** the account controls listed for it in
+  [password managers](password-managers.md), and the same two questions,
+  put for its own main password and recovery material.
 - **GitHub:** 2FA methods, SSH and signing keys, tokens, OAuth and GitHub App
   grants, and sessions, read through `gh api` metadata endpoints or the settings
   pages. Never print token values.

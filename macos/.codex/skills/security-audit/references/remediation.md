@@ -38,6 +38,19 @@ add a pitfall met during remediation here with its source.
   iteration count; an older account moves to the current count only when its
   password or Secret Key changes. There is nothing to tune.
 
+## Bitwarden
+
+- **Changing the main password does not replace the encryption key** unless
+  "Also rotate my account's encryption key" is ticked. Rotating it requires
+  signing out of every app first: a session still using the old key
+  corrupts data beyond recovery. Make a password-protected export before,
+  with the owner; an account-restricted export cannot be imported after.
+- **The two-step recovery code turns off every two-step method**, and a new
+  code replaces it after use. Adding a method or changing the main password
+  does not change the code.
+- **Raising the key-derivation setting does not rotate the key** either; it
+  re-wraps it.
+
 ## Amazon
 
 - **Amazon's passwordless sign-in sends a one-time code by SMS, WhatsApp or
@@ -64,6 +77,8 @@ Checked 2026-11-15.
 - [1Password change account password](https://support.1password.com/change-account-password/)
 - [1Password Emergency Kit](https://support.1password.com/emergency-kit/)
 - [1Password PBKDF2](https://support.1password.com/pbkdf2/)
+- [Bitwarden account encryption key](https://bitwarden.com/help/account-encryption-key/) (checked 2026-11-26)
+- [Bitwarden two-step recovery code](https://bitwarden.com/help/two-step-recovery-code/) (checked 2026-11-26)
 - [1Password security white paper](https://1passwordstatic.com/files/security/1password-white-paper.pdf), §A.5
 - [Amazon sign-in without a password](https://www.amazon.com/gp/help/customer/display.html?nodeId=TQ2Hs0FBkC4Y6eaL7A)
 - [Amazon passkeys](https://www.amazon.com/gp/help/customer/display.html?nodeId=TPphmhSWBgcI9Ak87p)

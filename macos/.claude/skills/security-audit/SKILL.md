@@ -120,14 +120,18 @@ before any check, whatever was selected:
    missing: `not_covered` lists what discovery cannot see (a phone that is
    off, a router or camera that does not advertise itself). Do not skip an
    entry because nothing was found, and do not treat something found as
-   agreed. A password manager found without `readable_by_agent` is asked
-   about, not read. Devices found that have no connector kind (speakers,
+   agreed. Each password manager found carries `read`: `agent` (the
+   agent can read its metadata once the user agrees), `owner` (the user
+   runs one command in their own terminal) or `ask` (the user reads counts
+   from the app). Ask which one they use; finding an app does not show it
+   is the one in use. Devices found that have no connector kind (speakers,
    TVs) need no access, but tell the user they were seen: the microphone
    and unused-device recommendations concern them.
 4. Run `init --profile PATH`, then one `add-connector KIND ID` for each
    access the user agreed to give: one per phone or tablet (`--device
    ID:LABEL`, so its rows bind to it), one per admin page, one for the
-   browser, one for the password manager. Pass `--steps` only when this
+   browser, one for the password manager (`add-connector password-manager
+   ID --manager NAME`, whichever way it is read). Pass `--steps` only when this
    user's steps differ from the default. Record a refusal in the profile's
    "Decisions that stand" table, so it is not asked again.
 5. Help the user connect each one now, carrying the setup as far as you can
@@ -259,7 +263,7 @@ Read the selected domain references completely before running their checks:
 | Dependencies and other executable supply chains | [supply chain](references/supply-chain.md) |
 | macOS controls, browsers and mail clients, isolation, recovery, Wi-Fi and other devices on the network | [machine](references/machine.md) |
 | Claude, Codex, MCP, plugins, and browser automation | [agents](references/agents.md) |
-| Online accounts, messaging and social accounts, the second-factor phone, breach and public exposure, and recovery paths | [accounts](references/accounts.md) |
+| Online accounts, messaging and social accounts, the second-factor phone, breach and public exposure, and recovery paths | [accounts](references/accounts.md), and [password managers](references/password-managers.md) for the owner's manager |
 | Practices and physical security, by interview | [habits](references/habits.md) |
 
 Before authorized remediation of an online account, also read
@@ -297,7 +301,9 @@ access use `claude/context/service-access.md`; for MCP placement use
 
 Never emit matching secret values or raw config/history lines. Use an approved
 local scanner or metadata-only helper that reports path, line, type, and a
-keyed fingerprint when necessary. Do not open vault contents, private keys,
+keyed fingerprint when necessary. A password manager's own listing command
+may print every password: read a vault only as
+[password managers](references/password-managers.md) says. Do not open vault contents, private keys,
 browser cookies/session databases, or credential files for content inspection.
 The bundled shell classifier supplies value-free output for shell-file reads
 permitted by the guard; other checks must stay within the existing read policy. A

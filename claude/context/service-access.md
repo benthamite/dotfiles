@@ -268,7 +268,8 @@ are not collected. Every message has a project (one that fits none goes to its
 channel's home: Forethought's Slack and mail to `~/repos/forethought`,
 everything else to `~/repos/correspondence`), so there is no queue. Protean's
 small Emacs part writes each verdict into Org as a task or a note under the
-project's heading: in `~/repos/notes/protean-projects.org` or, for Forethought,
+project's heading: in the project's own file,
+`~/repos/notes/projects/<name>.org`, or, for Forethought,
 `~/repos/forethought-notes/sprint.org` (manual
 `~/.local/share/protean/src/README.org`; the system in one page:
 `~/repos/notes/protean/map.md`). Protean ends at the task: Org and org-linear
@@ -317,7 +318,7 @@ corrections, no drafts files and no pre-authorized-action policies.
   another heading. Leave the buffer untouched if it has unsaved changes.
 - Draft replies, decisions and tasks only Pablo can do live in the Org task
   Protean creates for the message, under the project's heading in
-  `~/repos/notes/protean-projects.org` or, for Forethought,
+  the project's own file, `~/repos/notes/projects/<name>.org`, or, for Forethought,
   `~/repos/forethought-notes/sprint.org`. Its body is the brief: the
   instruction, the draft or proposal, the rationale and messages, and a
   `protean:N` link to the ticket. Never the kill ring, and never only in a chat

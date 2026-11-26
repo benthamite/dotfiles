@@ -393,7 +393,7 @@ A finding that lives only in a report or session log gets lost: the 2026-10-17
 accounts run left three open items in its log and nowhere else. Before ending
 a run, give every finding and deferred remediation step not resolved and
 verified in the session a `** TODO` heading under `* PROJECT dotfiles` in
-`~/repos/notes/protean-projects.org`, which syncs to his Linear under that
+`~/repos/notes/projects/dotfiles.org`, which syncs to his Linear under that
 project. Never put them in an inbox file (`~/repos/android/inbox-*.org`):
 inboxes are for unsorted captures, not project tasks. Order them by
 severity and, within accounts, by the account tiers in the accounts reference.

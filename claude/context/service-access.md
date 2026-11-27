@@ -13,7 +13,7 @@ browser automation; each already carries the right account and auth.
 | Google Calendar | `gcalcli-epoch` (canonical Epoch OAuth grant). Reads the Epoch, personal and Forethought calendars together; scope to one with `--calendar`, e.g. `--calendar 'pablo@forethought.org'` |
 | Google Docs / Drive | `gdoc` (read docs with `gdoc cat`, which appends comment threads; `export` and `pull` don't. Before changing a doc, read `google-services.md`, "Editing Google Docs"; comments vs. suggestions: same file, "Reading comments and suggestions") |
 | GitHub | `gh` |
-| Signal (read-only) | `bin/sgn-read` |
+| Signal | `bin/sgn-read` (read), `bin/sgn-send` (send an approved message) |
 | WhatsApp (read-only) | `bin/wa-read` |
 | Protean: a project's new messages, and waits (read-only) | `bin/protean read`, `bin/protean wait` |
 | Granola meeting notes (BAISH workspace, read-only) | `bin/granola` |
@@ -99,8 +99,11 @@ Pablo uses Signal through `sgn`, his Emacs client, which runs `signal-cli` as
 a daemon and stores every message in `~/.local/share/sgn/sgn.db`. Do not call
 `signal-cli` directly: the daemon holds its lock, so commands hang. Read
 history with `sgn-read chats|show|search`, which opens the database read-only.
-There is no agent send path; sending goes through sgn in Emacs, and any message
-on Pablo's behalf needs his confirmation.
+Send with `sgn-send --chat NAME --text ...` (2026-11-26), which asks the running
+Emacs to send through sgn (`sgn-send-text`) and waits for sgn's database to say
+whether the message went out; Emacs must be running with sgn connected. Any
+message on Pablo's behalf needs his confirmation, and `sgn-send` applies the
+`[agent]` prefix rule as the other send tools do (`agent_prefix.py`).
 
 ## WhatsApp
 

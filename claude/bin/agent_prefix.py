@@ -8,7 +8,7 @@ it.  A message sent as a step of a skill or another programmatic path, and text
 Pablo approved in a review file, go out under his own name.  Outside that folder
 no message carries the prefix by default, but one the agent typed at the start
 of the text, because Pablo asked for it, is kept (2026-11-24: a FIAS message he
-wanted marked went out unmarked).  The send paths of wa-send, slack.py, gmail.py
+wanted marked went out unmarked).  The send paths of wa-send, sgn-send, slack.py, gmail.py
 and copy-slack-draft call `apply`.  Within Forethought the prefix is the default
 because interactive sends are free-form, while each programmatic send has its
 command written down: --programmatic omits the prefix.  Everywhere, with

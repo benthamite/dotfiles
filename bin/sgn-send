@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""sgn-send: send a Signal message Pablo approved, through sgn in his Emacs.
+
+sgn (Pablo's Emacs Signal client) runs signal-cli as a daemon and holds its
+lock, so this tool never calls signal-cli: it asks the running Emacs to send
+with `sgn-send-text` (emacsclient), which stores the message in sgn's database
+and shows it in the chat at once, then waits for the database to say whether
+it was sent. Emacs must be running with sgn connected.
+
+Only for messages Pablo approved: his confirmation of the exact text and
+recipient, his explicit OK in chat, or a step of a skill he invoked that names
+this message.
+
+  sgn-send --chat "Peter Hartree" --text "..."
+  sgn-send --to b2cc35be-... --stdin < message.txt
+
+--chat must be the exact name of one chat (as `sgn-read chats` lists it).
+sgn reads `*bold*`, `_italic_`, `~strike~` and `` `mono` `` as formatting; text
+that it would format is refused unless --formatting says that is intended.
+Exit status: 0 sent, 1 failed (nothing sent), 3 the message may or may not
+have gone out (no result in time). On 3, check `sgn-read show` before any
+retry and never resend blindly.
+"""
+
+import argparse
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "claude" / "bin"))
+import agent_prefix  # noqa: E402
+
+DB_PATH = os.path.join(
+    os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
+    "sgn", "sgn.db")
+
+
+def db():
+    if not os.path.exists(DB_PATH):
+        sys.exit(f"sgn-send: sgn database not found at {DB_PATH}")
+    conn = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def resolve(chat: str) -> str:
+    """Return the id of the one chat named exactly CHAT."""
+    rows = [r["id"] for r in db().execute("SELECT id, name FROM chats")
+            if (r["name"] or "").strip().casefold() == chat.strip().casefold()]
+    if len(rows) != 1:
+        sys.exit(f"sgn-send: {len(rows)} chats are named exactly {chat!r}; use --to ID")
+    return rows[0]
+
+
+def emacs(form: str) -> str:
+    """Evaluate FORM in the running Emacs; return what it printed."""
+    out = subprocess.run(["emacsclient", "--eval", form], capture_output=True, text=True)
+    if out.returncode:
+        sys.exit(f"sgn-send: Emacs did not take the request (nothing sent): {out.stderr.strip()[:300]}")
+    return out.stdout.strip()
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(prog="sgn-send", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    target = p.add_mutually_exclusive_group(required=True)
+    target.add_argument("--to", help="chat id")
+    target.add_argument("--chat", help="exact chat name")
+    body = p.add_mutually_exclusive_group(required=True)
+    body.add_argument("--text", help="message text")
+    body.add_argument("--stdin", action="store_true", help="read the text from stdin")
+    p.add_argument("--timeout", type=int, default=90, help="seconds to wait for the result")
+    p.add_argument("--reviewed", metavar="FILE",
+                   help="Pablo approved this exact text in review FILE: send it without the [agent] prefix")
+    p.add_argument("--programmatic", action="store_true",
+                   help="a step of a skill or other programmatic path is sending this: no [agent] prefix (agent_prefix.py)")
+    p.add_argument("--formatting", action="store_true",
+                   help="allow sgn's formatting (*bold*, _italic_, ~strike~, `mono`)")
+    a = p.parse_args()
+    text = sys.stdin.read().rstrip("\n") if a.stdin else a.text
+    if not text.strip():
+        p.error("nothing to send")
+    text = agent_prefix.apply(text, a.reviewed, "sgn-send", a.programmatic)
+    to = a.to or resolve(a.chat)
+    if not db().execute("SELECT 1 FROM chats WHERE id = ?", (to,)).fetchone():
+        sys.exit(f"sgn-send: no chat with id {to!r}")
+    # The text reaches Emacs in a file, so no character of it is read as Lisp.
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as fh:
+        fh.write(text)
+        path = fh.name
+    read = f'(with-temp-buffer (insert-file-contents {json.dumps(path)}) (buffer-string))'
+    try:
+        if emacs("(and (fboundp 'sgn-send-text) (fboundp 'sgn-rpc-alive-p) (sgn-rpc-alive-p) t)") != "t":
+            sys.exit("sgn-send: sgn is not connected in Emacs (nothing sent); start it with M-x sgn")
+        if not a.formatting:
+            plain = emacs(f"(let* ((text {read}) (parsed (sgn-format-parse-markup text))) "
+                          "(and (null (plist-get parsed :styles)) (equal (plist-get parsed :text) text) t))")
+            if plain != "t":
+                sys.exit("sgn-send: sgn would format part of this text (*bold*, _italic_, ~strike~ or `mono`). "
+                         "Reword it, or pass --formatting if that is intended.")
+        rowid = emacs(f"(sgn-send-text {json.dumps(to)} {read})")
+    finally:
+        os.unlink(path)
+    if not rowid.isdigit():
+        sys.exit(f"sgn-send: sgn gave no message id ({rowid[:200]!r}); check `sgn-read show` before any retry")
+    deadline = time.time() + a.timeout
+    status = None
+    while time.time() < deadline:
+        row = db().execute("SELECT send_status, timestamp FROM messages WHERE rowid = ?", (int(rowid),)).fetchone()
+        status = row["send_status"] if row else None
+        if status in ("sent", "failed"):
+            print(json.dumps({"status": status, "chat": to, "rowid": int(rowid), "timestamp": row["timestamp"]}))
+            return 0 if status == "sent" else 1
+        time.sleep(1)
+    print(json.dumps({"status": status or "unknown", "chat": to, "rowid": int(rowid),
+                      "note": "no result yet; check sgn-read show before retrying"}))
+    print("sgn-send: the message may have gone out; never resend blindly", file=sys.stderr)
+    return 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -4,7 +4,8 @@
 sgn (the Emacs Signal client) runs signal-cli as a daemon, which holds
 signal-cli's lock, and stores every message in SQLite. This tool opens that
 database read-only so agents can read chats without touching signal-cli or
-Emacs. It has no send or write path: sending goes through sgn in Emacs.
+Emacs. It has no send or write path: sending goes through sgn in Emacs, which
+`sgn-send` asks to send a message Pablo approved.
 
 Usage:
   sgn-read chats [--match TEXT] [--limit N]

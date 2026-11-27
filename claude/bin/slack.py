@@ -1282,6 +1282,23 @@ def _is_presigned_file_url(url):
         return False
 
 
+# Forethought's shared rule (ph-ps AGENTS.md, "Conventions"): an agent that starts work on a request someone made in
+# Slack reacts to that message first, so the requester sees someone is on it and Peter or Pablo knows the other has
+# it. Agents missed the rule when a message reached them for another purpose, so every read of Forethought messages
+# ends with this reminder, on stderr to keep stdout's JSON clean (Pablo, 27 Nov 2026).
+REACT_REMINDER = (
+    "REMINDER: if you are about to act on a request made in one of these messages (a feature, a fix, a question), "
+    "react to that message first, before any other step: `slack.py -w forethought react PERMALINK agent-working-on-it`. "
+    "When the work is done: `react PERMALINK agent-working-on-it --remove`, then `react PERMALINK done`. "
+    "React only on the messages you are handling.\n"
+)
+
+
+def _remind_to_react(func):
+    if _workspace == "forethought" and func in (cmd_search, cmd_history, cmd_replies, cmd_permalink, cmd_unreads):
+        sys.stderr.write(REACT_REMINDER)
+
+
 def main():
     p = argparse.ArgumentParser(description="Slack web-API wrapper (xoxc/xoxd auth)")
     p.add_argument(
@@ -1435,6 +1452,7 @@ def main():
     global _workspace
     _workspace = args.workspace
     args.func(args)
+    _remind_to_react(args.func)
 
 
 if __name__ == "__main__":

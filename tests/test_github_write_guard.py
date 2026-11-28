@@ -195,6 +195,46 @@ exit 1
             with self.subTest(command=command):
                 self.assert_both(command, expected="deny")
 
+    def checkout(self, name: str, *config: tuple[str, str]) -> Path:
+        directory = self.temp_path / name
+        subprocess.run(["git", "init", "-q", "-b", "topic", str(directory)], check=True)
+        for key, value in config:
+            subprocess.run(["git", "-C", str(directory), "config", "--add", key, value], check=True)
+        return directory
+
+    def test_push_is_judged_by_the_remote_git_would_push_to(self) -> None:
+        scratch, unowned = "https://github.com/benthamite/scratch.git", "https://github.com/example/unowned.git"
+        fork = self.checkout("fork", ("remote.origin.url", unowned), ("remote.fork.url", scratch))
+        push_default = self.checkout("push-default", ("remote.origin.url", scratch),
+                                     ("remote.evil.url", unowned), ("remote.pushDefault", "evil"))
+        branch_remote = self.checkout("branch-remote", ("remote.origin.url", scratch),
+                                      ("remote.evil.url", unowned), ("branch.topic.pushRemote", "evil"))
+        push_url = self.checkout("push-url", ("remote.origin.url", scratch), ("remote.origin.pushurl", unowned))
+        two_urls = self.checkout("two-urls", ("remote.origin.url", scratch), ("remote.origin.pushurl", scratch),
+                                 ("remote.origin.pushurl", unowned))
+        local = self.checkout("local", ("remote.origin.url", scratch), ("remote.disk.url", "/tmp/elsewhere"))
+        plain = self.checkout("plain", ("remote.origin.url", scratch))
+        for command, expected in (
+            (f"git -C {fork} push fork topic", "allow"),
+            (f"git -C {fork} push --repo=fork", "allow"),
+            (f"git -C {fork} push --repo fork", "allow"),
+            (f"git -C {fork} push -u fork HEAD:topic", "allow"),
+            (f"git -C {fork} push origin topic", "deny"),
+            (f"git -C {fork} push", "deny"),
+            (f"git -C {fork} push nonexistent topic", "deny"),
+            (f"git -C {push_default} push", "deny"),
+            (f"git -C {push_default} push origin topic", "allow"),
+            (f"git -C {branch_remote} push", "deny"),
+            (f"git -C {push_url} push origin topic", "deny"),
+            (f"git -C {two_urls} push", "deny"),
+            (f"git -C {local} push disk topic", "deny"),
+            (f"git -C {plain} push", "allow"),
+            (f"cd {fork} && git push fork topic", "allow"),
+            (f"cd {fork} && git push origin topic", "deny"),
+        ):
+            with self.subTest(command=command):
+                self.assert_both(command, expected=expected)
+
     def test_gh_repo_environment_overrides_ambient_repository(self) -> None:
         for command in (
             "GH_REPO=example/unowned gh pr create --title T --body B",

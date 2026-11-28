@@ -321,6 +321,62 @@ def _writer_missing(env: dict) -> set[str]:
     return {_lower(line.split("#", 1)[0].strip()) for line in text.split("\n") if line.split("#", 1)[0].strip()}
 
 
+def _push_words(command: str) -> list[str] | None:
+    """The words after the first `git ... push` in COMMAND, up to its first
+    shell operator or redirection; None when there is no such push. A quote
+    the push does not close (it sits inside a `sh -c "..."` string, judged
+    separately as a hidden command) ends the words."""
+    match = next((m for line in command.split("\n") for m in [_GIT_PUSH.search(line)] if m), None)
+    if match is None:
+        return None
+    rest = match.string[match.end():]
+    lexer = shlex.shlex(rest, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    words = []
+    try:
+        for token in lexer:
+            if token and set(token) <= set("();<>|&"):
+                if ">" in token or "<" in token:
+                    if words and words[-1].isdigit():
+                        words.pop()
+                break
+            words.append(token)
+    except ValueError:
+        quote = min((i for i in (rest.find('"'), rest.find("'")) if i >= 0), default=len(rest))
+        return _push_words_plain(rest[:quote])
+    return words
+
+
+def _push_words_plain(rest: str) -> list[str]:
+    return _push_words("git push " + rest) or []
+
+
+def push_repository(command: str) -> str | None:
+    """The <repository> a `git ... push ...` command names (its first
+    positional or `--repo`), "" when it names none, None when unparsable."""
+    words = _push_words(command)
+    if words is None:
+        return None
+    repository, skip = "", False
+    for index, word in enumerate(words):
+        if skip:
+            skip = False
+        elif word == "--repo":
+            if index + 1 >= len(words):
+                return None
+            repository = words[index + 1]
+            skip = True
+        elif word.startswith("--repo="):
+            repository = word.removeprefix("--repo=")
+        elif word in _PUSH_VALUE_OPTIONS:
+            skip = True
+        elif word.startswith("-"):
+            continue
+        else:
+            return word
+    return repository
+
+
 def push_destinations(command: str, current_branch) -> list[str] | None:
     """The branch names a plain `git ... push ...` command updates, or None when
     it is not one (unparsable, a force, --all, a tag or other non-branch ref).
@@ -1184,13 +1240,6 @@ class _Guard:
                 return found
         return ""
 
-    def repo_from_git_dir(self, directory: str) -> str:
-        for remote in ("origin", "upstream"):
-            url = self._git_text(["-C", directory, "remote", "get-url", remote])
-            if url and (found := repo_from_urlish(url)):
-                return found
-        return ""
-
     def target_repo_for_gh(self) -> str:
         return self.repo_from_gh_repo_flag() or self.repo_from_gh_repo_env() or self.repo_from_local_git()
 
@@ -1453,7 +1502,15 @@ class _Guard:
                               "The command changes directory and does not name a repository, so this guard cannot "
                               "tell which repo the push goes to without evaluating the shell. Name the target "
                               "explicitly, e.g. git push https://github.com/OWNER/REPO.git HEAD:BRANCH.")
-                target = self.repo_from_local_git() if run_status == 2 else self.repo_from_git_dir(run_dir)
+                targets = self.push_remote_repos()
+                if not targets:
+                    self.deny("git push has no unambiguous repository target",
+                              "The guard could not resolve the remote this push goes to (a remote name with no "
+                              "GitHub URL, or an unconfigured one). Name the target explicitly, e.g. "
+                              "git push https://github.com/OWNER/REPO.git HEAD:BRANCH.")
+                for target in targets[1:]:
+                    self.require_allowed_repo("git push", target)
+                target = targets[0]
             self.require_allowed_repo("git push", target)
             if EPOCH_PUSH_ENFORCED and normalize_repo(target).startswith(_EPOCH_OWNER):
                 self.check_epoch_push(normalize_repo(target))
@@ -1508,6 +1565,31 @@ class _Guard:
             except HookFailure:
                 return None
         return None
+
+    def push_remote_repos(self) -> list[str]:
+        """The GitHub repositories a push without a GitHub URL goes to, chosen as
+        git chooses: the named remote, else the current branch's pushRemote,
+        remote.pushDefault, the branch's remote, then origin; every push URL of
+        that remote. Empty when any of them is not a GitHub repository."""
+        directory = self.push_directory()
+        repository = push_repository(self.scan)
+        if directory is None or repository is None:
+            return []
+
+        def git_out(*args: str) -> str:
+            return self._git_text(list(args), directory).strip()
+
+        remote = repository
+        if not remote:
+            branch = git_out("symbolic-ref", "--quiet", "--short", "HEAD")
+            for key in ([f"branch.{branch}.pushRemote"] if branch else []) + ["remote.pushDefault"] + (
+                    [f"branch.{branch}.remote"] if branch else []):
+                if remote := git_out("config", "--get", key):
+                    break
+            remote = remote or "origin"
+        urls = git_out("remote", "get-url", "--push", "--all", remote).split("\n")
+        repos = [repo_from_urlish(url) for url in urls if url]
+        return repos if repos and all(repos) else []
 
     def check_epoch_push(self, target: str):
         """Allow an agent push to epoch-research only for named non-default

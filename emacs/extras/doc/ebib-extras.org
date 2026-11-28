@@ -521,7 +521,7 @@ Ledger changes go through ~ebib-extras-pdf-queue-lock-program~, which re-reads =
 
 Before a pass, the drain reconciles interrupted claims. A claim held by another running Emacs is left alone. A claim whose drain ended without =operation.json= started no Ebib operation, so the attempt returns to =staged=. A claim with an operation this Emacs still knows is verified once the operation finishes; an operation from an Emacs session that has ended cannot be inspected and becomes =attach-error=.
 
-An =attach-error= is shown as a warning and the book waits for review: inspect the attempt directory and the entry, then run ~ebib-extras-pdf-queue-clear~ to delete the record so the batch may acquire the book again. ~ebib-extras-pdf-queue-status~ reports the staged, attaching and =attach-error= counts.
+An =attach-error= is reported in the echo area, not as a warning (the drain runs unattended, and a warning window per failed book interrupts work), and the book waits for review: inspect the attempt directory and the entry, then run ~ebib-extras-pdf-queue-clear~ to delete the record so the batch may acquire the book again. ~ebib-extras-pdf-queue-status~ reports the staged, attaching and =attach-error= counts.
 
 The global minor mode ~ebib-extras-pdf-queue-mode~ runs the drain after ~ebib-extras-pdf-queue-idle-seconds~ of idle time whenever something is staged or claimed.
 

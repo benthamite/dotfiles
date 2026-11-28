@@ -2415,9 +2415,12 @@ DETAILS is an alist of verified facts saved with the outcome.  An
                          (when operation-id `((operation_id . ,operation-id)))
                          (when-let* ((file (alist-get 'file details))) `((file . ,file))))
      "attaching")
+    ;; One book's failure is recorded in the ledger and listed by
+    ;; `ebib-extras-pdf-queue-status'.  It is not a warning: the drain runs
+    ;; unattended, and a `*Warnings*' window per failed book interrupts Pablo.
     (if (equal status "attach-error")
-        (display-warning 'ebib-extras-pdf-queue
-                         (format "%s: %s (clear with `ebib-extras-pdf-queue-clear')" key reason))
+        (message "Could not attach staged PDF for %s: %s (see `ebib-extras-pdf-queue-status')"
+                 key reason)
       (message "Attached staged PDF for %s" key))))
 
 ;;;;;; Review

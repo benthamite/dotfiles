@@ -1472,7 +1472,8 @@ save the file field, as the real operation does, without OCR or network."
        (should (equal (plist-get fixture :attached) '(attached)))
        (should (file-exists-p (plist-get fixture :staged)))
        (should-not (file-exists-p (expand-file-name "operation.json" (plist-get fixture :attempt))))
-       (should (funcall (plist-get fixture :warnings)))))))
+       ;; A book's failure is in the ledger, not a `*Warnings*' popup.
+       (should-not (funcall (plist-get fixture :warnings)))))))
 
 (ert-deftest ebib-extras-test-pdf-queue-unsaved-bibliography-defers ()
   "Unsaved bibliography edits return the attempt to the queue untouched."

@@ -214,10 +214,18 @@ class AnnasArchiveTests(unittest.TestCase):
             "invalid-key": api("Invalid secret key", status=403),
             "quota": api("Daily quota exhausted", status=429),
             "ok": api(url="https://partner/x.pdf"),
+            "no-file": api("Record not found", status=404),
         }
         for expected, response in cases.items():
             result = pf.annas_fast_download(FakeHttp([("fast_download", response)]), "annas-archive.gl", MD5_A, "k")
             self.assertEqual(result.status, expected, expected)
+        # The live refusal: neither "quota" nor "limit" in the text, and not relying on HTTP 429.
+        live = pf.annas_fast_download(FakeHttp([("fast_download", api("No downloads left"))]),
+                                      "annas-archive.gl", MD5_A, "k")
+        self.assertEqual((live.status, live.detail), ("quota", "No downloads left"))
+        broken = pf.annas_fast_download(FakeHttp([("fast_download", html("<h1>Bad gateway</h1>", 502))]),
+                                        "annas-archive.gl", MD5_A, "k")
+        self.assertEqual((broken.status, broken.http_status), ("error", 502))
         challenge = pf.annas_fast_download(FakeHttp([("fast_download", html("<title>DDoS-Guard</title>", 403))]),
                                            "annas-archive.gl", MD5_A, "k")
         self.assertEqual(challenge.status, "challenge")
@@ -786,9 +794,149 @@ class FetcherTests(unittest.TestCase):
         ])
         with tempfile.TemporaryDirectory() as tmp:
             outcome = self._fetcher(http, tmp).fetch("10.1111/phpr.12684")
-        self.assertEqual(outcome.status, "not-member")
+        self.assertEqual((outcome.status, outcome.reason), ("blocked", "not-member"))
         self.assertIn(MD5_A, outcome.message)
         self.assertEqual(sum(1 for u, _ in http.calls if "fast_download" in u), 1)
+
+    # -- statuses -------------------------------------------------------------
+
+    def paywalled(self, fast_download=None, libgen=None):
+        """A DOI with no open copy whose LibGen record names MD5_A, which LibGen's mirror lacks."""
+        routes = [("api.crossref.org", self.crossref()),
+                  ("ads.php", html("<p>no get link</p>")),
+                  ("libgen", libgen or html(json.dumps({"1": {"doi": "10.1111/phpr.12684",
+                                                              "files": {"9": {"md5": MD5_A}}}})))]
+        if fast_download is not None:
+            routes.append(("fast_download", fast_download))
+        routes.append(("partner.example", pf.Response(200, pdf_bytes(), "https://partner.example/f.pdf",
+                                                      "application/pdf")))
+        return FakeHttp(routes)
+
+    @staticmethod
+    def api(status=200, **payload):
+        return html(json.dumps({"download_url": None, **payload}), status)
+
+    def ledger(self, tmp, allowance, clock=None):
+        config = Path(tmp) / "budgets.json"
+        config.write_text(json.dumps({"window_hours": 18, "groups": {"corpus": allowance, "personal": 5}}))
+        return pf.QuotaLedger("corpus", directory=Path(tmp) / "state", config=config,
+                              **({"clock": clock} if clock else {}))
+
+    def test_spent_annas_quota_reports_quota_with_the_slow_copy_as_fallback(self):
+        http = self.paywalled(self.api(error="No downloads left"))
+        with tempfile.TemporaryDirectory() as tmp:
+            outcome = self._fetcher(http, tmp).fetch("10.1111/phpr.12684")
+        self.assertEqual((outcome.status, outcome.reason), ("quota", "annas-quota"))
+        self.assertIn("No downloads left", outcome.message)
+        self.assertIn("slow partner copy", outcome.message)
+        items = [item for group in outcome.browser_job.origins for item in group["items"]]
+        self.assertEqual([item["kind"] for item in items], ["md5"])
+        self.assertIn(MD5_A, items[0]["url"])
+
+    def test_every_route_answering_without_the_work_is_unavailable(self):
+        http = self.paywalled(libgen=html("{}"))
+        with tempfile.TemporaryDirectory() as tmp:
+            outcome = self._fetcher(http, tmp).fetch("10.1111/phpr.12684")
+        self.assertEqual(outcome.status, "unavailable")
+        self.assertIsNone(outcome.browser_job)
+
+    def test_a_server_error_or_network_failure_is_transient_not_unavailable(self):
+        for name, libgen in (("http 502", html("<h1>Bad gateway</h1>", 502)),
+                             ("rate limit", html("slow down", 429))):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                outcome = self._fetcher(self.paywalled(libgen=libgen), tmp).fetch("10.1111/phpr.12684")
+                self.assertEqual(outcome.status, "transient")
+                self.assertIn("LibGen HTTP", outcome.message)
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(pf, "libgen_md5s", side_effect=TimeoutError("timed out")):
+            outcome = self._fetcher(self.paywalled(), tmp).fetch("10.1111/phpr.12684")
+        self.assertEqual(outcome.status, "transient")
+        with tempfile.TemporaryDirectory() as tmp:
+            outcome = self._fetcher(self.paywalled(html("<h1>Bad gateway</h1>", 502)), tmp).fetch("10.1111/phpr.12684")
+        self.assertEqual(outcome.status, "transient")
+
+    def test_a_bug_in_a_route_is_an_error_not_unavailable(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(pf, "libgen_md5s", side_effect=KeyError("x")):
+            outcome = self._fetcher(self.paywalled(), tmp).fetch("10.1111/phpr.12684")
+        self.assertEqual(outcome.status, "error")
+        self.assertIn("KeyError", outcome.message)
+
+    def test_blocked_is_never_unavailable(self):
+        cases = {"not-member": (self.api(403, error="Not a member"), "k"),
+                 "invalid-key": (self.api(403, error="Invalid secret key"), "k"),
+                 "no-key": (self.api(error="unused"), "")}
+        for reason, (response, key) in cases.items():
+            with self.subTest(reason), tempfile.TemporaryDirectory() as tmp:
+                http = self.paywalled(response)
+                outcome = self._fetcher(http, tmp, key=key).fetch("10.1111/phpr.12684")
+                self.assertEqual((outcome.status, outcome.reason), ("blocked", reason))
+                self.assertIn(MD5_A, outcome.message)
+                self.assertIn("member key", outcome.message)  # the scheduled batch's systemic-failure rule
+                if not key:
+                    self.assertFalse(any("fast_download" in u for u, _ in http.calls))
+
+    def test_the_key_is_read_only_when_a_fast_download_needs_it(self):
+        reads = []
+        http = self.paywalled(libgen=html("{}"))
+        with tempfile.TemporaryDirectory() as tmp:
+            fetcher = pf.Fetcher(http, Path(tmp) / "out", Path(tmp) / "jobs", annas_host="annas-archive.gl",
+                                 key_reader=lambda: reads.append(1) or "k", downloads_dir=Path(tmp) / "dl")
+            fetcher.fetch("10.1111/phpr.12684")
+            self.assertEqual(reads, [])
+            fetcher.http = self.paywalled(self.api(error="No downloads left"))
+            fetcher.fetch("10.1111/phpr.12684")
+            fetcher.fetch("10.1111/phpr.12684")
+        self.assertEqual(reads, [1])
+
+    def test_ledger_counts_a_download_reports_remaining_and_refuses_past_the_allowance(self):
+        info = {"downloads_left": 224, "downloads_per_day": 225, "recently_downloaded_md5s": [MD5_A]}
+        ok = html(json.dumps({"download_url": "https://partner.example/f.pdf", "account_fast_download_info": info}))
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(pf, "pdf_text", side_effect=lambda p, pages=3: p.read_bytes().decode("latin1")), \
+             mock.patch.object(pf, "pdf_pages", return_value=20):
+            ledger = self.ledger(tmp, 1)
+            http = self.paywalled(ok)
+            fetcher = pf.Fetcher(http, Path(tmp) / "out", Path(tmp) / "jobs", annas_host="annas-archive.gl",
+                                 key_reader=lambda: "k", downloads_dir=Path(tmp) / "dl", ledger=ledger)
+            first = fetcher.fetch("10.1111/phpr.12684").to_dict()
+            self.assertEqual(first["status"], "ok")
+            self.assertEqual(first["quota"]["annas_downloads_left"], 224)
+            self.assertEqual(first["quota"]["annas_downloads_per_day"], 225)
+            self.assertEqual((first["quota"]["group_used"], first["quota"]["group_remaining"]), (1, 0))
+            self.assertNotIn("recently_downloaded_md5s", json.dumps(first))
+            calls = sum(1 for u, _ in http.calls if "fast_download" in u)
+            second = fetcher.fetch("10.1111/phpr.12684")
+            self.assertEqual((second.status, second.reason), ("quota", "group-allowance"))
+            self.assertEqual(sum(1 for u, _ in http.calls if "fast_download" in u), calls, "refused locally")
+            self.assertIsNotNone(second.browser_job)
+
+    def test_a_request_that_spends_nothing_gives_its_slot_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = self.ledger(tmp, 1)
+            fetcher = pf.Fetcher(self.paywalled(self.api(404, error="Record not found")), Path(tmp) / "out",
+                                 Path(tmp) / "jobs", annas_host="annas-archive.gl", key_reader=lambda: "k",
+                                 downloads_dir=Path(tmp) / "dl", ledger=ledger)
+            outcome = fetcher.fetch("10.1111/phpr.12684")
+            self.assertEqual(outcome.status, "unavailable")
+            self.assertEqual(outcome.quota["group_used"], 0)
+
+    def test_a_spent_annas_quota_stops_grouped_requests_until_a_probe_is_due(self):
+        now = [1_800_000_000.0]
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = self.ledger(tmp, 10, clock=lambda: now[0])
+            http = self.paywalled(self.api(429, error="No downloads left"))
+            fetcher = pf.Fetcher(http, Path(tmp) / "out", Path(tmp) / "jobs", annas_host="annas-archive.gl",
+                                 key_reader=lambda: "k", downloads_dir=Path(tmp) / "dl", ledger=ledger)
+            self.assertEqual(fetcher.fetch("10.1111/phpr.12684").reason, "annas-quota")
+            asked = sum(1 for u, _ in http.calls if "fast_download" in u)
+            refused = fetcher.fetch("10.1111/phpr.12684")
+            self.assertEqual((refused.status, refused.reason), ("quota", "annas-quota"))
+            self.assertEqual(refused.quota["annas_downloads_left"], 0)
+            self.assertEqual(sum(1 for u, _ in http.calls if "fast_download" in u), asked)
+            now[0] += pf.ANNAS_EXHAUSTED_PROBE_SECONDS + 1
+            fetcher.fetch("10.1111/phpr.12684")
+            self.assertEqual(sum(1 for u, _ in http.calls if "fast_download" in u), asked + 1)
+            self.assertEqual(ledger.report()["groups"]["corpus"]["used"], 0)
 
     def test_challenged_only_sources_produce_a_browser_job(self):
         http = FakeHttp([
@@ -818,6 +966,79 @@ class FetcherTests(unittest.TestCase):
             self.assertEqual(result["status"], "ok")
             self.assertTrue(Path(result["file"]).exists())
             self.assertFalse((dl / f"paperfetch-{job.token}-0.pdf").exists(), "installed file is moved out of Downloads")
+
+
+class QuotaLedgerTests(unittest.TestCase):
+    PROCESS = """
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("paper_fetch", sys.argv[1])
+pf = importlib.util.module_from_spec(spec)
+sys.modules["paper_fetch"] = pf
+spec.loader.exec_module(pf)
+ledger = pf.QuotaLedger("corpus", directory=Path(sys.argv[2]), config=Path(sys.argv[3]))
+print(sum(1 for i in range(int(sys.argv[4])) if not ledger.reserve(f"{i:032x}")[1]))
+"""
+
+    def test_two_processes_share_one_allowance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state, config = Path(tmp) / "state", Path(tmp) / "budgets.json"
+            config.write_text(json.dumps({"window_hours": 18, "groups": {"corpus": 25, "personal": 3}}))
+            processes = [subprocess.Popen([sys.executable, "-B", "-c", self.PROCESS, str(LIB), str(state),
+                                           str(config), "40"], stdout=subprocess.PIPE, text=True)
+                         for _ in range(2)]
+            granted = [int(p.communicate(timeout=120)[0]) for p in processes]
+            self.assertEqual(sum(granted), 25, granted)
+            downloads = json.loads((state / "ledger.json").read_text())["downloads"]
+            self.assertEqual(len({d["id"] for d in downloads}), 25)
+            env = {**os.environ, pf.STATE_DIR_ENV: str(state), pf.BUDGETS_ENV: str(config)}
+            env.pop(pf.BUDGET_GROUP_ENV, None)
+            report = subprocess.run([sys.executable, "-B", str(CLI), "quota"], env=env, capture_output=True,
+                                    text=True, check=True)
+            groups = json.loads(report.stdout)["groups"]
+            self.assertEqual((groups["corpus"]["used"], groups["corpus"]["remaining"]), (25, 0))
+            self.assertEqual((groups["personal"]["used"], groups["personal"]["remaining"]), (0, 3))
+
+    def test_ungrouped_use_is_recorded_but_never_refused_and_old_use_leaves_the_window(self):
+        now = [1_800_000_000.0]
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "budgets.json"
+            config.write_text(json.dumps({"groups": {"corpus": 1}}))
+            free = pf.QuotaLedger(directory=Path(tmp), config=config, clock=lambda: now[0])
+            free.observe(None, exhausted=True)
+            self.assertIsNone(free.reserve(MD5_A)[1])
+            grouped = pf.QuotaLedger("corpus", directory=Path(tmp), config=config, clock=lambda: now[0])
+            self.assertEqual(grouped.reserve(MD5_B)[1].reason, "annas-quota")
+            free.observe({"downloads_left": 3})
+            self.assertIsNone(grouped.reserve(MD5_B)[1])
+            self.assertEqual(grouped.reserve(MD5_C)[1].reason, "group-allowance")
+            now[0] += 18 * 3600 + 1
+            self.assertIsNone(grouped.reserve(MD5_C)[1])
+            self.assertEqual(grouped.report()["ungrouped_used"], 0)
+
+    def test_a_group_without_an_allowance_fails_before_any_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(pf.PaperFetchError):
+                pf.QuotaLedger("corpus", directory=Path(tmp), config=Path(tmp) / "missing.json")
+            config = Path(tmp) / "budgets.json"
+            config.write_text(json.dumps({"groups": {"personal": 2}}))
+            with self.assertRaises(pf.PaperFetchError):
+                pf.QuotaLedger("corpus", directory=Path(tmp), config=config)
+            config.write_text(json.dumps({"groups": {"corpus": "lots"}}))
+            with self.assertRaises(pf.PaperFetchError):
+                pf.QuotaLedger("corpus", directory=Path(tmp), config=config)
+            self.assertEqual(pf.QuotaLedger(directory=Path(tmp), config=Path(tmp) / "missing.json").allowances, {})
+
+
+class AnnasKeyTests(unittest.TestCase):
+    def test_key_is_read_once_per_process_and_kept_in_memory(self):
+        reply = subprocess.CompletedProcess([], 0, stdout="secret-value\n", stderr="")
+        with mock.patch.object(pf, "_ANNAS_KEY_CACHE", []), \
+             mock.patch.dict(os.environ, {"ANNAS_SECRET_KEY": ""}), \
+             mock.patch.object(pf.subprocess, "run", return_value=reply) as run:
+            self.assertEqual(pf.annas_secret_key(), "secret-value")
+            self.assertEqual(pf.annas_secret_key(), "secret-value")
+        self.assertEqual(run.call_count, 1)
 
 
 class ZlibIndexTests(unittest.TestCase):
@@ -1055,8 +1276,11 @@ class CliTests(unittest.TestCase):
         code = CLI.read_text()
         exec(compile(code, "paper-fetch", "exec"), module.__dict__)
         self.assertIs(module.pf, sys.modules["paper_fetch"])
-        self.assertEqual(module.EXIT_CODES["needs-browser"], 2)
-        self.assertEqual(module.EXIT_CODES["not-member"], 3)
+        expected = {"ok": 0, "error": 1, "needs-browser": 2, "blocked": 3, "unavailable": 4, "quota": 7,
+                    "transient": 8, "needs-person": 9}
+        self.assertEqual({status: module.EXIT_CODES[status] for status in pf.OUTCOME_STATUSES}, expected)
+        self.assertEqual(module.EXIT_CODES["needs-review"], 5)
+        self.assertEqual(module.EXIT_CODES["unknown"], 6)
 
 
 if __name__ == "__main__":

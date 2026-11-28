@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Download a paper by DOI, URL, arXiv id, title or Anna's Archive md5.
 
-    paper-fetch get IDENT [--out DIR] [--name STEM] [--author NAME] [--md5 MD5] [--json]
+    paper-fetch get IDENT [--out DIR] [--name STEM] [--author NAME] [--md5 MD5] [--budget-group NAME] [--json]
     paper-fetch collect JOB.json [--out DIR] [--name STEM] [--json]
     paper-fetch book-candidates --target TARGET.json --out CANDIDATES.json [--annas-search-html FILE]
     paper-fetch book-register CANDIDATES.json --file LOCAL.pdf --source URL --out NEW.json
-    paper-fetch book-stage CANDIDATES.json --md5 MD5 --out DIR [--file LOCAL.pdf]
+    paper-fetch book-stage CANDIDATES.json --md5 MD5 --out DIR [--file LOCAL.pdf] [--budget-group NAME]
     paper-fetch book-inspect LOCAL.pdf --out NEW-DIR [--pages 1,2,3,last]
     paper-fetch book-select CANDIDATES.json --reviews REVIEWS.json
     paper-fetch zlib-refresh [--dry-run | --preflight]
     paper-fetch zlib-build DUMP.jsonl.seekable.zst [--out INDEX.sqlite]
     paper-fetch zlib-status
+    paper-fetch quota
     paper-fetch hosts
 
 `get` tries every route that works from a shell (open access, LibGen JSON ->
@@ -24,10 +25,29 @@ Book commands return JSON. Discovery/staging/inspection require review, never
 approve a book. See agents/bibliography-policy.md and docs/book-acquisition.md.
 `zlib-*` maintain the local Z-Library metadata index that book-candidates
 searches (~/.local/share/paper-fetch/zlib3/index.sqlite).
-Exit codes: 0 ok, 2 needs-browser, 3 not-member, 4 unavailable, 5 needs-review,
-6 unknown (search incomplete), 1 error.
+`get` (and `book-stage` when it downloads) reports one status: ok; quota
+(Anna's fast downloads or the budget group's allowance are spent; retry later,
+a browser job for the slow copy may be attached); transient (network, rate
+limit or server error; retry later); blocked (membership lapsed or key missing
+or invalid; Pablo must act); needs-browser; needs-person (reserved for steps
+only a person can take); unavailable (every route answered, none has it: the
+only status on which a caller may record a gap); error (the tool failed).
+Exit codes: 0 ok, 1 error, 2 needs-browser, 3 blocked, 4 unavailable,
+5 needs-review, 6 unknown (search incomplete), 7 quota, 8 transient,
+9 needs-person.
+
+Every Anna's fast download is counted in ~/.local/state/paper-fetch/ledger.json
+(PAPER_FETCH_STATE overrides the directory) under an flock. With --budget-group
+NAME (or PAPER_FETCH_BUDGET_GROUP), a download is refused with status `quota`
+once NAME's allowance for the rolling window is spent, or while Anna's last said
+none are left. Allowances live in ~/.config/paper-fetch/budgets.json
+(PAPER_FETCH_BUDGETS overrides it):
+    {"window_hours": 18, "groups": {"personal": 100, "corpus": 100}}
+With no group, nothing is refused. `quota` prints per-group use and Anna's
+last-known remaining count without spending a download.
 The Anna's Archive key comes from ANNAS_SECRET_KEY or the annas-archive item in
-the Tlon 1Password Automation vault; it is never printed. Shared logic lives in lib/python/paper_fetch.py.
+the Tlon 1Password Automation vault, read once per process and kept in memory
+only; it is never printed. Shared logic lives in lib/python/paper_fetch.py.
 """
 
 from __future__ import annotations
@@ -60,9 +80,12 @@ def zlib_module():
     spec.loader.exec_module(module)
     return module
 
-EXIT_CODES = {"ok": 0, "needs-browser": 2, "not-member": 3, "unavailable": 4, "mismatch": 4,
-              "no-downloads": 4, "needs-review": 5, "unknown": 6, "error": 1}
+EXIT_CODES = {"ok": 0, "error": 1, "needs-browser": 2, "blocked": 3, "unavailable": 4, "mismatch": 4,
+              "no-downloads": 4, "needs-review": 5, "unknown": 6, "quota": 7, "transient": 8,
+              "needs-person": 9}
 DEFAULT_OUT = Path(os.environ.get("PAPER_FETCH_OUT", Path.home() / "Downloads" / "paper-fetch"))
+BUDGET_HELP = (f"spend Anna's fast downloads from this group's allowance (default ${{{pf.BUDGET_GROUP_ENV}}}; "
+               "none: unlimited)")
 DEFAULT_JOBS = Path(os.environ.get("PAPER_FETCH_JOBS", Path.home() / ".cache" / "paper-fetch" / "jobs"))
 
 
@@ -77,7 +100,7 @@ def print_outcome(outcome: dict, as_json: bool) -> None:
     work = outcome.get("work") or {}
     if work.get("title"):
         print(f"work: {work.get('title')} ({', '.join(work.get('authors') or [])[:80]}; {work.get('year')})")
-    print(f"status: {outcome['status']}")
+    print(f"status: {outcome['status']}" + (f" ({outcome['reason']})" if outcome.get("reason") else ""))
     if outcome.get("file"):
         verification = outcome.get("verification") or {}
         print(f"file: {outcome['file']}")
@@ -95,12 +118,24 @@ def print_outcome(outcome: dict, as_json: bool) -> None:
         print(f"  paper-fetch collect '{job['path']}'")
     if outcome.get("message"):
         print(f"note: {outcome['message']}")
+    quota = outcome.get("quota") or {}
+    if quota.get("annas_downloads_left") is not None:
+        print(f"Anna's fast downloads left: {quota['annas_downloads_left']}"
+              + (f" of {quota['annas_downloads_per_day']}" if quota.get("annas_downloads_per_day") else ""))
+    if quota.get("budget_group"):
+        print(f"budget group {quota['budget_group']}: {quota['group_used']} of {quota['group_allowance']} used "
+              f"in the last {quota['window_hours']:g} hours")
+
+
+def ledger(args: argparse.Namespace) -> pf.QuotaLedger:
+    """The shared quota ledger, for ARGS's budget group if any; a bad group fails before any request."""
+    return pf.QuotaLedger(getattr(args, "budget_group", None) or os.environ.get(pf.BUDGET_GROUP_ENV, ""))
 
 
 def cmd_get(args: argparse.Namespace) -> int:
     http = pf.Http()
     fetcher = pf.Fetcher(http, Path(args.out), Path(args.jobs), annas_host=args.annas_host or "",
-                         log=log if args.verbose else None, skip_annas=args.no_annas)
+                         log=log if args.verbose else None, skip_annas=args.no_annas, ledger=ledger(args))
     outcome = fetcher.fetch(args.ident, author=args.author or "", name=args.name or "", md5=args.md5 or "")
     print_outcome(outcome.to_dict(), args.json)
     return EXIT_CODES.get(outcome.status, 1)
@@ -121,6 +156,11 @@ def cmd_collect(args: argparse.Namespace) -> int:
         if result.get("message"):
             print(f"note: {result['message']}")
     return EXIT_CODES.get(result["status"], 1)
+
+
+def cmd_quota(args: argparse.Namespace) -> int:
+    print(json.dumps({"status": "ok", **pf.QuotaLedger().report()}, indent=2))
+    return 0
 
 
 def cmd_hosts(args: argparse.Namespace) -> int:
@@ -168,7 +208,8 @@ def cmd_book_stage(args: argparse.Namespace) -> int:
     if candidate is None:
         raise pf.PaperFetchError("Choose an explicit PDF candidate from the inventory")
     local_file = args.file or candidate.get("local_file")
-    fetcher = None if local_file else pf.Fetcher(pf.Http(), out_dir, Path(args.jobs), annas_host=args.annas_host or "")
+    fetcher = None if local_file else pf.Fetcher(pf.Http(), out_dir, Path(args.jobs), annas_host=args.annas_host or "",
+                                                 ledger=ledger(args))
     result = pf.stage_book_candidate(manifest, args.md5, out_dir, fetcher=fetcher,
                                      local_file=Path(local_file) if local_file else None, name=args.name or "")
     return book_outcome(result)
@@ -241,6 +282,7 @@ def main(argv: list[str] | None = None) -> int:
     get.add_argument("--out", default=str(DEFAULT_OUT), help=f"staging directory (default {DEFAULT_OUT})")
     get.add_argument("--jobs", default=str(DEFAULT_JOBS), help="browser job directory")
     get.add_argument("--no-annas", action="store_true", help="skip LibGen/Anna's Archive routes")
+    get.add_argument("--budget-group", help=BUDGET_HELP)
     get.add_argument("--json", action="store_true")
     get.add_argument("--verbose", action="store_true")
     get.set_defaults(func=cmd_get)
@@ -251,6 +293,9 @@ def main(argv: list[str] | None = None) -> int:
     collect.add_argument("--out", default=str(DEFAULT_OUT))
     collect.add_argument("--json", action="store_true")
     collect.set_defaults(func=cmd_collect)
+
+    quota = sub.add_parser("quota", help="print fast downloads used per budget group and Anna's last-known count")
+    quota.set_defaults(func=cmd_quota)
 
     hosts = sub.add_parser("hosts", help="print the resolved Anna's Archive host order")
     hosts.set_defaults(func=cmd_hosts)
@@ -276,6 +321,7 @@ def main(argv: list[str] | None = None) -> int:
     stage.add_argument("--name")
     stage.add_argument("--out", required=True, help="staging directory outside Drive")
     stage.add_argument("--jobs", default=str(DEFAULT_JOBS))
+    stage.add_argument("--budget-group", help=BUDGET_HELP)
     stage.set_defaults(func=cmd_book_stage)
 
     inspect = sub.add_parser("book-inspect", help="render PDF pages and extract metadata/text for review")

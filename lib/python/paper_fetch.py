@@ -23,13 +23,19 @@ Route order for a paper (DOI, URL or title):
    browser download; ``collect`` then verifies and installs the files.
 
 The Anna's Archive secret key is read from ``ANNAS_SECRET_KEY`` or the
-``annas-archive`` item in the Tlon 1Password Automation vault, never printed, and
-never sent to a host outside ``annas-archive.*``. Signed download URLs are not printed either.
+``annas-archive`` item in the Tlon 1Password Automation vault once per process,
+kept in memory only, never printed, and never sent to a host outside
+``annas-archive.*``. Signed download URLs are not printed either.
+
+Fast downloads are counted in a ledger shared by every process on the machine
+(``QuotaLedger``), so jobs given budget groups cannot overspend the account's
+rolling 18-hour quota. ``OUTCOME_STATUSES`` lists what a run can report.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import fcntl
 import hashlib
 import html
 import ipaddress
@@ -78,6 +84,17 @@ OPENALEX_WORKS_URL = "https://api.openalex.org/works"
 UNPAYWALL_URL = "https://api.unpaywall.org/v2/"
 # Item in the Tlon 1Password Automation vault holding the member secret key.
 ANNAS_ITEM = "annas-archive"
+# Anna's counts fast downloads over a rolling window: the account page reads
+# "Fast downloads used (last 18 hours)". The account's capacity changes with its
+# tier, so allowances live in the budgets file, never here.
+ANNAS_WINDOW_HOURS = 18
+# After Anna's says no downloads are left and the ledger knows no download that
+# will leave the window sooner, ask again at most this often (a refused request
+# spends nothing).
+ANNAS_EXHAUSTED_PROBE_SECONDS = 3600
+STATE_DIR_ENV = "PAPER_FETCH_STATE"
+BUDGETS_ENV = "PAPER_FETCH_BUDGETS"
+BUDGET_GROUP_ENV = "PAPER_FETCH_BUDGET_GROUP"
 
 # Hosts that serve PDFs only after a JavaScript bot challenge. Requests to them
 # from a CLI are wasted; they go straight to the browser job.
@@ -113,6 +130,10 @@ class AnnasSearchNeedsBrowser(PaperFetchError):
     """Anna's /search answered with its bot challenge; only a browser can run it."""
 
 
+class TransientResponse(Exception):
+    """A service answered with a rate limit or a server error: a later retry may work."""
+
+
 # ---------------------------------------------------------------------------
 # HTTP
 # ---------------------------------------------------------------------------
@@ -139,6 +160,16 @@ class Response:
             return False
         head = self.content[:20000].decode("utf-8", "replace").lower()
         return any(marker in head for marker in CHALLENGE_MARKERS)
+
+
+def is_transient_status(status: int) -> bool:
+    return status == 429 or status >= 500
+
+
+def raise_if_transient(response: Response, service: str) -> None:
+    """Keep a rate limit or server error from reading as "no record"."""
+    if is_transient_status(response.status):
+        raise TransientResponse(f"{service} HTTP {response.status}")
 
 
 class Http:
@@ -284,6 +315,7 @@ def crossref_lookup(http: Http, *, doi: str = "", title: str = "", author: str =
     params = {"mailto": contact_email()}
     if doi:
         response = http.get(f"{CROSSREF_WORKS_URL}/{urllib.parse.quote(doi, safe='')}", params=params)
+        raise_if_transient(response, "Crossref")
         if response.status != 200:
             return None
         message = json.loads(response.text).get("message") or {}
@@ -292,6 +324,7 @@ def crossref_lookup(http: Http, *, doi: str = "", title: str = "", author: str =
     if author:
         params["query.author"] = author
     response = http.get(CROSSREF_WORKS_URL, params=params)
+    raise_if_transient(response, "Crossref")
     if response.status != 200:
         return None
     for item in (json.loads(response.text).get("message") or {}).get("items") or []:
@@ -336,6 +369,7 @@ def openalex_lookup(http: Http, *, doi: str = "", title: str = "") -> tuple[Work
         params.update({"filter": f"title.search:{_search_terms(title)}", "per-page": "3"})
         url = OPENALEX_WORKS_URL
     response = http.get(url, params=params)
+    raise_if_transient(response, "OpenAlex")
     if response.status != 200:
         return None, []
     payload = json.loads(response.text)
@@ -369,6 +403,7 @@ def _search_terms(title: str) -> str:
 def unpaywall_urls(http: Http, doi: str) -> list[str]:
     response = http.get(f"{UNPAYWALL_URL}{urllib.parse.quote(doi, safe='')}",
                         params={"email": contact_email()})
+    raise_if_transient(response, "Unpaywall")
     if response.status != 200:
         return []
     payload = json.loads(response.text)
@@ -435,20 +470,26 @@ def resolve_annas_hosts(http: Http | None, override: str = "") -> list[str]:
     return hosts
 
 
+_ANNAS_KEY_CACHE: list[str] = []  # in memory only: one 1Password read per process
+
+
 def annas_secret_key() -> str:
+    """The member key, read once per process and never written anywhere."""
+    if _ANNAS_KEY_CACHE:
+        return _ANNAS_KEY_CACHE[0]
     key = os.environ.get("ANNAS_SECRET_KEY", "").strip()
-    if key:
-        return key
-    try:
-        out = subprocess.run(
-            ["op-automations", "@tlon", "item", "get", ANNAS_ITEM, "--vault", "Automation",
-             "--fields", "label=password", "--reveal"],
-            capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    if out.returncode != 0 or not out.stdout:
-        return ""
-    return out.stdout.splitlines()[0].strip()
+    if not key:
+        try:
+            out = subprocess.run(
+                ["op-automations", "@tlon", "item", "get", ANNAS_ITEM, "--vault", "Automation",
+                 "--fields", "label=password", "--reveal"],
+                capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            out = None
+        if out is not None and out.returncode == 0 and out.stdout:
+            key = out.stdout.splitlines()[0].strip()
+    _ANNAS_KEY_CACHE.append(key)
+    return key
 
 
 @dataclasses.dataclass
@@ -457,6 +498,7 @@ class FastDownload:
     url: str = ""
     detail: str = ""
     quota: dict | None = None
+    http_status: int = 0
 
 
 def annas_fast_download(http: Http, host: str, md5: str, key: str, *, domain_index: int = 0,
@@ -474,32 +516,47 @@ def annas_fast_download(http: Http, host: str, md5: str, key: str, *, domain_ind
                         params={"md5": md5, "key": key, "path_index": path_index,
                                 "domain_index": domain_index})
     if response.is_challenge:
-        return FastDownload("challenge", detail=f"HTTP {response.status} challenge page")
+        return FastDownload("challenge", detail=f"HTTP {response.status} challenge page",
+                            http_status=response.status)
     try:
         payload = json.loads(response.text)
     except ValueError:
-        return FastDownload("error", detail=f"HTTP {response.status} non-JSON response")
+        payload = None
+    if not isinstance(payload, dict):
+        return FastDownload("error", detail=f"HTTP {response.status} non-JSON response",
+                            http_status=response.status)
+    info = payload.get("account_fast_download_info")
+    info = info if isinstance(info, dict) else None
     url = payload.get("download_url")
     if url:
-        return FastDownload("ok", url=url, quota=payload.get("account_fast_download_info"))
+        return FastDownload("ok", url=url, quota=info, http_status=response.status)
     error = str(payload.get("error") or f"HTTP {response.status}")
     lowered = error.lower()
     if "not a member" in lowered:
         status = "not-member"
     elif "invalid secret key" in lowered:
         status = "invalid-key"
-    elif "quota" in lowered or "limit" in lowered or response.status == 429:
+    # The live refusal reads "No downloads left", which says neither "quota" nor "limit".
+    elif ("no downloads left" in lowered or "quota" in lowered or "limit" in lowered
+          or response.status == 429 or quota_remaining(info) == 0):
         status = "quota"
     elif "not found" in lowered or response.status == 404:
         status = "no-file"
     else:
         status = "error"
-    return FastDownload(status, detail=error[:200])
+    return FastDownload(status, detail=error[:200], quota=info, http_status=response.status)
+
+
+def quota_remaining(info: dict | None) -> int | None:
+    """Fast downloads left, as the API's account_fast_download_info reports them, if it does."""
+    value = (info or {}).get("downloads_left")
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def libgen_md5s(http: Http, doi: str) -> list[str]:
     """DOI -> md5 list through LibGen's scimag JSON API (no bot challenge)."""
     response = http.get(LIBGEN_JSON_URL, params={"object": "e", "doi": doi}, timeout=45)
+    raise_if_transient(response, "LibGen")
     if response.status != 200:
         return []
     try:
@@ -1629,6 +1686,187 @@ def install_pdf(source: Path, out_dir: Path, stem: str) -> Path:
 
 
 # ---------------------------------------------------------------------------
+# Shared Anna's quota ledger
+# ---------------------------------------------------------------------------
+
+
+def state_dir() -> Path:
+    return Path(os.environ.get(STATE_DIR_ENV) or Path.home() / ".local" / "state" / "paper-fetch")
+
+
+def budgets_path() -> Path:
+    return Path(os.environ.get(BUDGETS_ENV) or Path.home() / ".config" / "paper-fetch" / "budgets.json")
+
+
+def _iso(epoch: float | None) -> str | None:
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(epoch)) if epoch else None
+
+
+@dataclasses.dataclass
+class Refusal:
+    reason: str  # group-allowance | annas-quota
+    message: str
+
+
+class QuotaLedger:
+    """Anna's fast downloads spent by every paper-fetch process on this machine.
+
+    One JSON file under ``state_dir()`` guarded by an flock. Every fast-download
+    request reserves a slot first and gives it back unless Anna's handed out a
+    download URL, so concurrent processes cannot overspend a group's allowance.
+    A process with no budget group is recorded but never refused (the behaviour
+    before the ledger); a grouped one is refused once its group's allowance for
+    the rolling window is spent, or while Anna's last said no downloads are left.
+    Allowances come from ``budgets_path()``:
+    ``{"window_hours": 18, "groups": {"personal": 100, "corpus": 100}}``.
+    """
+
+    def __init__(self, group: str = "", *, directory: Path | None = None, config: Path | None = None,
+                 clock: Callable[[], float] = time.time):
+        self.group = group.strip()
+        self.directory = directory or state_dir()
+        self.config_path = config or budgets_path()
+        self.clock = clock
+        self.window_hours, self.allowances = self._read_config(required=bool(self.group))
+        if self.group and self.group not in self.allowances:
+            raise PaperFetchError(f"No allowance for budget group {self.group!r} in {self.config_path}")
+
+    def _read_config(self, *, required: bool) -> tuple[float, dict[str, int]]:
+        try:
+            config = json.loads(self.config_path.read_text())
+        except FileNotFoundError:
+            if required:
+                raise PaperFetchError(f"Budget groups need the allowances file {self.config_path}") from None
+            return float(ANNAS_WINDOW_HOURS), {}
+        except (OSError, ValueError) as exc:
+            raise PaperFetchError(f"Cannot read the allowances file {self.config_path} ({type(exc).__name__})") from None
+        groups = config.get("groups") if isinstance(config, dict) else None
+        window = config.get("window_hours", ANNAS_WINDOW_HOURS) if isinstance(config, dict) else None
+        if (not isinstance(groups, dict) or not isinstance(window, (int, float)) or isinstance(window, bool)
+                or window <= 0 or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0
+                                          for v in groups.values())):
+            raise PaperFetchError(f"The allowances file {self.config_path} must be "
+                                  '{"window_hours": N, "groups": {"NAME": WHOLE-NUMBER, ...}}')
+        return float(window), dict(groups)
+
+    @property
+    def window(self) -> float:
+        return self.window_hours * 3600
+
+    def _locked(self, mutate: Callable[[dict, float], Any]) -> Any:
+        self.directory.mkdir(parents=True, exist_ok=True)
+        path = self.directory / "ledger.json"
+        with (self.directory / "ledger.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                state = json.loads(path.read_text())
+            except FileNotFoundError:
+                state = {}
+            except ValueError:
+                raise PaperFetchError(f"The quota ledger {path} is not valid JSON") from None
+            now = self.clock()
+            state.setdefault("downloads", [])
+            state.setdefault("annas", {})
+            state["downloads"] = [d for d in state["downloads"] if now - d["time"] < self.window]
+            result = mutate(state, now)
+            temporary = path.with_name(f".ledger.{os.getpid()}.tmp")
+            temporary.write_text(json.dumps(state, indent=1) + "\n")
+            os.replace(temporary, path)
+            return result
+
+    def _retry_at(self, state: dict, now: float) -> float | None:
+        """When Anna's might next allow a download after it last said none are left."""
+        exhausted = state["annas"].get("exhausted_at")
+        if not exhausted:
+            return None
+        earlier = [d["time"] for d in state["downloads"] if d["time"] <= exhausted]
+        retry = min(earlier) + self.window if earlier else exhausted + ANNAS_EXHAUSTED_PROBE_SECONDS
+        retry = min(retry, exhausted + self.window)
+        return retry if now < retry else None
+
+    def reserve(self, md5: str) -> tuple[str, Refusal | None]:
+        """Take a slot for one fast download: (slot id, None), or ("", refusal)."""
+        def take(state: dict, now: float):
+            if self.group:
+                used = sum(1 for d in state["downloads"] if d["group"] == self.group)
+                if used >= self.allowances[self.group]:
+                    return "", Refusal("group-allowance", (
+                        f"Budget group {self.group!r} has used its {self.allowances[self.group]} fast "
+                        f"downloads for the last {self.window_hours:g} hours; retry when one leaves the window"))
+                retry = self._retry_at(state, now)
+                if retry:
+                    return "", Refusal("annas-quota", (
+                        "Anna's Archive last said no fast downloads are left; not asking again before "
+                        f"{_iso(retry)}"))
+            slot = f"{now:.6f}-{os.getpid()}-{md5[:8]}"
+            state["downloads"].append({"id": slot, "time": now, "group": self.group, "md5": md5})
+            return slot, None
+        return self._locked(take)
+
+    def release(self, slot: str) -> None:
+        """Give back a slot whose request spent no download."""
+        def drop(state: dict, _now: float):
+            state["downloads"] = [d for d in state["downloads"] if d.get("id") != slot]
+        self._locked(drop)
+
+    def observe(self, info: dict | None, *, exhausted: bool = False) -> None:
+        """Record what Anna's said about the account's remaining fast downloads."""
+        left = quota_remaining(info)
+        if left is None and not exhausted:
+            return
+
+        def note(state: dict, now: float):
+            annas = state["annas"]
+            if left is not None:
+                annas.update(downloads_left=left, observed_at=now)
+                per_day = (info or {}).get("downloads_per_day")
+                if isinstance(per_day, int) and not isinstance(per_day, bool):
+                    annas["downloads_per_day"] = per_day
+            if exhausted or left == 0:
+                annas.update(exhausted_at=now, downloads_left=0, observed_at=now)
+            elif left:
+                annas.pop("exhausted_at", None)
+        self._locked(note)
+
+    def report(self) -> dict:
+        """Per-group use and Anna's last-known state, without asking Anna's anything."""
+        def read(state: dict, now: float):
+            used: dict[str, int] = {}
+            for d in state["downloads"]:
+                used[d["group"] or "(none)"] = used.get(d["group"] or "(none)", 0) + 1
+            groups = {}
+            for name in sorted(set(self.allowances) | {g for g in used if g != "(none)"}):
+                allowance = self.allowances.get(name)
+                own = sorted(d["time"] for d in state["downloads"] if d["group"] == name)
+                groups[name] = {"allowance": allowance, "used": used.get(name, 0),
+                                "remaining": None if allowance is None else max(0, allowance - used.get(name, 0)),
+                                "next_slot_frees": _iso(own[0] + self.window) if own else None}
+            annas = state["annas"]
+            retry = self._retry_at(state, now)
+            return {"window_hours": self.window_hours, "config": str(self.config_path),
+                    "ledger": str(self.directory / "ledger.json"), "groups": groups,
+                    "ungrouped_used": used.get("(none)", 0), "total_used": len(state["downloads"]),
+                    "annas": {"downloads_left": annas.get("downloads_left"),
+                              "downloads_per_day": annas.get("downloads_per_day"),
+                              "observed_at": _iso(annas.get("observed_at")),
+                              "exhausted_until": _iso(retry)}}
+        return self._locked(read)
+
+    def summary(self) -> dict:
+        """The part of report() that one outcome carries."""
+        report = self.report()
+        summary = {"annas_downloads_left": report["annas"]["downloads_left"],
+                   "annas_downloads_per_day": report["annas"]["downloads_per_day"],
+                   "annas_observed_at": report["annas"]["observed_at"],
+                   "window_hours": report["window_hours"]}
+        if self.group:
+            group = report["groups"][self.group]
+            summary.update(budget_group=self.group, group_allowance=group["allowance"],
+                           group_used=group["used"], group_remaining=group["remaining"])
+        return summary
+
+
+# ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
 
@@ -1643,9 +1881,27 @@ class Attempt:
         return dataclasses.asdict(self)
 
 
+# The statuses `get` (and `book-stage` when it downloads) reports. Only
+# `unavailable` means every route answered and none has the work, so it is the
+# only status on which a caller may record a gap.
+OUTCOME_STATUSES = {
+    "ok": "a verified file was staged",
+    "quota": "Anna's fast downloads, or this budget group's allowance, are spent; retry later "
+             "(a browser job for the slow partner copy may be attached as a fallback)",
+    "transient": "a network failure, timeout, rate limit or server error stopped a route; retry later",
+    "blocked": "the Anna's membership lapsed or its key is missing or invalid; Pablo must act",
+    "needs-browser": "only hosts behind a bot challenge remain; run the attached browser job",
+    "needs-person": "a step only a person can take (a CAPTCHA, Chrome's download permission)",
+    "unavailable": "every route answered and none has the work",
+    "error": "the tool itself failed: a bug or a configuration problem",
+}
+
+
 @dataclasses.dataclass
 class Outcome:
-    status: str  # ok | needs-browser | not-member | unavailable | error
+    """What one `get` produced. STATUS is one of OUTCOME_STATUSES."""
+
+    status: str
     work: Work | None
     file: str = ""
     route: str = ""
@@ -1653,10 +1909,14 @@ class Outcome:
     attempts: list[Attempt] = dataclasses.field(default_factory=list)
     browser_job: BrowserJob | None = None
     message: str = ""
+    reason: str = ""  # blocked: not-member | invalid-key | no-key; quota: annas-quota | group-allowance
+    quota: dict | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "status": self.status,
+            "reason": self.reason,
+            "quota": self.quota,
             "work": self.work.to_dict() if self.work else None,
             "file": self.file,
             "route": self.route,
@@ -1675,7 +1935,8 @@ def _redact(url: str) -> str:
 class Fetcher:
     def __init__(self, http: Http, out_dir: Path, job_dir: Path, *, annas_host: str = "",
                  key_reader: Callable[[], str] = annas_secret_key, log: Callable[[str], None] | None = None,
-                 downloads_dir: Path = DEFAULT_DOWNLOADS_DIR, skip_annas: bool = False):
+                 downloads_dir: Path = DEFAULT_DOWNLOADS_DIR, skip_annas: bool = False,
+                 ledger: QuotaLedger | None = None):
         self.http = http
         self.out_dir = out_dir
         self.job_dir = job_dir
@@ -1684,7 +1945,21 @@ class Fetcher:
         self.log = log or (lambda _msg: None)
         self.downloads_dir = downloads_dir
         self.skip_annas = skip_annas
+        self.ledger = ledger
         self._hosts: list[str] | None = None
+        self._key: str | None = None
+        self._reset_run()
+
+    def _reset_run(self) -> None:
+        self._transient: list[str] = []  # routes stopped by a network failure, rate limit or server error
+        self._bugs: list[str] = []  # routes stopped by an unexpected exception
+        self._quota: Refusal | None = None
+        self._annas_info: dict | None = None
+
+    def annas_key(self) -> str:
+        if self._key is None:
+            self._key = self.key_reader()
+        return self._key
 
     # -- metadata -----------------------------------------------------------
 
@@ -1779,15 +2054,33 @@ class Fetcher:
         )
 
     def _safe(self, fn):
+        """FN's result, or None when it raised; the failure is remembered for the final status."""
         try:
             return fn()
+        except (OSError, TransientResponse, ValueError) as exc:
+            # curl_cffi's errors are OSErrors (connection, TLS, timeout); a ValueError
+            # is a reply that was not the JSON the service promised.
+            self._transient.append(str(exc)[:120] if isinstance(exc, TransientResponse) else type(exc).__name__)
+            self.log(f"route error: {type(exc).__name__}")
+            return None
         except Exception as exc:  # noqa: BLE001 - one failing route must not stop the others
+            self._bugs.append(type(exc).__name__)
             self.log(f"route error: {type(exc).__name__}")
             return None
 
     # -- routes -------------------------------------------------------------
 
     def fetch(self, ident: str, *, author: str = "", name: str = "", md5: str = "") -> Outcome:
+        self._reset_run()
+        outcome = self._fetch(ident, author=author, name=name, md5=md5)
+        if self.ledger is not None:
+            outcome.quota = self.ledger.summary()
+        elif self._annas_info is not None:
+            outcome.quota = {"annas_downloads_left": quota_remaining(self._annas_info),
+                             "annas_downloads_per_day": self._annas_info.get("downloads_per_day")}
+        return outcome
+
+    def _fetch(self, ident: str, *, author: str, name: str, md5: str) -> Outcome:
         work, urls, found_md5 = self.resolve_work(ident, author=author)
         md5 = md5 or found_md5
         outcome = Outcome("unavailable", work)
@@ -1821,14 +2114,33 @@ class Fetcher:
             if annas:
                 return annas
         if challenged:
-            outcome.status = "needs-browser"
             outcome.browser_job = make_browser_job(work or Work(title=ident), challenged, self.job_dir,
                                                    self.downloads_dir)
+        return self._settle(outcome)
+
+    def _settle(self, outcome: Outcome) -> Outcome:
+        """The status of a run that staged nothing, most actionable first."""
+        if self._bugs:
+            outcome.status = "error"
+            outcome.message = (f"paper-fetch itself failed in a route ({', '.join(sorted(set(self._bugs)))}); "
+                               "fix the tool before trusting this result.")
+        elif self._quota:
+            outcome.status = "quota"
+            outcome.reason = self._quota.reason
+            outcome.message = self._quota.message + (
+                ". The attached browser job fetches the slow partner copy instead, which spends no fast "
+                "download; run it, then `paper-fetch collect`." if outcome.browser_job else ".")
+        elif outcome.browser_job:
+            outcome.status = "needs-browser"
             outcome.message = ("Challenged hosts hold the only remaining copies; run the browser job "
                                "then `paper-fetch collect`.")
-            return outcome
-        if outcome.status == "unavailable" and not outcome.message:
-            outcome.message = "No route produced a file; see attempts."
+        elif self._transient:
+            outcome.status = "transient"
+            outcome.message = ("A route did not answer (" + "; ".join(dict.fromkeys(self._transient)) +
+                               "); retry later before treating the work as unavailable.")
+        else:
+            outcome.status = "unavailable"
+            outcome.message = "Every route answered and none produced the work; see attempts."
         return outcome
 
     def _try_direct(self, url: str, work: Work | None, name: str) -> str:
@@ -1838,6 +2150,8 @@ class Fetcher:
         if response.is_challenge:
             return "challenge"
         if response.status != 200:
+            if is_transient_status(response.status):
+                self._transient.append(f"{urllib.parse.urlparse(url).netloc} HTTP {response.status}")
             return f"http-{response.status}"
         if not response.is_pdf:
             pdf_url = self._pdf_link_from_html(response.text, response.url)
@@ -1893,7 +2207,6 @@ class Fetcher:
         if doi and not md5s:
             md5s = self._safe(lambda: libgen_md5s(self.http, doi)) or []
             outcome.attempts.append(Attempt("libgen-json", doi, f"{len(md5s)} md5" if md5s else "no record"))
-        key = self.key_reader()
         hosts = self.hosts()
         if not md5s and doi:
             for host in hosts:
@@ -1924,17 +2237,27 @@ class Fetcher:
                 continue
             outcome.attempts.append(Attempt("libgen-download", f"md5 {candidate[:8]}…", "ok"))
             return self._finish(outcome, str(staged), "libgen-download", work)
+        key = self.annas_key()
         if not key:
-            outcome.attempts.append(Attempt("annas-fast-download", "-", "no secret key available"))
-            return None
+            outcome.attempts.append(Attempt("annas-fast-download", "-", "no member key available"))
+            return self._blocked(outcome, "no-key", (
+                "No Anna's Archive member key is available (ANNAS_SECRET_KEY is unset and the 1Password "
+                f"read failed); fix the key, then rerun. md5 known: {md5s[0]}."))
         for candidate in md5s[:3]:
+            challenged_hosts = 0
             for host in hosts:
-                result = self._safe(lambda: annas_fast_download(self.http, host, candidate, key))
+                result = self._fast_download(host, candidate, key)
                 if result is None:
                     outcome.attempts.append(Attempt("annas-fast-download", host, "error"))
                     continue
+                if result.status == "budget":
+                    outcome.attempts.append(Attempt("annas-fast-download", "-", f"quota: {result.detail}"))
+                    # The slow partner copy spends no fast download; offer it through the browser.
+                    challenged.append((f"https://{host}/md5/{candidate}", "md5"))
+                    return None
                 if result.status == "challenge":
                     outcome.attempts.append(Attempt("annas-fast-download", host, result.detail))
+                    challenged_hosts += 1
                     continue
                 if result.status == "ok":
                     response = self._safe(lambda: self.http.get(result.url, timeout=180))
@@ -1943,6 +2266,7 @@ class Fetcher:
                     for domain_index in (1, 2, 3):
                         if response is not None and response.is_pdf:
                             break
+                        # Another mirror for an md5 just issued spends no further download.
                         alt = self._safe(lambda: annas_fast_download(self.http, host, candidate, key,
                                                                      domain_index=domain_index))
                         if alt is None or alt.status != "ok":
@@ -1965,19 +2289,50 @@ class Fetcher:
                 if result.status == "quota":
                     # Slow partner downloads are unlimited and do not need the API,
                     # but their pages sit behind the bot challenge: hand the md5
-                    # page to the browser job.
+                    # page to the browser job, as a fallback to retrying later.
                     challenged.append((f"https://{host}/md5/{candidate}", "md5"))
-                    outcome.message = ("Fast-download quota exhausted for today; the browser job fetches "
-                                       "the slow partner copy instead.")
+                    self._quota = Refusal("annas-quota", (
+                        f"Anna's Archive answered '{result.detail}': the account's fast downloads for the "
+                        f"last {ANNAS_WINDOW_HOURS} hours are spent; retry later (md5 known: {candidate})"))
                     return None
                 if result.status == "not-member":
-                    outcome.status = "not-member"
-                    outcome.message = ("Anna's Archive answered 'Not a member': the membership behind the "
-                                       f"configured key has lapsed. Renew it, then rerun. md5 known: {candidate}.")
-                    return outcome
-                if result.status in ("invalid-key", "quota"):
-                    outcome.status = "error"
-                    outcome.message = f"Anna's Archive fast download: {result.status} ({result.detail})"
-                    return outcome
+                    return self._blocked(outcome, "not-member", (
+                        "Anna's Archive answered 'Not a member': the membership behind the configured member "
+                        f"key has lapsed. Renew it, then rerun. md5 known: {candidate}."))
+                if result.status == "invalid-key":
+                    return self._blocked(outcome, "invalid-key", (
+                        f"Anna's Archive rejected the configured member key ({result.detail}); replace it, "
+                        f"then rerun. md5 known: {candidate}."))
+                if result.status == "error":
+                    self._transient.append(f"Anna's fast download: {result.detail}")
                 break  # other mirrors share the same account state
+            if hosts and challenged_hosts == len(hosts):
+                # Every mirror put the API behind its bot challenge: a browser can still
+                # reach the md5 page and its slow partner copy.
+                challenged.append((f"https://{hosts[0]}/md5/{candidate}", "md5"))
         return None
+
+    def _blocked(self, outcome: Outcome, reason: str, message: str) -> Outcome:
+        outcome.status, outcome.reason, outcome.message = "blocked", reason, message
+        return outcome
+
+    def _fast_download(self, host: str, md5: str, key: str) -> FastDownload | None:
+        """One fast-download request, within the shared ledger's allowance when there is one.
+
+        Returns FastDownload("budget") without asking Anna's when the ledger refuses,
+        and None when the request itself failed (recorded by _safe)."""
+        slot = ""
+        if self.ledger is not None:
+            slot, refusal = self.ledger.reserve(md5)
+            if refusal:
+                self._quota = refusal
+                return FastDownload("budget", detail=refusal.message)
+        result = self._safe(lambda: annas_fast_download(self.http, host, md5, key))
+        if result is not None and result.quota is not None:
+            self._annas_info = result.quota
+        if self.ledger is not None:
+            if result is None or result.status != "ok":
+                self.ledger.release(slot)  # no download URL issued, so nothing was spent
+            if result is not None:
+                self.ledger.observe(result.quota, exhausted=result.status == "quota")
+        return result

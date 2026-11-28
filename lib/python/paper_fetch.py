@@ -470,26 +470,48 @@ def resolve_annas_hosts(http: Http | None, override: str = "") -> list[str]:
     return hosts
 
 
-_ANNAS_KEY_CACHE: list[str] = []  # in memory only: one 1Password read per process
+ANNAS_KEY_REF = f"op://Automation/{ANNAS_ITEM}/credential"
+_ANNAS_KEY_CACHE: list[str] = []  # in memory only: one broker call per process
+
+
+class AnnasKeyUnavailable(Exception):
+    """The 1Password read of the member key failed (network, rate limit, broker backoff).
+
+    A temporary condition, not a missing key: the caller reports `transient`."""
 
 
 def annas_secret_key() -> str:
-    """The member key, read once per process and never written anywhere."""
+    """The member key, read once per process through the broker's cache.
+
+    Nightly jobs call paper-fetch once per work, and the personal 1Password account
+    allows about 1,000 service-account requests a day across all its programs, so
+    each process reads through `op-automations cache read` (one fresh request a day;
+    secrets.md sanctions this for Automation items read unattended). On 28 Nov 2026 a
+    corpus run's 70th uncached read failed and stopped the run as "no key"."""
     if _ANNAS_KEY_CACHE:
         return _ANNAS_KEY_CACHE[0]
     key = os.environ.get("ANNAS_SECRET_KEY", "").strip()
     if not key:
         try:
-            out = subprocess.run(
-                ["op-automations", "@personal", "item", "get", ANNAS_ITEM, "--vault", "Automation",
-                 "--fields", "label=credential", "--reveal"],
-                capture_output=True, text=True, timeout=30)
-        except (OSError, subprocess.SubprocessError):
-            out = None
-        if out is not None and out.returncode == 0 and out.stdout:
-            key = out.stdout.splitlines()[0].strip()
+            out = subprocess.run(["op-automations", "@personal", "cache", "read", ANNAS_KEY_REF],
+                                 capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise AnnasKeyUnavailable(type(exc).__name__) from None
+        key = out.stdout.splitlines()[0].strip() if out.returncode == 0 and out.stdout else ""
+        if not key:
+            raise AnnasKeyUnavailable((out.stderr or f"exit {out.returncode}").strip()[-200:])
     _ANNAS_KEY_CACHE.append(key)
     return key
+
+
+def forget_annas_key() -> None:
+    """Drop a key Anna's rejected, so the next process reads the current one."""
+    _ANNAS_KEY_CACHE.clear()
+    try:
+        subprocess.run(["op-automations", "@personal", "cache", "forget", ANNAS_KEY_REF],
+                       capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass  # the cache entry then expires within its 24-hour TTL
 
 
 @dataclasses.dataclass
@@ -2237,7 +2259,13 @@ class Fetcher:
                 continue
             outcome.attempts.append(Attempt("libgen-download", f"md5 {candidate[:8]}…", "ok"))
             return self._finish(outcome, str(staged), "libgen-download", work)
-        key = self.annas_key()
+        try:
+            key = self.annas_key()
+        except AnnasKeyUnavailable as exc:
+            outcome.attempts.append(Attempt("annas-fast-download", "-", "member key read failed"))
+            self._transient.append(f"1Password read of the Anna's Archive key failed ({exc}); "
+                                   f"retry later. md5 known: {md5s[0]}")
+            return None
         if not key:
             outcome.attempts.append(Attempt("annas-fast-download", "-", "no member key available"))
             return self._blocked(outcome, "no-key", (
@@ -2300,6 +2328,8 @@ class Fetcher:
                         "Anna's Archive answered 'Not a member': the membership behind the configured member "
                         f"key has lapsed. Renew it, then rerun. md5 known: {candidate}."))
                 if result.status == "invalid-key":
+                    if self.key_reader is annas_secret_key:
+                        forget_annas_key()
                     return self._blocked(outcome, "invalid-key", (
                         f"Anna's Archive rejected the configured member key ({result.detail}); replace it, "
                         f"then rerun. md5 known: {candidate}."))

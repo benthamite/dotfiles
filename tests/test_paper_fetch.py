@@ -875,6 +875,18 @@ class FetcherTests(unittest.TestCase):
                 if not key:
                     self.assertFalse(any("fast_download" in u for u, _ in http.calls))
 
+    def test_a_failed_key_read_is_transient_not_blocked(self):
+        def unavailable():
+            raise pf.AnnasKeyUnavailable("rate limit exceeded")
+        http = self.paywalled(self.api(error="unused"))
+        with tempfile.TemporaryDirectory() as tmp:
+            fetcher = pf.Fetcher(http, Path(tmp) / "out", Path(tmp) / "jobs", annas_host="annas-archive.gl",
+                                 key_reader=unavailable, downloads_dir=Path(tmp) / "dl")
+            outcome = fetcher.fetch("10.1111/phpr.12684")
+        self.assertEqual(outcome.status, "transient")
+        self.assertIn(MD5_A, outcome.message)
+        self.assertFalse(any("fast_download" in u for u, _ in http.calls))
+
     def test_the_key_is_read_only_when_a_fast_download_needs_it(self):
         reads = []
         http = self.paywalled(libgen=html("{}"))
@@ -1039,6 +1051,17 @@ class AnnasKeyTests(unittest.TestCase):
             self.assertEqual(pf.annas_secret_key(), "secret-value")
             self.assertEqual(pf.annas_secret_key(), "secret-value")
         self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.args[0][:4], ["op-automations", "@personal", "cache", "read"])
+
+    def test_failed_read_is_unavailable_not_empty_and_not_remembered(self):
+        failed = subprocess.CompletedProcess([], 1, stdout="", stderr="rate limit exceeded")
+        ok = subprocess.CompletedProcess([], 0, stdout="secret-value\n", stderr="")
+        with mock.patch.object(pf, "_ANNAS_KEY_CACHE", []), \
+             mock.patch.dict(os.environ, {"ANNAS_SECRET_KEY": ""}), \
+             mock.patch.object(pf.subprocess, "run", side_effect=[failed, ok]):
+            with self.assertRaises(pf.AnnasKeyUnavailable):
+                pf.annas_secret_key()
+            self.assertEqual(pf.annas_secret_key(), "secret-value")
 
 
 class ZlibIndexTests(unittest.TestCase):

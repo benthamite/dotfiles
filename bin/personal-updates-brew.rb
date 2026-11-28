@@ -1,6 +1,8 @@
-#!/usr/bin/env ruby
-# Run with `brew ruby`: checks the objects Homebrew actually installs, rather
-# than approving a package name that a later resolver can interpret differently.
+# frozen_string_literal: true
+
+# Runs inside Homebrew (see the end of this file): checks the objects Homebrew
+# actually installs, rather than approving a package name that a later
+# resolver can interpret differently.
 require "json"
 require "digest"
 require "cmd/upgrade"
@@ -120,8 +122,11 @@ module PersonalUpdatePolicy
 
       entry = result.fetch(kind)[name] = describe(kind, item)
       dependencies = pending_dependencies(kind, item)
-      entry["pending_deps"] = dependencies.reject { |_, _, satisfied| satisfied }
-                                          .map { |dep_kind, dep, _| "#{dep_kind}/#{dep.full_name}" }.sort
+      pending = dependencies.reject { |_, _, satisfied| satisfied }
+      entry["pending_deps"] = pending.map { |dep_kind, dep, _| "#{dep_kind}/#{dep.full_name}" }.sort
+      if kind == "brew_formula"
+        entry["pending_minimums"] = pending_minimums(item, pending.map { |_, dep, _| dep })
+      end
       dependencies.each { |dep_kind, dep, _| visit.call(dep_kind, dep) }
     end
     request.each do |kind, updates|
@@ -133,6 +138,164 @@ module PersonalUpdatePolicy
       end
     end
     result
+  end
+
+  # Homebrew installs only a formula's newest release, so waiting for the
+  # newest release to age starved every formula released more often than the
+  # waiting period (awscli, almost daily). homebrew/core's history keeps every
+  # earlier release: the commit "NAME: update VERSION bottle." publishes its
+  # bottles, which stay downloadable. These helpers find the newest release
+  # published before CUTOFF and load it as Homebrew would have then.
+  def self.core_formula_path(name)
+    core = CoreTap.instance
+    paths = Dir.glob(core.path/"Formula/**/#{name}.rb")
+    raise Rejected, "#{name} is not a homebrew/core formula" unless paths.length == 1
+
+    Pathname(paths.first)
+  end
+
+  # Newest first. A release newer than the installed one was published after
+  # the installed one's recipe commit, which its receipt records as
+  # source_modified_time; reading history only from then keeps this to well
+  # under a second per formula instead of about two minutes. A keg poured
+  # from a bottle file records no source time, so all history is read.
+  def self.published_releases(name, path)
+    keg = Formulary.factory(name).any_installed_keg
+    since = keg && Tab.for_keg(keg).source_modified_time.to_i
+    window = since&.positive? ? ["--since=#{Time.at(since - 86_400).utc.iso8601}"] : []
+    log = Utils.safe_popen_read("git", "-C", CoreTap.instance.path.to_s, "log", "--format=%H %cI %s", *window, "--",
+                                path.relative_path_from(CoreTap.instance.path).to_s)
+    log.lines.filter_map do |line|
+      commit, time, subject = line.chomp.split(" ", 3)
+      next unless subject == "#{name}: update #{subject[/ update (\S+) bottle\.\z/, 1]} bottle."
+
+      [commit, Time.iso8601(time)]
+    end
+  end
+
+  # NAME's recipe at COMMIT, as a homebrew/core formula. To install it, pass
+  # RECIPE_DIR: the recipe is written there and loaded from that file.
+  # Homebrew hands a formula's path to child processes (post-install), and
+  # homebrew-core's own file holds the newest recipe: node 26.13.1_2 loaded
+  # from it ran 26.13.1_4's post-install, which failed on the missing
+  # 26.13.1_4 keg (2026-11-28).
+  def self.formula_at(name, path, commit, recipe_dir = nil)
+    contents = Utils.safe_popen_read("git", "-C", CoreTap.instance.path.to_s, "show",
+                                     "#{commit}:#{path.relative_path_from(CoreTap.instance.path)}")
+    return Formulary.from_contents(name, path, contents) unless recipe_dir
+
+    file = Pathname(recipe_dir)/"#{name}@#{commit[0, 12]}"/"#{name}.rb"
+    file.dirname.mkpath
+    file.write(contents)
+    Formulary.from_contents(name, file, contents, tap: CoreTap.instance)
+  end
+
+  # The newest release of NAME published before CUTOFF, if it is newer than
+  # the installed one.
+  def self.aged_release(name, cutoff)
+    path = core_formula_path(name)
+    installed = Formulary.factory(name).any_installed_version
+    published_releases(name, path).each do |commit, time|
+      next if time > cutoff
+
+      formula = formula_at(name, path, commit)
+      if installed && formula.pkg_version <= installed
+        raise Rejected, "no release newer than the installed #{installed} was published before the cutoff"
+      end
+      raise Rejected, "release #{formula.pkg_version} has no bottle for this host" unless formula.bottle
+
+      return [formula, commit, time]
+    end
+    raise Rejected, "no release was published before the cutoff"
+  end
+
+  # The minimum version of each pending dependency recorded in FORMULA's
+  # bottle tab, as a PkgVersion string; nil where the tab records none, in
+  # which case Homebrew installs the dependency's newest release.
+  def self.pending_minimums(formula, pending)
+    minimums = pending.any? ? (bottle_minimums(formula) || {}) : {}
+    pending.to_h do |dep|
+      minimum = minimums[dep.full_name]
+      version = minimum && minimum["version"].to_s
+      ["brew_formula/#{dep.full_name}",
+       version && !version.empty? ? PkgVersion.new(Version.new(version), minimum["revision"].to_i).to_s : nil]
+    end
+  end
+
+  # For each requested formula, its newest release published before the
+  # cutoff, the dependencies installing it brings and their minimums, its
+  # and which of the given minimum versions it satisfies.
+  def self.aged_plan(request)
+    cutoff = Time.iso8601(request.fetch("cutoff"))
+    request.fetch("items").to_h do |name, minimums|
+      formula, commit, time = aged_release(name, cutoff)
+      pending = pending_dependencies("brew_formula", formula).map { |_, dep, _| dep }
+      entry = describe("brew_formula", formula).merge(
+        "commit" => commit, "published" => time.utc.iso8601,
+        "pending_deps" => pending.map { |dep| "brew_formula/#{dep.full_name}" }.sort,
+        "pending_minimums" => pending_minimums(formula, pending),
+        "satisfies" => minimums.to_h { |minimum| [minimum, formula.pkg_version >= PkgVersion.parse(minimum)] }
+      )
+      [name, entry]
+    rescue Rejected, ErrorDuringExecution, FormulaUnavailableError => e
+      [name, {"error" => e.message}]
+    end
+  end
+
+  # Download (checksum-verified) the bottles of planned earlier releases,
+  # {name: commit}, and return where each is.
+  def self.fetch_earlier(request)
+    request.to_h do |name, commit|
+      formula = formula_at(name, core_formula_path(name), commit)
+      formula.bottle.fetch(quiet: true)
+      [name, formula.bottle.cached_download.to_s]
+    end
+  end
+
+  # Install the planned earlier releases in order, each through the guard.
+  def self.install_aged(request)
+    configure(request.fetch("allowed"))
+    request.fetch("items").each do |item|
+      name = item.fetch("name")
+      formula = formula_at(name, core_formula_path(name), item.fetch("commit"), request.fetch("recipe_dir"))
+      installers = Homebrew::Upgrade.formula_installers([formula], flags: [])
+      raise Rejected, "Delayed update refused: no installer for #{name} #{formula.pkg_version}" if installers.empty?
+
+      Homebrew::Upgrade.upgrade_formulae(installers, cleanup: false)
+      # Not a refusal: Homebrew's own messages above say what failed.
+      abort "Homebrew reported a failure installing #{name} #{formula.pkg_version}" if Homebrew.failed?
+    end
+  end
+
+  def self.install_guards
+    FormulaInstaller.prepend(FormulaGuard)
+    Cask::Installer.prepend(CaskGuard)
+    Cask::Upgrade.singleton_class.prepend(CaskUpgradeGuard)
+  end
+
+  def self.main(mode, request)
+    case mode
+    when "observe"
+      puts JSON.generate(observe(request))
+    when "aged-plan"
+      puts JSON.generate(aged_plan(request))
+    when "fetch-earlier"
+      puts JSON.generate(fetch_earlier(request))
+    when "install-aged"
+      install_guards
+      begin
+        install_aged(request)
+      rescue Rejected => e
+        abort e.message
+      end
+    when "upgrade"
+      configure(request.fetch("allowed"))
+      install_guards
+      Homebrew::Cmd::UpgradeCmd.new(request.fetch("upgrade_args")).run
+      exit(Homebrew.failed? ? 1 : 0)
+    else
+      abort "Unknown personal-updates Homebrew operation"
+    end
   end
 
   def self.configure(allowed)
@@ -230,18 +393,11 @@ module PersonalUpdatePolicy
   end
 end
 
-mode, request_path, *upgrade_args = ARGV
-request = JSON.parse(File.read(request_path))
-case mode
-when "observe"
-  puts JSON.generate(PersonalUpdatePolicy.observe(request))
-when "upgrade"
-  PersonalUpdatePolicy.configure(request)
-  FormulaInstaller.prepend(PersonalUpdatePolicy::FormulaGuard)
-  Cask::Installer.prepend(PersonalUpdatePolicy::CaskGuard)
-  Cask::Upgrade.singleton_class.prepend(PersonalUpdatePolicy::CaskUpgradeGuard)
-  Homebrew::Cmd::UpgradeCmd.new(upgrade_args).run
-  exit(Homebrew.failed? ? 1 : 0)
-else
-  abort "Unknown personal-updates Homebrew operation"
+# The Homebrew command `brew personal-updates-helper MODE REQUEST' (from
+# macos/personal-updates/personal-updates-helper.rb, linked into a tap) runs
+# this inside Homebrew's own process. Run directly, the file is the same entry
+# point for the tests' stand-in Homebrew.
+if $PROGRAM_NAME == __FILE__
+  mode, request_path = ARGV
+  PersonalUpdatePolicy.main(mode, JSON.parse(File.read(request_path)))
 end

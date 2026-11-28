@@ -6,6 +6,7 @@ import os
 import plistlib
 import re
 import io
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -18,6 +19,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_POLICY_DIR = REPO_ROOT / "macos/personal-updates"
 DEFAULT_STATE_FILE = Path.home() / ".local/state/personal-updates/state.json"
 DEFAULT_LOG_DIR = Path.home() / ".local/state/personal-updates/logs"
+# Earlier-release recipes are installed from files here (personal-updates-brew.rb, formula_at).
+RECIPE_DIR = Path.home() / ".local/state/personal-updates/recipes"
 DEFAULT_HOLD_FILE = DEFAULT_POLICY_DIR / "hold.txt"
 DEFAULT_EXCLUDED_CASKS_FILE = DEFAULT_POLICY_DIR / "excluded-casks.txt"
 DEFAULT_FAST_BREW_FILE = DEFAULT_POLICY_DIR / "fast-brew.txt"
@@ -26,6 +29,11 @@ DEFAULT_FAST_BREW_PACKAGES = ("codex",)
 DEFAULT_MIN_AGE_DAYS = 7
 KINDS = ("brew_formula", "brew_cask")
 BREW_HELPER = Path(__file__).with_name("personal-updates-brew.rb")
+# The Homebrew command that runs BREW_HELPER inside Homebrew's own process,
+# linked into a local tap by `personal-updates install-helper'.
+HELPER_COMMAND = "personal-updates-helper"
+HELPER_SOURCE = REPO_ROOT / "macos/personal-updates/personal-updates-helper.rb"
+HELPER_TAP = "benthamite/local"
 LULU_RULES = Path(__file__).with_name("lulu-directory-rules")
 # Liveness and failure alerts go through the shared service
 # (claude/context/alerting.md).
@@ -301,16 +309,46 @@ def cask_updates(outdated, installed):
     return updates
 
 
-def brew_helper(mode, request, upgrade_args=()):
+def helper_link(run_command=run):
+    """Where the tap command must be: HELPER_TAP's cmd directory."""
+    tap = run_command(["brew", "--repository", HELPER_TAP], check=False,
+                      env_overrides={"HOMEBREW_NO_AUTO_UPDATE": "1"}).stdout.strip()
+    return Path(tap) / "cmd" / f"{HELPER_COMMAND}.rb"
+
+
+def check_helper_link(link):
+    if not (link.is_symlink() and link.resolve() == HELPER_SOURCE.resolve()):
+        raise RuntimeError(f"the Homebrew command {HELPER_COMMAND} is not installed at {link}; "
+                           "run: personal-updates install-helper")
+
+
+def command_install_helper(args):
+    link = helper_link()
+    if not link.parent.parent.is_dir():
+        raise RuntimeError(f"tap {HELPER_TAP} is not installed (expected {link.parent.parent})")
+    link.parent.mkdir(exist_ok=True)
+    if link.is_symlink() or link.exists():
+        link.unlink()
+    link.symlink_to(HELPER_SOURCE)
+    check_helper_link(link)
+    # Homebrew refuses commands from an untrusted tap; trust this command
+    # alone, by name, not the tap's other formulae and casks.
+    run(["brew", "trust", "--command", f"{HELPER_TAP}/{HELPER_COMMAND}"],
+        env_overrides={"HOMEBREW_NO_AUTO_UPDATE": "1"})
+    print(f"linked {link} -> {HELPER_SOURCE}; trusted {HELPER_TAP}/{HELPER_COMMAND}")
+
+
+def brew_helper(mode, request):
+    check_helper_link(helper_link())
     # Never put generated request files under the Drive-backed repository.
     with tempfile.TemporaryDirectory(prefix="personal-updates-", dir="/private/tmp") as directory:
         request_path = Path(directory) / "request.json"
         with open(request_path, "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as handle:
             json.dump(request, handle)
-        result = run(["brew", "ruby", "--", str(BREW_HELPER), mode, str(request_path), *upgrade_args], check=False,
+        result = run(["brew", HELPER_COMMAND, mode, str(request_path)], check=False,
                    env_overrides={"HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ASK": "1",
                                   "HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK": "1",
-                                  "HOMEBREW_NO_ANALYTICS": "1", "HOMEBREW_DEV_CMD_RUN": "1"})
+                                  "HOMEBREW_NO_ANALYTICS": "1"})
         if result.returncode:
             reasons = [line for line in result.stderr.splitlines() if "Delayed update refused:" in line]
             if not reasons:
@@ -377,6 +415,163 @@ def dependency_blockers(kind, name, observations, allowed):
 
 def short_name(name):
     return name.rsplit("/", 1)[-1]
+
+
+# Earlier releases. Homebrew installs only a formula's newest release, so
+# waiting for the newest release to age never upgraded a formula released more
+# often than the waiting period (awscli, almost daily), nor anything that
+# needed it. When a homebrew/core formula's newest release has not aged, the
+# lane installs its newest release published at least the waiting period ago,
+# read from homebrew-core's history (personal-updates-brew.rb, aged-plan). Its
+# age is counted from the homebrew-core commit that published its bottles.
+
+def minimums_needed(entries):
+    """{formula short name: minimum versions ENTRIES' bottles record for it}."""
+    needed = {}
+    for entry in entries:
+        for reference, minimum in (entry.get("pending_minimums") or {}).items():
+            if minimum and reference.startswith("brew_formula/"):
+                needed.setdefault(short_name(reference.split("/", 1)[1]), set()).add(minimum)
+    return needed
+
+
+def plan_earlier_releases(names, observations, cutoff, plan=None):
+    """{name: plan or {"error": reason}} for NAMES, homebrew/core formulae whose newest release has not aged.
+
+    A plan says which minimum versions, recorded by the bottles of dependents
+    (current or themselves planned), its release satisfies."""
+    if not names:
+        return {}
+    plan = plan or (lambda request: json.loads(brew_helper("aged-plan", request).stdout))
+    needed = minimums_needed(entry for kind in KINDS for entry in observations.get(kind, {}).values())
+    request = {name: sorted(needed.get(name, ())) for name in names}
+    plans = plan({"cutoff": cutoff.isoformat(), "items": request})
+    more = minimums_needed(entry for entry in plans.values() if "error" not in entry)
+    again = {name: sorted(set(request[name]) | more[name]) for name in names
+             if name in more and not more[name] <= set(request[name])}
+    if again:
+        plans.update(plan({"cutoff": cutoff.isoformat(), "items": again}))
+    return plans
+
+
+def resolve_dependencies(own, observations, allowed, plans):
+    """What installing OWN (an observation or a plan) brings, and whether it may.
+
+    A pending dependency goes as its newest release when that has aged, or as
+    its planned earlier release when that satisfies the minimum OWN's bottle
+    records. Without a recorded minimum Homebrew installs the newest release,
+    so only an aged newest release will do. Returns (blockers, short names of
+    the earlier releases needed)."""
+    blockers, earlier, seen, stack = [], set(), set(), [own]
+    while stack:
+        entry = stack.pop()
+        minimums = entry.get("pending_minimums") or {}
+        for reference in entry.get("pending_deps", []):
+            if reference in seen:
+                continue
+            seen.add(reference)
+            dep_kind, dep_name = reference.split("/", 1)
+            if dep_name in allowed.get(dep_kind, {}):
+                stack.append(observations.get(dep_kind, {}).get(dep_name, {}))
+                continue
+            plan = plans.get(short_name(dep_name), {}) if dep_kind == "brew_formula" else {}
+            minimum = minimums.get(reference)
+            if "artifact" in plan and minimum and plan["satisfies"].get(minimum):
+                earlier.add(short_name(dep_name))
+                stack.append(plan)
+                continue
+            blockers.append(reference)
+    return sorted(blockers), earlier
+
+
+def install_order(names, plans):
+    """NAMES (planned earlier releases) with each one's planned dependencies first."""
+    order, visiting = [], set()
+
+    def visit(name):
+        if name in order or name in visiting:
+            return
+        visiting.add(name)
+        for reference in plans[name].get("pending_deps", []):
+            dep = short_name(reference.split("/", 1)[1])
+            if dep in names:
+                visit(dep)
+        order.append(name)
+
+    for name in sorted(names):
+        visit(name)
+    return order
+
+
+def select_updates(items, observations, allowed, plans, links, bottle_files):
+    """Decide which ITEMS go now, and how.
+
+    ITEMS maps (kind, name) to the entry to install: its observation when its
+    newest release goes, or its plan when an earlier release goes. Returns
+    (eligible {kind: names} for a normal upgrade, earlier releases in install
+    order, the allowed artifacts for the guard, deferral reasons)."""
+    deferred, accepted, needs = [], {}, {}
+    for (kind, name), own in sorted(items.items()):
+        blockers, earlier = resolve_dependencies(own, observations, allowed, plans)
+        if blockers:
+            deferred.append(f"{kind}/{name}: dependencies {', '.join(blockers)} are unchecked "
+                            "or have not completed the waiting period, and no earlier release of them qualifies")
+            continue
+        accepted[(kind, name)] = own
+        needs[(kind, name)] = earlier
+    # The library check sees each earlier release as what is installed.
+    earlier_items = {name for (kind, name), own in accepted.items() if own is plans.get(name)}
+    effective = {kind: dict(entries) for kind, entries in observations.items()}
+    for name in earlier_items.union(*needs.values()):
+        effective.setdefault("brew_formula", {})[name] = plans[name]
+
+    def files(provider):
+        if provider in plans and provider in effective.get("brew_formula", {}) \
+                and effective["brew_formula"][provider] is plans[provider]:
+            return earlier_bottle_files(provider, plans[provider]["commit"])
+        return bottle_files(provider)
+
+    eligible = {}
+    for kind, name in accepted:
+        eligible.setdefault(kind, []).append(name)
+    eligible = {kind: sorted(names) for kind, names in eligible.items()}
+    eligible, stranding = library_holds(eligible, effective, links, files)
+    deferred.extend(stranding)
+    kept = {(kind, name) for kind, names in eligible.items() for name in names}
+    earlier = {name for item in kept for name in needs[item]} | {name for kind, name in kept if name in earlier_items}
+    guard = {kind: dict(entries) for kind, entries in allowed.items()}
+    for name in earlier:
+        guard.setdefault("brew_formula", {})[plans[name]["name"]] = plans[name]
+    normal = {kind: [name for name in names if not (kind == "brew_formula" and name in earlier_items)]
+              for kind, names in eligible.items()}
+    return ({kind: names for kind, names in normal.items() if names},
+            install_order(earlier, plans), guard, deferred)
+
+
+def earlier_bottle_files(name, commit):
+    """Paths inside the bottle of an earlier release, downloaded into Homebrew's cache."""
+    path = json.loads(brew_helper("fetch-earlier", {name: commit}).stdout)[name]
+    listing = run(["tar", "-tzf", path], check=False)
+    if listing.returncode:
+        raise RuntimeError(f"cannot list {path}: {listing.stderr.strip()[-200:]}")
+    return frozenset(parts[2] for parts in (entry.split("/", 2) for entry in listing.stdout.splitlines())
+                     if len(parts) == 3 and parts[2])
+
+
+def prune_recipes(now, keep_days=30):
+    """Remove recipe files written for earlier installs more than KEEP_DAYS ago; only the install reads them."""
+    if not RECIPE_DIR.is_dir():
+        return
+    for entry in RECIPE_DIR.iterdir():
+        if entry.is_dir() and datetime.fromtimestamp(entry.stat().st_mtime, timezone.utc) < now - timedelta(days=keep_days):
+            shutil.rmtree(entry)
+
+
+def install_earlier(order, plans, guard):
+    prune_recipes(now_utc())
+    if order:
+        brew_helper("install-aged", {"allowed": guard, "recipe_dir": str(RECIPE_DIR),
+                                     "items": [{"name": name, "commit": plans[name]["commit"]} for name in order]})
 
 
 def upgraded_formulae(kind, name, observations):
@@ -556,7 +751,7 @@ def linkage_alert_text(formulae):
 
 def upgrade_brew(eligible, allowed):
     for command in brew_upgrade_commands_for_eligible(eligible):
-        brew_helper("upgrade", allowed, command[2:])
+        brew_helper("upgrade", {"allowed": allowed, "upgrade_args": command[2:]})
     run(["brew", "doctor"], check=False)
 
 
@@ -1126,6 +1321,13 @@ def command_scan(args):
     print(json.dumps(new_state, indent=2, sort_keys=True))
 
 
+def outdated_core_formulae_not_aged(observations, allowed, holds):
+    """Formulae, current or pulled in, whose newest release has not aged: earlier-release candidates."""
+    return sorted({entry["name"] for entry in observations.get("brew_formula", {}).values()
+                   if entry.get("name") and entry["name"] not in allowed.get("brew_formula", {})
+                   and not is_held("brew_formula", entry["name"], holds)})
+
+
 def command_delayed(args, now=None, lulu_held=frozenset()):
     state = load_json(args.state_file, {})
     now = now or now_utc()
@@ -1137,52 +1339,57 @@ def command_delayed(args, now=None, lulu_held=frozenset()):
     current["observations"] = observations
     holds = load_holds(args.hold_file)
     excluded_casks = load_excluded_casks(args.excluded_casks_file)
+    cutoff = now - timedelta(days=args.min_age_days)
     allowed = age_qualified_artifacts(observations, args.min_age_days, now, holds, excluded_casks)
-    eligible = eligible_updates(
-        current,
-        args.min_age_days,
-        now,
-        holds,
-        excluded_casks,
-    )
-    deferred = [f"{kind}/{name}: {entry['version_check_error']}"
-                for kind in KINDS for name, entry in current.get(kind, {}).items()
-                if entry.get("version_check_error")]
-    for kind, names in eligible.items():
-        accepted = []
-        for name in names:
-            version_error = current.get(kind, {}).get(name, {}).get("version_check_error")
-            if version_error:
+    plans = plan_earlier_releases(outdated_core_formulae_not_aged(observations, allowed, holds), observations, cutoff)
+    deferred, items = [], {}
+    for kind in KINDS:
+        for name, entry in sorted(current.get(kind, {}).items()):
+            if is_held(kind, name, holds) or (kind == "brew_cask" and name in excluded_casks):
+                continue
+            # Only an update pending for the whole waiting period is reported
+            # when it cannot go; a younger one is simply waiting.
+            overdue = datetime.fromisoformat(entry["first_seen"]) <= cutoff
+            if entry.get("version_check_error"):
+                deferred.append(f"{kind}/{name}: {entry['version_check_error']}")
                 continue
             if name in lulu_held:
-                deferred.append(f"{kind}/{name}: its LuLu allow rule would not cover the new version")
+                if overdue:
+                    deferred.append(f"{kind}/{name}: its LuLu allow rule would not cover the new version")
                 continue
             observed = observations.get(kind, {}).get(name, {})
-            if observed.get("name") not in allowed[kind]:
-                deferred.append(f"{kind}/{name}: artifact is unchecked or has not completed the waiting period")
-                continue
-            blockers = dependency_blockers(kind, name, observations, allowed)
-            if blockers:
-                deferred.append(f"{kind}/{name}: dependencies {', '.join(blockers)} are unchecked "
-                                "or have not completed the waiting period")
-                continue
-            accepted.append(name)
-        eligible[kind] = accepted
-    eligible, stranding = library_holds(eligible, observations, installed_linkage(), new_bottle_files)
-    deferred.extend(stranding)
-    eligible = {kind: names for kind, names in eligible.items() if names}
+            plan = plans.get(short_name(observed.get("name", name)), {}) if kind == "brew_formula" else {}
+            if observed.get("name") in allowed[kind]:
+                items[(kind, name)] = observed
+            elif "artifact" in plan:
+                items[(kind, name)] = plan
+            elif overdue:
+                why = f"; no earlier release qualifies: {plan['error']}" if "error" in plan else ""
+                deferred.append(f"{kind}/{name}: artifact is unchecked or has not completed the waiting period{why}")
+    eligible, earlier, guard, held = select_updates(
+        items, observations, allowed, plans, installed_linkage(), new_bottle_files)
+    deferred.extend(held)
     if args.dry_run:
-        print(json.dumps({"eligible": eligible, "deferred": deferred}, indent=2, sort_keys=True))
+        print(json.dumps({"eligible": eligible, "deferred": deferred,
+                          "earlier": {name: f"{plans[name]['available']} (published {plans[name]['published']})"
+                                      for name in earlier}}, indent=2, sort_keys=True))
         return
     save_json(args.state_file, current)
     for reason in deferred:
         append_log(args.log_dir, f"delayed deferred {reason}")
         print(f"Delayed update deferred: {reason}", file=sys.stderr)
-    if not eligible:
+    if not eligible and not earlier:
         append_log(args.log_dir, "delayed found 0 eligible updates")
         return
-    upgrade_brew(eligible, allowed)
-    append_log(args.log_dir, f"delayed upgraded {sum(len(v) for v in eligible.values())} updates")
+    # Earlier releases first: a dependent installed afterwards then finds the
+    # dependency it needs and does not pull its newest release.
+    install_earlier(earlier, plans, guard)
+    for name in earlier:
+        append_log(args.log_dir, f"delayed installed earlier release {name} {plans[name]['available']} "
+                                 f"(published {plans[name]['published']})")
+    if eligible:
+        upgrade_brew(eligible, guard)
+    append_log(args.log_dir, f"delayed upgraded {sum(len(v) for v in eligible.values()) + len(earlier)} updates")
     command_scan(args)
 
 
@@ -1191,16 +1398,16 @@ def command_fast(args):
     append_log(args.log_dir, "fast lane installed recommended macOS updates")
 
 
-def fast_lane_selection(packages, updates, observations, allowed, links, bottle_files):
-    """Which outdated fast-track packages go now, and the artifacts the guard may install.
+def fast_lane_selection(packages, updates, observations, allowed, plans, links, bottle_files):
+    """Which outdated fast-track packages go now, and how.
 
-    A fast-track package's own release is exempt from the waiting period;
-    everything its upgrade brings with it is not. A bare `brew upgrade' used
-    to install whatever dependencies it pulled in (2026-11-28: yt-dlp brought
-    curl-impersonate half a day after its release, and lz4, zstd and certifi
-    before their seven days). Returns (eligible, allowed, deferral reasons)."""
+    A fast-track package's own newest release is exempt from the waiting
+    period; everything its upgrade brings with it is not. A bare `brew
+    upgrade' used to install whatever dependencies it pulled in (2026-11-28:
+    yt-dlp brought curl-impersonate half a day after its release, and lz4,
+    zstd and certifi before their seven days). Returns select_updates' result."""
     allowed = {kind: dict(entries) for kind, entries in allowed.items()}
-    candidates, deferred = {}, []
+    items, deferred = {}, []
     for kind in KINDS:
         for update in updates.get(kind, []):
             name = update["name"]
@@ -1210,20 +1417,10 @@ def fast_lane_selection(packages, updates, observations, allowed, links, bottle_
             if not observed.get("artifact"):
                 deferred.append(f"{kind}/{name}: artifact is unchecked")
                 continue
-            candidates.setdefault(kind, []).append(name)
-            allowed[kind][observed["name"]] = observed
-    eligible = {}
-    for kind, names in candidates.items():
-        for name in sorted(names):
-            blockers = dependency_blockers(kind, name, observations, allowed)
-            if blockers:
-                deferred.append(f"{kind}/{name}: dependencies {', '.join(blockers)} are unchecked "
-                                "or have not completed the waiting period")
-            else:
-                eligible.setdefault(kind, []).append(name)
-    eligible, stranding = library_holds(eligible, observations, links, bottle_files)
-    deferred.extend(stranding)
-    return {kind: names for kind, names in eligible.items() if names}, allowed, deferred
+            items[(kind, name)] = observed
+            allowed.setdefault(kind, {})[observed["name"]] = observed
+    eligible, earlier, guard, held = select_updates(items, observations, allowed, plans, links, bottle_files)
+    return eligible, earlier, guard, deferred + held
 
 
 def command_fast_brew(args, now=None, lulu_held=frozenset()):
@@ -1234,24 +1431,35 @@ def command_fast_brew(args, now=None, lulu_held=frozenset()):
                for kind, items in updates.items()}
     if not any(updates.values()):
         if args.dry_run:
-            print(json.dumps({"eligible": {}, "deferred": []}, indent=2, sort_keys=True))
+            print(json.dumps({"eligible": {}, "earlier": {}, "deferred": []}, indent=2, sort_keys=True))
         else:
             append_log(args.log_dir, "fast brew found nothing outdated")
         return
     state = load_json(args.state_file, {})
+    holds = load_holds(args.hold_file)
     observations = merge_observations(state.get("observations", {}), observe_artifacts(updates), now)
     allowed = age_qualified_artifacts(observations, args.min_age_days, now,
-                                      load_holds(args.hold_file), load_excluded_casks(args.excluded_casks_file))
-    eligible, allowed, deferred = fast_lane_selection(
-        packages, updates, observations, allowed, installed_linkage(), new_bottle_files)
+                                      holds, load_excluded_casks(args.excluded_casks_file))
+    waived = {observations.get(kind, {}).get(update["name"], {}).get("name")
+              for kind, items in updates.items() for update in items}
+    plans = plan_earlier_releases(
+        [name for name in outdated_core_formulae_not_aged(observations, allowed, holds) if name not in waived],
+        observations, now - timedelta(days=args.min_age_days))
+    eligible, earlier, guard, deferred = fast_lane_selection(
+        packages, updates, observations, allowed, plans, installed_linkage(), new_bottle_files)
     if args.dry_run:
-        print(json.dumps({"eligible": eligible, "deferred": deferred}, indent=2, sort_keys=True))
+        print(json.dumps({"eligible": eligible, "deferred": deferred,
+                          "earlier": {name: plans[name]["available"] for name in earlier}},
+                         indent=2, sort_keys=True))
         return
     for reason in deferred:
         append_log(args.log_dir, f"fast brew deferred {reason}")
         print(f"Fast-track update deferred: {reason}", file=sys.stderr)
+    install_earlier(earlier, plans, guard)
+    for name in earlier:
+        append_log(args.log_dir, f"fast brew installed earlier release {name} {plans[name]['available']}")
     if eligible:
-        upgrade_brew(eligible, allowed)
+        upgrade_brew(eligible, guard)
         append_log(args.log_dir, f"fast brew upgraded {', '.join(n for names in eligible.values() for n in names)}")
 
 
@@ -1288,6 +1496,9 @@ def build_parser():
              "its author's go.mau.fi modules are exempt too, other modules must still have aged")
 
     subparsers.add_parser("fast")
+
+    subparsers.add_parser(
+        "install-helper", help=f"link the Homebrew command {HELPER_COMMAND} into the tap {HELPER_TAP}")
 
     fast_brew = subparsers.add_parser(
         "fast-brew", help="upgrade fast-track packages now; what they bring with them must still have aged")
@@ -1343,6 +1554,8 @@ def main(argv=None):
                 return 1
         elif args.command == "fast":
             command_fast(args)
+        elif args.command == "install-helper":
+            command_install_helper(args)
     except Exception as error:
         append_log(args.log_dir, f"error: {error}")
         print(error, file=sys.stderr)

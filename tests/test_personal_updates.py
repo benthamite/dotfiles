@@ -30,6 +30,11 @@ def load_module():
 def isolate_from_installed_kegs(mod):
     """Keep command_delayed from reading this host's kegs or downloading bottles."""
     mod.installed_linkage = lambda: {}
+    # No earlier releases unless a test supplies plans.
+    mod.plan_earlier_releases = lambda names, observations, cutoff, plan=None: {}
+    def no_helper(mode, request):
+        raise AssertionError(f"unexpected Homebrew helper call: {mode}")
+    mod.brew_helper = no_helper
     def no_bottles(name):
         raise AssertionError(f"unexpected bottle listing for {name}")
     mod.new_bottle_files = no_bottles
@@ -416,7 +421,8 @@ class PersonalUpdatesStateTest(unittest.TestCase):
         try:
             with patch.object(self.mod, "brew_helper") as helper:
                 self.mod.upgrade_brew({"brew_formula": ["ripgrep"]}, {"brew_formula": {}})
-            helper.assert_called_once_with("upgrade", {"brew_formula": {}}, ["--formula", "ripgrep"])
+            helper.assert_called_once_with("upgrade", {"allowed": {"brew_formula": {}},
+                                                       "upgrade_args": ["--formula", "ripgrep"]})
         finally:
             self.mod.run = old_run
 
@@ -611,6 +617,108 @@ class PersonalUpdatesStateTest(unittest.TestCase):
         eligible, _ = self.mod.library_holds({"brew_formula": ["lib"]}, observations, {}, self.bottles({}))
         self.assertEqual(eligible, {"brew_formula": ["lib"]})
 
+    def awscli_case(self):
+        """Traced 2026-11-28: awscli's newest release is never 7 days old; 2.42.1
+        (published 21 Nov) needs aws-c-mqtt 1.1.3_1, whose newest 1.1.4 is 4.5
+        days old, and aws-c-auth, whose newest release has aged."""
+        aged = "2026-05-01T00:00:00+00:00"
+        observations = {"brew_formula": {
+            "awscli": {"name": "awscli", "available": "2.42.5", "artifact": "new", "first_seen": self.now.isoformat(),
+                       "pending_deps": ["brew_formula/aws-c-mqtt"],
+                       "pending_minimums": {"brew_formula/aws-c-mqtt": "1.1.4"}},
+            "aws-c-mqtt": {"name": "aws-c-mqtt", "available": "1.1.4", "artifact": "m4",
+                           "first_seen": self.now.isoformat(), "pending_deps": []},
+            "aws-c-auth": {"name": "aws-c-auth", "available": "1.1.0", "artifact": "a",
+                           "first_seen": aged, "pending_deps": []}}, "brew_cask": {}}
+        plans = {
+            "awscli": {"name": "awscli", "available": "2.42.1", "artifact": "old", "commit": "c1",
+                       "published": "2026-11-21T02:30:12Z",
+                       "pending_deps": ["brew_formula/aws-c-auth", "brew_formula/aws-c-mqtt"],
+                       "pending_minimums": {"brew_formula/aws-c-auth": "1.1.0", "brew_formula/aws-c-mqtt": "1.1.3_1"},
+                       "satisfies": {}},
+            "aws-c-mqtt": {"name": "aws-c-mqtt", "available": "1.1.3_1", "artifact": "m3", "commit": "c2",
+                           "published": "2026-11-14T08:06:42Z", "pending_deps": [], "pending_minimums": {},
+                           "satisfies": {"1.1.3_1": True, "1.1.4": False}}}
+        allowed = self.mod.age_qualified_artifacts(observations, 7, self.now, set(), set())
+        return observations, plans, allowed
+
+    def test_earlier_release_of_a_dependency_satisfies_the_bottle_minimum(self):
+        observations, plans, allowed = self.awscli_case()
+        self.assertEqual(self.mod.resolve_dependencies(plans["awscli"], observations, allowed, plans),
+                         ([], {"aws-c-mqtt"}))
+        # The newest awscli needs aws-c-mqtt 1.1.4, which no aged release provides.
+        self.assertEqual(self.mod.resolve_dependencies(observations["brew_formula"]["awscli"],
+                                                       observations, allowed, plans),
+                         (["brew_formula/aws-c-mqtt"], set()))
+        # Without a recorded minimum Homebrew installs the newest release.
+        no_minimum = {**plans["awscli"], "pending_minimums": {}}
+        self.assertEqual(self.mod.resolve_dependencies(no_minimum, observations, allowed, plans)[0],
+                         ["brew_formula/aws-c-mqtt"])
+
+    def test_earlier_releases_install_dependencies_first_then_normal_upgrades(self):
+        observations, plans, allowed = self.awscli_case()
+        items = {("brew_formula", "awscli"): plans["awscli"],
+                 ("brew_formula", "aws-c-auth"): observations["brew_formula"]["aws-c-auth"]}
+        eligible, earlier, guard, deferred = self.mod.select_updates(
+            items, observations, allowed, plans, {}, lambda name: frozenset())
+        self.assertEqual(eligible, {"brew_formula": ["aws-c-auth"]})
+        self.assertEqual(earlier, ["aws-c-mqtt", "awscli"])
+        self.assertEqual(deferred, [])
+        self.assertEqual({name: entry["artifact"] for name, entry in guard["brew_formula"].items()},
+                         {"aws-c-auth": "a", "aws-c-mqtt": "m3", "awscli": "old"})
+
+    def test_library_check_reads_the_earlier_release_bottle(self):
+        observations, plans, allowed = self.awscli_case()
+        links = {"aws-c-mqtt": {"lib/libaws-c-mqtt.1.1.dylib": ["other-tool"]}}
+        listed = []
+        def earlier_files(name, commit):
+            listed.append((name, commit))
+            return frozenset({"lib/libaws-c-mqtt.1.1.dylib"})
+        with patch.object(self.mod, "earlier_bottle_files", side_effect=earlier_files):
+            eligible, earlier, _guard, deferred = self.mod.select_updates(
+                {("brew_formula", "awscli"): plans["awscli"]}, observations, allowed, plans, links,
+                lambda name: self.fail(f"listed the newest bottle of {name}"))
+        self.assertEqual((earlier, deferred), (["aws-c-mqtt", "awscli"], []))
+        self.assertEqual(listed, [("aws-c-mqtt", "c2")])
+
+    def test_plans_are_asked_again_for_minimums_only_planned_releases_record(self):
+        observations, _plans, _allowed = self.awscli_case()
+        requests = []
+        def plan(request):
+            requests.append(request["items"])
+            return {"awscli": {"artifact": "old", "pending_minimums": {"brew_formula/aws-c-mqtt": "1.1.3_1"}},
+                    "aws-c-mqtt": {"artifact": "m3", "satisfies": {m: True for m in request["items"].get("aws-c-mqtt", [])}}}
+        plans = load_module().plan_earlier_releases(["aws-c-mqtt", "awscli"], observations, self.now, plan)
+        self.assertEqual(requests, [{"aws-c-mqtt": ["1.1.4"], "awscli": []}, {"aws-c-mqtt": ["1.1.3_1", "1.1.4"]}])
+        self.assertEqual(plans["aws-c-mqtt"]["satisfies"], {"1.1.3_1": True, "1.1.4": True})
+
+    def test_delayed_installs_earlier_releases_before_upgrading(self):
+        observations, plans, _allowed = self.awscli_case()
+        with tempfile.TemporaryDirectory() as directory:
+            base = pathlib.Path(directory)
+            args = Namespace(state_file=base / "state.json", log_dir=base / "logs", hold_file=base / "holds",
+                             excluded_casks_file=base / "excluded", min_age_days=7, dry_run=False)
+            aged = "2026-05-01T00:00:00+00:00"
+            args.state_file.write_text(json.dumps({
+                "brew_formula": {name: {"installed": "0", "available": "1", "first_seen": aged}
+                                 for name in ("awscli", "aws-c-mqtt", "aws-c-auth")},
+                "observations": observations}))
+            updates = {"brew_formula": [{"name": name, "installed": "0", "available": "1"}
+                                        for name in ("awscli", "aws-c-mqtt", "aws-c-auth")]}
+            observed = {kind: {name: {k: v for k, v in entry.items() if k != "first_seen"}
+                               for name, entry in entries.items()} for kind, entries in observations.items()}
+            order = []
+            with patch.object(self.mod, "brew_outdated", return_value=updates), \
+                 patch.object(self.mod, "observe_artifacts", return_value=observed), \
+                 patch.object(self.mod, "plan_earlier_releases", return_value=plans), \
+                 patch.object(self.mod, "install_earlier", side_effect=lambda o, p, g: order.append(("earlier", o))), \
+                 patch.object(self.mod, "upgrade_brew", side_effect=lambda e, g: order.append(("upgrade", e))), \
+                 patch.object(self.mod, "command_scan"), patch.object(sys, "stderr"):
+                self.mod.command_delayed(args, now=self.now)
+            log = "".join(path.read_text() for path in args.log_dir.iterdir())
+        self.assertEqual(order, [("earlier", ["aws-c-mqtt", "awscli"]), ("upgrade", {"brew_formula": ["aws-c-auth"]})])
+        self.assertIn("delayed installed earlier release awscli 2.42.1 (published 2026-11-21T02:30:12Z)", log)
+
     def test_installed_linkage_maps_libraries_to_their_linkers(self):
         output = ("==> Checking node linkage\nSystem libraries:\n  /usr/lib/libc++.1.dylib\n"
                   "Homebrew libraries:\n  /opt/homebrew/opt/simdjson/lib/libsimdjson.27.dylib (simdjson)\n"
@@ -676,23 +784,28 @@ class PersonalUpdatesStateTest(unittest.TestCase):
     def test_helper_disables_auto_update_and_cleans_private_request(self):
         recorded = []
         def fake_run(command, **kwargs):
-            request = pathlib.Path(command[5])
+            self.assertEqual(command[:3], ["brew", "personal-updates-helper", "upgrade"])
+            request = pathlib.Path(command[3])
             self.assertEqual(request.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(json.loads(request.read_text()), {"brew_formula": {}})
+            self.assertEqual(json.loads(request.read_text()), {"allowed": {}, "upgrade_args": ["--formula", "tool"]})
             recorded.append(request)
             self.assertEqual(kwargs["env_overrides"]["HOMEBREW_NO_AUTO_UPDATE"], "1")
             self.assertEqual(kwargs["env_overrides"]["HOMEBREW_NO_ASK"], "1")
             return subprocess.CompletedProcess(command, 0, "{}", "")
-        with patch.object(self.mod, "run", side_effect=fake_run):
-            self.mod.brew_helper("upgrade", {"brew_formula": {}}, ["--formula", "tool"])
+        mod = load_module()
+        with patch.object(mod, "run", side_effect=fake_run), patch.object(mod, "check_helper_link"), \
+             patch.object(mod, "helper_link"):
+            mod.brew_helper("upgrade", {"allowed": {}, "upgrade_args": ["--formula", "tool"]})
         self.assertFalse(recorded[0].exists())
 
     def test_helper_failure_reports_homebrew_output(self):
         failed = subprocess.CompletedProcess([], 1, "", "Error: bottle fetch failed")
         stderr = io.StringIO()
-        with patch.object(self.mod, "run", return_value=failed), contextlib.redirect_stderr(stderr):
+        mod = load_module()
+        with patch.object(mod, "run", return_value=failed), patch.object(mod, "check_helper_link"), \
+             patch.object(mod, "helper_link"), contextlib.redirect_stderr(stderr):
             with self.assertRaisesRegex(RuntimeError, "Homebrew upgrade failed"):
-                self.mod.brew_helper("upgrade", {"brew_formula": {}})
+                mod.brew_helper("upgrade", {"allowed": {}, "upgrade_args": []})
         self.assertIn("Error: bottle fetch failed", stderr.getvalue())
 
 
@@ -772,6 +885,15 @@ module Dependable
   SKIP = :skip
 end
 Version = Gem::Version
+# Homebrew's VERSION_REVISION form, comparable like Homebrew's PkgVersion.
+class PkgVersion
+  include Comparable
+  attr_reader :version, :revision
+  def initialize(version, revision) = (@version, @revision = Gem::Version.new(version.to_s), revision)
+  def self.parse(text) = new(*text.split("_").then { |v, r| [v, r.to_i] })
+  def <=>(other) = [version, revision] <=> [other.version, other.revision]
+  def to_s = revision.positive? ? "#{version}_#{revision}" : version.to_s
+end
 module Utils
   module Bottles
     def self.tag = "fixture"
@@ -859,12 +981,14 @@ end
                        ["1.1", "a" * 64, "https://example.invalid/fixture"]
             digest = hashlib.sha256(json.dumps(artifact, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
             policy = base / "policy.json"
-            policy.write_text(json.dumps({kind: {"tool": {"available": "1.1", "artifact": digest}}}))
+            policy.write_text(json.dumps({
+                "allowed": {kind: {"tool": {"available": "1.1", "artifact": digest}}},
+                "upgrade_args": ["--formula" if kind == "brew_formula" else "--cask", "tool"]}))
             installed, uninstalled = base / "installed", base / "uninstalled"
             env = {"PATH": "/usr/bin:/bin", "INSTALLED_MARKER": str(installed),
                    "UNINSTALLED_MARKER": str(uninstalled), **scenario}
             result = subprocess.run([self.RUBY, "-I", str(base), str(ROOT / "bin" / "personal-updates-brew.rb"),
-                                     "upgrade", str(policy), "--formula" if kind == "brew_formula" else "--cask", "tool"],
+                                     "upgrade", str(policy)],
                                     env=env, capture_output=True, text=True, timeout=20)
             return result, installed.read_text() if installed.exists() else None, uninstalled.exists()
 

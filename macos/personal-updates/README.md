@@ -7,6 +7,22 @@ artifact checksums start a new waiting period, even if a displayed version has
 not changed. Existing state without artifact observations starts a fresh period
 on its next scan; old version-only timestamps do not authorize installation.
 
+Homebrew installs only a formula's newest release, so waiting for the newest
+release to age never upgraded a formula released more often than every seven
+days (awscli, almost daily), nor anything that needed it. When a homebrew/core
+formula's newest release has not aged, the delayed and fast lanes install its
+newest release published at least seven days ago instead. homebrew-core's
+history keeps every earlier recipe, and the commit "NAME: update VERSION
+bottle." publishes its bottles, which stay downloadable; that commit's time is
+the release's age (Pablo, 28 Nov 2026). The same applies to dependencies: a
+dependency whose newest release has not aged goes as an earlier release when it
+satisfies the minimum version the dependent's bottle records (Homebrew's own
+test of whether a dependency must be upgraded). Earlier releases install first,
+dependencies before dependents, each through the same guard, so a dependent
+installed afterwards does not pull a newer one. The next aged release follows on
+a later run. Formulae from other taps and casks still wait for their newest
+release. Each install is logged as `installed earlier release NAME VERSION`.
+
 Discovery includes self-updating casks and reads their installed application
 bundle versions. Homebrew receipts can lag an application's own updater, and
 Homebrew's normal bundle comparison can miss Brave's Chromium-prefixed version
@@ -57,9 +73,7 @@ bottle that cannot be listed defers the candidate. Until 28 Nov 2026 the lane
 deferred a candidate while any waiting package depended on it at all, which
 let one package released more often than every seven days (awscli) hold lz4,
 zstd and ca-certificates, and every package that pulls them in, for weeks.
-A dependent that never ages still holds a library whose new bottle drops what
-it links (awscli and the aws-c libraries); such a dependent needs a policy
-decision (`fast-brew.txt` or `hold.txt`). Each `delayed` run also runs `brew linkage` and
+For an earlier release, the files of its own bottle are listed. Each `delayed` run also runs `brew linkage` and
 alerts on any installed formula with missing libraries ("Broken dependencies"
 or "Missing libraries"), however it broke. It reads the plain report, not
 `--test`, whose exit status also covers packaging findings that break nothing
@@ -77,15 +91,22 @@ bottle applies. Homebrew's separate build process can reload a changed recipe
 after the parent installer check. Refusals are explicit errors or
 deferral messages; the updater never retries with an unguarded upgrade. The Ruby
 adapter uses Homebrew's installer classes and needs compatibility verification
-when those interfaces change.
+when those interfaces change. It runs inside Homebrew as the command `brew
+personal-updates-helper` (`personal-updates-helper.rb` here), which
+`personal-updates install-helper` links into the local tap benthamite/local and
+trusts by name; the job stops with that instruction when the link is missing.
+It used to run through `brew ruby`, which re-executes Ruby after Homebrew has
+deleted `HOMEBREW_MACOS_ARM_DEFAULT_PREFIX` from the environment, so recipes
+that leave the cellar implicit, common in earlier recipes, looked unbottled.
 
 The age check identifies package binaries and source-download metadata, not
 Homebrew recipe code. It still trusts Homebrew, tap recipes, cask installer
 actions, and formula post-install code. It is not a sandbox for malicious
 Homebrew recipes or a guarantee that their code has aged seven days.
 
-`delayed --dry-run` reports `eligible` and `deferred` entries without updating the
-saved state. It checks current metadata; it does not install anything. A newly
+`delayed --dry-run` reports `eligible`, `earlier` and `deferred` entries without
+updating the saved state. It checks current metadata; it does not install
+anything, though the library check downloads bottles into Homebrew's cache. A newly
 observed release or dependency completes its waiting period through subsequent
 scans, so retrying does not grant immediate approval.
 
@@ -127,8 +148,9 @@ the macOS update lane, and the existing hold/exclusion files retain their roles.
 The fast lane exempts only the listed package's own release from the waiting
 period. It upgrades through the same guard as the delayed lane: every
 dependency the upgrade brings must be age-qualified, and the library check
-above applies, so a fast-track package waits while what it needs is younger
-than seven days. Until 28 Nov 2026 it ran a bare `brew upgrade`, and upgrading
+above applies. A dependency whose newest release is younger than seven days
+goes as an earlier release when one satisfies the package's bottle; otherwise
+the package waits. Until 28 Nov 2026 it ran a bare `brew upgrade`, and upgrading
 yt-dlp installed curl-impersonate half a day after its release.
 The delayed lane does not prevent applications from using their own updaters.
 

@@ -528,9 +528,10 @@ Newly opened Org buffers are marked for deferred initialization.  On their
 first display outside the scan, normal mode setup, local variables and
 file-opening hooks run without rereading the file.  This restores fonts,
 wrapping and indentation while preserving unsaved text, point and narrowing.
-Already open buffers and subsequent displays are left alone.  An
-indirect clone of a buffer still awaiting this setup is left as it is: the
-setup runs when the buffer itself is displayed.
+Already open buffers and subsequent displays are left alone.  A buffer
+still awaiting this setup receives it just before ~make-indirect-buffer~
+clones it, so that a clone shown in its place (such as Protean's task
+preview) has the same fonts, wrapping and indentation.
 
 *** Going to an agenda item and clocking in
 :PROPERTIES:

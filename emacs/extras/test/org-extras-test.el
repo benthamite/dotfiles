@@ -461,6 +461,36 @@
     (should (equal buffer-face-mode-hook
                    '(face-hook org-indent-pixel--maybe-activate)))))
 
+(ert-deftest org-extras-test-agenda-deferred-setup-before-clone ()
+  "A clone of a buffer awaiting setup shows it set up, as its base does."
+  (let* ((file (make-temp-file "org-extras-clone-" nil ".org" "* TODO First\nBody\n"))
+         (org-mode-hook nil)
+         (text-mode-hook nil)
+         (outline-mode-hook '(variable-pitch-mode))
+         (find-file-hook nil)
+         (org-startup-indented t)
+         (buffer nil)
+         (clone nil))
+    (unwind-protect
+        (progn
+          (org-extras-with-suppressed-agenda-file-opening-hooks
+           (lambda () (setq buffer (find-file-noselect file))))
+          (with-current-buffer buffer
+            (should org-extras--agenda-setup-pending)
+            (should-not buffer-face-mode))
+          (setq clone (make-indirect-buffer buffer " *org-extras clone*" t))
+          (with-current-buffer buffer
+            (should-not org-extras--agenda-setup-pending)
+            (should buffer-face-mode)
+            (should org-indent-mode))
+          (with-current-buffer clone
+            (should (derived-mode-p 'org-mode))
+            (should-not org-extras--agenda-setup-pending)
+            (should buffer-face-mode)))
+      (when (buffer-live-p clone) (kill-buffer clone))
+      (when (buffer-live-p buffer) (kill-buffer buffer))
+      (delete-file file))))
+
 (ert-deftest org-extras-test-agenda-deferred-buffer-setup ()
   "Finish background file setup once without losing edits or agenda positions."
   (let* ((file (make-temp-file "org-extras-display-" nil ".org"
@@ -484,15 +514,6 @@
             (should-not buffer-face-mode)
             (should-not visual-line-mode)
             (should-not org-indent-mode)
-            (let ((clone (make-indirect-buffer buffer " *org-extras clone*" t)))
-              (unwind-protect
-                  (with-current-buffer clone
-                    (set-window-buffer (selected-window) clone)
-                    (org-extras--agenda-finish-buffer-setup (selected-window))
-                    (should (derived-mode-p 'org-mode))
-                    (should-not org-extras--agenda-setup-pending))
-                (kill-buffer clone)))
-            (should org-extras--agenda-setup-pending)
             (goto-char (point-max))
             (insert "Unsaved text\n")
             (goto-char 14)

@@ -733,21 +733,37 @@ local variables and file hooks without rereading their contents."
 (defun org-extras--agenda-finish-buffer-setup (window)
   "Complete deferred file setup for the Org buffer displayed in WINDOW."
   (when (window-live-p window)
-    (with-current-buffer (window-buffer window)
-      (when (and org-extras--agenda-setup-pending
-                 (not org-extras--agenda-opening-files))
-        (setq org-extras--agenda-setup-pending nil)
-        (remove-hook 'window-buffer-change-functions
-                     #'org-extras--agenda-finish-buffer-setup t)
-        ;; A clone made by `make-indirect-buffer' inherits the pending
-        ;; setup but visits no file: `normal-mode' would put it in
-        ;; Fundamental mode.  The setup stays owed to its base buffer.
-        (unless (buffer-base-buffer)
-          (save-excursion
-            (save-restriction
-              (widen)
-              (normal-mode t)
-              (run-hooks 'find-file-hook))))))))
+    (org-extras--agenda-finish-setup-in (window-buffer window))))
+
+(defun org-extras--agenda-finish-setup-in (buffer)
+  "Complete the deferred file setup of BUFFER, if it still awaits it.
+A clone made by `make-indirect-buffer' inherits the pending setup but
+visits no file: `normal-mode' would put it in Fundamental mode, so the
+setup stays owed to its base buffer."
+  (with-current-buffer buffer
+    (when (and org-extras--agenda-setup-pending
+               (not org-extras--agenda-opening-files))
+      (setq org-extras--agenda-setup-pending nil)
+      (remove-hook 'window-buffer-change-functions
+                   #'org-extras--agenda-finish-buffer-setup t)
+      (unless (buffer-base-buffer)
+        (save-excursion
+          (save-restriction
+            (widen)
+            (normal-mode t)
+            (run-hooks 'find-file-hook)))))))
+
+(defun org-extras--agenda-finish-setup-before-clone (base-buffer &rest _)
+  "Complete the deferred setup of BASE-BUFFER before it is cloned.
+A clone made by `make-indirect-buffer' copies the state of its base,
+and is shown in place of it, as in a preview: without this, it would
+show the base without its fonts, wrapping and indentation, and the
+base would never be displayed to receive them."
+  (when-let* ((buffer (get-buffer base-buffer)))
+    (org-extras--agenda-finish-setup-in buffer)))
+
+(advice-add 'make-indirect-buffer :before
+            #'org-extras--agenda-finish-setup-before-clone)
 
 (defun org-extras--agenda-filter-file-opening-hook (hook)
   "Return HOOK without agenda file-opening setup functions."

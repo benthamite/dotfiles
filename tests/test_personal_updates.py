@@ -8,9 +8,10 @@ import tempfile
 import subprocess
 import sys
 import hashlib
+import zipfile
 import unittest
 from argparse import Namespace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 
@@ -39,6 +40,8 @@ def isolate_from_installed_kegs(mod):
     def no_bottles(name):
         raise AssertionError(f"unexpected bottle listing for {name}")
     mod.new_bottle_files = no_bottles
+    # No security advisories unless a test supplies them.
+    mod.delayed_security_fixes = lambda args, current, holds, now: {}
 
 
 class PersonalUpdatesStateTest(unittest.TestCase):
@@ -1760,3 +1763,200 @@ class TapLagTest(unittest.TestCase):
         self.assertEqual(saved["packages"]["asternic/wuzapi/wuzapi"]["status"], "lagging")
         log = "".join(p.read_text() for p in self.args.log_dir.glob("*.log"))
         self.assertIn("error: alert not delivered: down", log)
+
+
+class SecurityFixesTest(unittest.TestCase):
+    """A release fixing an advisory against the installed version waits less."""
+
+    def setUp(self):
+        self.mod = load_module()
+        isolate_from_installed_kegs(self.mod)
+        self.now = datetime(2026, 6, 7, 12, 0, tzinfo=timezone.utc)
+
+    def record(self, ident, repo, versions, fixed=True, aliases=(), ranges=()):
+        events = [{"introduced": "abc"}] + ([{"fixed": "def"}] if fixed else [])
+        return {"id": ident, "aliases": list(aliases), "affected": [{
+            "ranges": [{"type": "GIT", "repo": repo, "events": events}, *ranges], "versions": list(versions)}]}
+
+    def info(self, name, stable, head=None, homepage=None):
+        return {"name": name, "homepage": homepage,
+                "urls": {"stable": {"url": stable}, "head": {"url": head} if head else None}}
+
+    def fixes(self, pending, infos, records, exploited=(), aliases=None):
+        compact = [self.mod.compact_advisory(record) for record in records]
+        return self.mod.security_fixes(pending, infos, [c for c in compact if c], set(exploited), aliases or {})
+
+    def test_versions_and_repositories_have_one_spelling(self):
+        version = self.mod.advisory_version
+        self.assertEqual([version("curl-8_3_0"), version("v1.2.3"), version("n9.0.2"), version("OpenSSL_1_1_1w")],
+                         ["8.3.0", "1.2.3", "9.0.2", "1.1.1w"])
+        self.assertEqual(self.mod.formula_advisory_version("9.0.2_1"), "9.0.2")
+        self.assertEqual(self.mod.formula_advisory_version("7.1.2-31"), "7.1.2-31")
+        repo = self.mod.normalize_repository
+        self.assertEqual(repo("https://github.com/curl/curl/archive/refs/tags/curl-8_3_0.tar.gz"), "github.com/curl/curl")
+        self.assertEqual(repo("https://gitlab.gnome.org/GNOME/libxml2.git"), "gitlab.gnome.org/gnome/libxml2")
+        self.assertEqual(repo("git+https://github.com/A/B.git"), "github.com/a/b")
+        self.assertIsNone(repo("https://www.python.org/"))
+
+    def test_ranges_cover_introduced_up_to_fixed_or_last_affected(self):
+        inside = self.mod.in_advisory_range
+        events = [("introduced", "7.69.0"), ("fixed", "8.4.0"), ("introduced", "9.0"), ("last_affected", "9.1")]
+        self.assertEqual([inside(v, events) for v in ("7.68", "7.69.0", "8.3.0", "8.4.0", "9.0", "9.1", "9.1.1")],
+                         [False, True, True, False, True, True, False])
+        self.assertTrue(inside("1.0", [("introduced", "0")]))
+        self.assertFalse(inside("1.1.1w", [("introduced", "0")]))
+
+    def test_release_fixing_an_advisory_against_the_installed_version_counts(self):
+        infos = {"curl": self.info("curl", "https://curl.se/download/curl-8.3.0.tar.xz", "https://github.com/curl/curl.git")}
+        records = [self.record("CURL-1", "https://github.com/curl/curl.git", ["curl-8_3_0"], aliases=["CVE-1"]),
+                   self.record("CURL-2", "https://github.com/curl/curl.git", ["8.3.0"], fixed=False),
+                   self.record("CURL-3", "https://github.com/curl/curl.git", ["8.3.0", "8.4.0"]),
+                   self.record("OTHER", "https://github.com/other/curl.git", ["8.3.0"])]
+        fixes = self.fixes({"curl": {"installed": "8.3.0_1", "available": "8.4.0"}}, infos, records, ["CVE-1"])
+        # CURL-2 has no fix, CURL-3 still affects 8.4.0, OTHER is another project.
+        self.assertEqual(fixes, {"curl": {"installed": "8.3.0_1", "available": "8.4.0",
+                                          "advisories": ["CURL-1"], "exploited": ["CURL-1"]}})
+
+    def test_semver_range_overrides_a_missing_version_list(self):
+        infos = {"tool": self.info("tool", "https://github.com/o/tool/archive/v1.0.tar.gz")}
+        semver = {"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "1.3.0"}]}
+        records = [self.record("T-1", "https://github.com/o/tool", [], ranges=[semver])]
+        self.assertEqual(list(self.fixes({"tool": {"installed": "1.0", "available": "1.3.0"}}, infos, records)), ["tool"])
+        self.assertEqual(self.fixes({"tool": {"installed": "1.0", "available": "1.2.0"}}, infos, records), {})
+
+    def test_formulae_map_through_aliases_gnome_sources_and_name_name(self):
+        python = self.info("python@3.14", "https://www.python.org/ftp/python/3.14.0/Python-3.14.0.tgz")
+        glib = self.info("glib", "https://download.gnome.org/sources/glib/2.86/glib-2.86.0.tar.xz")
+        sqlite = self.info("sqlite", "https://www.sqlite.org/2026/sqlite-autoconf-3500000.tar.gz")
+        aliases = self.mod.load_repository_aliases(POLICY_DIR / "advisory-repositories.txt")
+        records = [self.record("PY", "https://github.com/python/cpython", ["v3.14.0"]),
+                   self.record("GL", "https://gitlab.gnome.org/GNOME/glib", ["2.86.0"]),
+                   self.record("SQ", "https://github.com/sqlite/sqlite", ["version-3.50.0"])]
+        pending = {"python@3.14": {"installed": "3.14.0", "available": "3.14.1"},
+                   "glib": {"installed": "2.86.0", "available": "2.86.1"},
+                   "sqlite": {"installed": "3.50.0", "available": "3.50.1"}}
+        fixes = self.fixes(pending, {"python@3.14": python, "glib": glib, "sqlite": sqlite}, records, aliases=aliases)
+        self.assertEqual({name: fix["advisories"] for name, fix in fixes.items()},
+                         {"python@3.14": ["PY"], "glib": ["GL"], "sqlite": ["SQ"]})
+
+    def test_shortened_wait_is_one_day_and_none_when_exploited(self):
+        def observations(first_seen):
+            return {"brew_formula": {"tool": {"name": "tool", "artifact": "hash", "first_seen": first_seen}}}
+        current = {"brew_formula": {"tool": {"available": "1.1"}}}
+        fix = {"installed": "1.0", "available": "1.1", "advisories": ["X"], "exploited": []}
+        hours_ago = lambda hours: (self.now - timedelta(hours=hours)).isoformat()
+        allowed = self.mod.security_allowed
+        self.assertEqual(allowed({"tool": fix}, current, observations(hours_ago(23)), self.now), {})
+        self.assertIn("tool", allowed({"tool": fix}, current, observations(hours_ago(25)), self.now))
+        self.assertIn("tool", allowed({"tool": {**fix, "exploited": ["X"]}}, current,
+                                      observations(self.now.isoformat()), self.now))
+        # The advisory was matched against another version than the one observed.
+        self.assertEqual(allowed({"tool": {**fix, "available": "1.2"}}, current, observations(hours_ago(48)),
+                                 self.now), {})
+
+    def delayed(self, fixes, deps=()):
+        with tempfile.TemporaryDirectory() as directory:
+            base = pathlib.Path(directory)
+            args = Namespace(state_file=base / "state.json", log_dir=base / "logs", hold_file=base / "holds",
+                             excluded_casks_file=base / "excluded", min_age_days=7, dry_run=False)
+            seen = (self.now - timedelta(days=2)).isoformat()
+            observation = {"name": "tool", "available": "1.1", "artifact": "a", "first_seen": seen,
+                           "pending_deps": [f"brew_formula/{dep}" for dep in deps]}
+            observed = {"tool": observation, **{dep: {"name": dep, "available": "2", "artifact": "d",
+                                                      "first_seen": seen} for dep in deps}}
+            args.state_file.write_text(json.dumps({"brew_formula": {"tool": {
+                "installed": "1.0", "available": "1.1", "first_seen": seen}}, "observations": {"brew_formula": observed}}))
+            current = {"brew_formula": [{"name": "tool", "installed": "1.0", "available": "1.1"}]}
+            alerts = []
+            with patch.object(self.mod, "brew_outdated", return_value=current), \
+                 patch.object(self.mod, "observe_artifacts", return_value={"brew_formula": observed}), \
+                 patch.object(self.mod, "delayed_security_fixes", return_value=fixes), \
+                 patch.object(self.mod, "new_bottle_files", return_value=set()), \
+                 patch.object(self.mod, "upgrade_brew") as upgrade, \
+                 patch.object(self.mod, "send_alert", side_effect=alerts.append), \
+                 patch.object(self.mod, "command_scan"), patch.object(sys, "stderr"):
+                self.mod.command_delayed(args, now=self.now)
+            return upgrade, alerts
+
+    def test_delayed_installs_a_security_fix_early_and_alerts(self):
+        fix = {"installed": "1.0", "available": "1.1", "advisories": ["CVE-9"], "exploited": []}
+        upgrade, alerts = self.delayed({"tool": fix})
+        upgrade.assert_called_once()
+        self.assertEqual(upgrade.call_args.args[0], {"brew_formula": ["tool"]})
+        self.assertEqual(alerts, ["personal-updates installed tool 1.1 after 1 day instead of 7: "
+                                  "it fixes CVE-9 affecting 1.0."])
+
+    def test_dependencies_of_a_security_fix_still_wait_the_full_period(self):
+        fix = {"installed": "1.0", "available": "1.1", "advisories": ["CVE-9"], "exploited": []}
+        upgrade, alerts = self.delayed({"tool": fix}, deps=["fresh-dep"])
+        upgrade.assert_not_called()
+        self.assertEqual(alerts, [])
+
+    def test_without_a_fix_the_update_keeps_waiting(self):
+        upgrade, alerts = self.delayed({})
+        upgrade.assert_not_called()
+
+    def sync(self, directory, csv, statuses, meta=None):
+        calls = []
+
+        def download(url, destination):
+            calls.append(url)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if url.endswith("all.zip"):
+                with zipfile.ZipFile(destination, "w") as archive:
+                    archive.writestr("OLD.json", json.dumps(self.record("OLD", "https://github.com/o/r", ["1"])))
+                return "Sat, 06 Jun 2026 00:00:00 GMT"
+            destination.write_text(csv if url.endswith(".csv") else '{"vulnerabilities": [{"cveID": "CVE-1"}]}')
+            return None
+
+        def download_many(pairs):
+            for url, destination in pairs:
+                calls.append(url)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_text(json.dumps(self.record(destination.stem, "https://github.com/o/r", ["1"])))
+            return {url: statuses.get(url.rsplit("/", 1)[1].removesuffix(".json"), 200) for url, _ in pairs}
+
+        if meta is not None:
+            (directory / "sync.json").write_text(json.dumps(meta))
+        self.mod.sync_advisories(directory, self.now, download, download_many)
+        return calls
+
+    def test_sync_downloads_the_archive_then_only_changed_records(self):
+        csv = ("2026-06-07T10:00:00.123456789Z,NEW\n2026-06-06T00:30:00Z,EDGE\n"
+               "2026-06-05T00:00:00Z,STALE\n2026-06-07T09:00:00Z,GONE\n")
+        with tempfile.TemporaryDirectory() as name:
+            directory = pathlib.Path(name)
+            calls = self.sync(directory, csv, {"GONE": 404})
+            self.assertTrue(calls[0].endswith("/GIT/all.zip"))
+            fetched = sorted(url.rsplit("/", 1)[1] for url in calls if url.endswith(".json") and "/GIT/" in url)
+            # The archive is dated 06-06 00:00; records changed in the hour before it are fetched again.
+            self.assertEqual(fetched, ["EDGE.json", "GONE.json", "NEW.json"])
+            meta = json.loads((directory / "sync.json").read_text())
+            self.assertEqual(meta["removed"], ["GONE"])
+            self.assertEqual(meta["synced_through"], "2026-06-07T10:00:00.123456+00:00")
+            self.assertFalse((directory / "overlay/GONE.json").exists())
+            records = self.mod.advisory_records(directory, {"github.com/o/r"}, set())
+            self.assertEqual(sorted(record["id"] for record in records), ["EDGE", "NEW", "OLD"])
+            self.assertEqual(self.mod.exploited_cves(directory), {"CVE-1"})
+            # The next day only what changed since is fetched, and the archive is kept.
+            calls = self.sync(directory, "2026-06-07T11:00:00Z,LATER\n" + csv, {})
+            self.assertEqual([url.rsplit("/", 1)[1] for url in calls if "/GIT/" in url],
+                             ["modified_id.csv", "LATER.json"])
+
+    def test_sync_refuses_a_failed_record_download(self):
+        with tempfile.TemporaryDirectory() as name:
+            with self.assertRaisesRegex(self.mod.AdvisoryError, "OSV record NEW: HTTP 500"):
+                self.sync(pathlib.Path(name), "2026-06-07T10:00:00Z,NEW\n", {"NEW": 500})
+
+    def test_failed_sync_alerts_and_uses_the_last_data(self):
+        with tempfile.TemporaryDirectory() as name:
+            directory = pathlib.Path(name)
+            (directory / "sync.json").write_text(json.dumps({"checked": "2026-06-06T05:00:00+00:00"}))
+            alerts = []
+            with patch.object(self.mod, "sync_advisories", side_effect=self.mod.AdvisoryError("down")), \
+                 patch.object(self.mod, "send_alert", side_effect=alerts.append), patch.object(sys, "stderr"):
+                fixes = self.mod.pending_security_fixes({}, directory, directory / "aliases", self.now,
+                                                        directory / "logs")
+            self.assertEqual(fixes, {})
+            self.assertEqual(alerts, ["personal-updates: security advisories could not be updated (down); "
+                                      "using the data synced 2026-06-06T05:00:00+00:00."])

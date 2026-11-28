@@ -110,8 +110,8 @@ Homebrew recipe code. It still trusts Homebrew, tap recipes, cask installer
 actions, and formula post-install code. It is not a sandbox for malicious
 Homebrew recipes or a guarantee that their code has aged seven days.
 
-`delayed --dry-run` reports `eligible`, `earlier` and `deferred` entries without
-updating the saved state. It checks current metadata; it does not install
+`delayed --dry-run` reports `eligible`, `earlier`, `deferred` and
+`security_fixes` entries without updating the saved state. It checks current metadata; it does not install
 anything, though the library check downloads bottles into Homebrew's cache. A newly
 observed release or dependency completes its waiting period through subsequent
 scans, so retrying does not grant immediate approval.
@@ -120,6 +120,44 @@ Scans observe declared runtime dependencies without downloading cask archives.
 An additional unpacking helper discovered only during a download is refused if
 it would need installation and has no age-qualified observation. The guard does
 not silently exempt those helpers.
+
+## Security fixes
+
+The seven days protect against a malicious or broken release, but they also
+delay a release that fixes a known vulnerability. So a formula's newest release
+waits one day instead of seven when it fixes a published advisory that affects
+the installed version, and no time at all when CISA's catalogue of known
+exploited vulnerabilities lists the advisory (Pablo, 28 Nov 2026). Everything
+the release brings with it still waits the full seven days. Each such install
+alerts through the shared alert service and logs `installed NAME VERSION after
+1 day instead of 7` or `without waiting`, naming the advisories. Casks are not
+covered: the advisories below are filed against source repositories, which most
+cask applications do not publish, and browsers update themselves anyway.
+
+The advisories come from OSV's GIT ecosystem, which files advisories against
+upstream source repositories with the affected release tags enumerated. The
+delayed job downloads the whole ecosystem weekly (`all.zip`, about 225 MB, into
+`~/.cache/personal-updates/osv`), and on other days only the records OSV lists
+as changed since. It also downloads CISA's catalogue each run. All matching is
+local, so the list of installed software never leaves this Mac. An advisory
+counts when it has a fix, covers the installed version (by tag or version
+range) and does not cover the new one. Release tags are compared from their
+first digit with `_` read as `.` (`curl-8_3_0` is 8.3.0, `n9.0.2` is 9.0.2).
+
+A formula maps to repositories through its stable, head and homepage URLs, its
+`download.gnome.org` project, any repository named NAME/NAME (`sqlite/sqlite`)
+and the entries in `advisory-repositories.txt` (python@ versions are
+`python/cpython`). On 28 Nov 2026 this found advisories for 173 of 401 installed
+formulae, including curl, openssl, node, git, python, sqlite, libxml2, glib,
+ffmpeg and imagemagick. OSV has none for giflib, gettext or nghttp3, so their
+fixes still wait seven days.
+
+A missing tag is the evidence that a release is unaffected, so the check is only
+as current as the record: a record built before the new release was tagged does
+not list it either way, and then a release that lacks the fix would still count
+as fixing it. When the download fails, the job alerts and uses the data from
+the last successful download, naming its date; with no data at all every update
+waits the full period.
 
 ## Tap lag
 

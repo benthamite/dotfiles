@@ -11,7 +11,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import zipfile
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 
@@ -74,6 +76,18 @@ WHATSMEOW_WAIVE_COMMAND = "personal-updates whatsmeow --waive-age"
 WHATSMEOW_WAIVED_PREFIX = "go.mau.fi/"
 GO_TIMEOUT_SECONDS = 900
 INSTALL_TIMEOUT_SECONDS = 1200
+# Security fixes (Pablo, 2026-11-28): a formula release that fixes a published
+# advisory affecting the installed version waits SECURITY_FIX_DAYS instead of
+# the full period, and none when CISA lists the advisory as exploited in the
+# wild. Advisories come from OSV's GIT ecosystem (upstream repositories), and
+# the CISA catalogue; both are bulk downloads matched locally, so the list of
+# installed software never leaves this Mac.
+SECURITY_FIX_DAYS = 1
+DEFAULT_ADVISORY_DIR = Path.home() / ".cache/personal-updates/osv"
+DEFAULT_ADVISORY_REPOSITORIES_FILE = DEFAULT_POLICY_DIR / "advisory-repositories.txt"
+OSV_GIT = "https://osv-vulnerabilities.storage.googleapis.com/GIT"
+KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+ADVISORY_FULL_REFRESH_DAYS = 7
 
 
 def now_utc():
@@ -1358,6 +1372,335 @@ def command_tap_lag(args, now=None, get=None):
     return state
 
 
+# --- Security fixes -----------------------------------------------------------
+
+class AdvisoryError(Exception):
+    """The advisory data could not be brought up to date."""
+
+
+ADVISORY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def curl_download(url, destination, timeout=600):
+    """Download URL to DESTINATION; return its Last-Modified header, or None."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    partial = destination.with_name(destination.name + ".partial")
+    with tempfile.TemporaryDirectory() as directory:
+        headers = Path(directory) / "headers"
+        result = subprocess.run(
+            ["/usr/bin/curl", "-sSfL", "--max-time", str(timeout), "-A", "personal-updates",
+             "-D", str(headers), "-o", str(partial), url], text=True, capture_output=True)
+        if result.returncode != 0:
+            partial.unlink(missing_ok=True)
+            raise AdvisoryError(f"{url}: {result.stderr.strip() or f'curl exit {result.returncode}'}")
+        modified = re.findall(r"(?im)^last-modified:[ \t]*(.+?)[ \t\r]*$", headers.read_text())
+    partial.replace(destination)
+    return modified[-1] if modified else None
+
+
+def curl_download_many(pairs, timeout=600):
+    """Download each (url, destination) pair in one parallel curl run; return {url: HTTP status}."""
+    if not pairs:
+        return {}
+    with tempfile.TemporaryDirectory() as directory:
+        config = Path(directory) / "config"
+        config.write_text("".join(f'url = "{url}"\noutput = "{destination}"\n' for url, destination in pairs))
+        Path(pairs[0][1]).parent.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run(
+            ["/usr/bin/curl", "-sSL", "--parallel", "--max-time", str(timeout), "-A", "personal-updates",
+             "-w", "%{http_code} %{url}\\n", "-K", str(config)], text=True, capture_output=True)
+    if result.returncode != 0:
+        raise AdvisoryError(f"advisory records: {result.stderr.strip() or f'curl exit {result.returncode}'}")
+    statuses = {}
+    for line in result.stdout.splitlines():
+        status, _, url = line.partition(" ")
+        statuses[url] = int(status)
+    return statuses
+
+
+def osv_time(stamp):
+    """OSV's nanosecond UTC timestamps as datetimes (microseconds kept)."""
+    match = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z", stamp.strip())
+    if not match:
+        raise AdvisoryError(f"unreadable OSV timestamp {stamp!r}")
+    fraction = (match.group(2) or "0")[:6].ljust(6, "0")
+    return datetime.fromisoformat(f"{match.group(1)}.{fraction}+00:00")
+
+
+def sync_advisories(directory, now, download=curl_download, download_many=curl_download_many):
+    """Bring the advisory data in DIRECTORY up to date.
+
+    OSV's whole GIT ecosystem (all.zip, ~225 MB) is downloaded weekly; in
+    between, only the records OSV lists as changed since then go to overlay/.
+    CISA's catalogue of exploited vulnerabilities is downloaded every time."""
+    meta = load_json(directory / "sync.json", {})
+    archive, overlay = directory / "all.zip", directory / "overlay"
+    archive_modified = meta.get("archive_modified")
+    if not archive.exists() or not archive_modified or \
+            now - datetime.fromisoformat(archive_modified) > timedelta(days=ADVISORY_FULL_REFRESH_DAYS):
+        modified = download(f"{OSV_GIT}/all.zip", archive)
+        if not modified:
+            raise AdvisoryError("OSV's all.zip came without a Last-Modified time")
+        stamp = parsedate_to_datetime(modified).astimezone(timezone.utc)
+        if overlay.exists():
+            shutil.rmtree(overlay)
+        # The hour's margin re-fetches records changed while the archive was built.
+        meta = {"archive_modified": stamp.isoformat(),
+                "synced_through": (stamp - timedelta(hours=1)).isoformat(), "removed": []}
+    download(f"{OSV_GIT}/modified_id.csv", directory / "modified_id.csv")
+    synced_through = datetime.fromisoformat(meta["synced_through"])
+    changed = {}
+    for line in (directory / "modified_id.csv").read_text().splitlines():
+        stamp, _, ident = line.partition(",")
+        if not ident:
+            continue
+        when = osv_time(stamp)
+        if when > synced_through:
+            if not ADVISORY_ID.fullmatch(ident):
+                raise AdvisoryError(f"unexpected OSV record id {ident!r}")
+            changed[ident] = max(when, changed.get(ident, when))
+    urls = {f"{OSV_GIT}/{ident}.json": ident for ident in changed}
+    statuses = download_many([(url, overlay / f"{ident}.json") for url, ident in urls.items()])
+    removed = set(meta.get("removed", []))
+    for url, ident in urls.items():
+        status = statuses.get(url)
+        if status == 200:
+            removed.discard(ident)
+        elif status == 404:
+            # Withdrawn from OSV: drop it from the archive's copy too.
+            removed.add(ident)
+            (overlay / f"{ident}.json").unlink(missing_ok=True)
+        else:
+            raise AdvisoryError(f"OSV record {ident}: HTTP {status}")
+    download(KEV_URL, directory / "kev.json")
+    meta.update(synced_through=max([synced_through, *changed.values()]).isoformat(),
+                removed=sorted(removed), checked=now.isoformat())
+    save_json(directory / "sync.json", meta)
+
+
+def normalize_repository(url):
+    """host/owner/name of a git repository URL, lowercased, or None."""
+    match = re.match(r"(?:git\+)?(?:https?|git|ssh)://(?:[^@/]+@)?(?:www\.)?([^/:]+)(?::\d+)?/([^/#?]+)/([^/#?]+)",
+                     url or "")
+    if not match:
+        return None
+    return f"{match.group(1)}/{match.group(2)}/{match.group(3).removesuffix('.git')}".lower()
+
+
+def advisory_version(value):
+    """A version or release tag in one comparable spelling: from its first
+    digit, `_' read as `.' (OSV lists curl's tag curl-8_3_0 as 8.3.0)."""
+    match = re.search(r"\d.*", value or "")
+    return match.group(0).replace("_", ".").lower() if match else None
+
+
+def formula_advisory_version(value):
+    """A Homebrew version without its `_N' revision, as advisory_version."""
+    return advisory_version(re.sub(r"_\d+$", "", value or ""))
+
+
+def compact_advisory(record):
+    """The parts of an OSV record the matching needs, or None when it names no GIT repository."""
+    affected = []
+    for entry in record.get("affected", []):
+        ranges = entry.get("ranges", [])
+        repos = {repo for r in ranges if r.get("type") == "GIT" and (repo := normalize_repository(r.get("repo")))}
+        if not repos:
+            continue
+        affected.append({
+            "repos": repos,
+            "versions": {v for v in map(advisory_version, entry.get("versions") or []) if v},
+            # Per non-GIT range, its events in order as (kind, version).
+            "ranges": [[(kind, value if kind == "introduced" and value == "0" else advisory_version(value))
+                        for event in r.get("events", []) for kind, value in event.items()
+                        if kind in ("introduced", "fixed", "last_affected")]
+                       for r in ranges if r.get("type") != "GIT"],
+            "fixed": any("fixed" in e for r in ranges for e in r.get("events", [])),
+        })
+    if not affected:
+        return None
+    return {"id": record["id"], "aliases": set(record.get("aliases") or []), "affected": affected}
+
+
+def in_advisory_range(version, events):
+    """Whether VERSION falls in one OSV range, given its events in order;
+    False when a version is not numeric and cannot be compared."""
+    target = numeric_version(version)
+    if target is None:
+        return False
+    inside = False
+    for kind, value in events:
+        bound = (0,) if value == "0" else numeric_version(value)
+        if bound is None:
+            return False
+        if kind == "introduced" and target >= bound:
+            inside = True
+        elif kind == "fixed" and target >= bound:
+            inside = False
+        elif kind == "last_affected" and target > bound:
+            inside = False
+    return inside
+
+
+def affects(entry, version):
+    """Whether the affected ENTRY of an advisory covers VERSION: listed among
+    its versions, or inside one of its version ranges."""
+    return version in entry["versions"] or any(in_advisory_range(version, events) for events in entry["ranges"])
+
+
+def load_repository_aliases(path):
+    """NAME REPOSITORY-URL lines: repositories OSV knows a formula under that
+    its own URLs do not name (python@3.14 is github.com/python/cpython)."""
+    aliases = {}
+    if not path.exists():
+        return aliases
+    for line in path.read_text().splitlines():
+        words = line.split("#", 1)[0].split()
+        if len(words) == 2 and (repo := normalize_repository(words[1])):
+            aliases.setdefault(words[0], set()).add(repo)
+    return aliases
+
+
+def formula_repositories(info, aliases):
+    """Repositories a formula's advisories may name: its stable, head and
+    homepage URLs, an alias entry, and NAME/NAME on any host (sqlite/sqlite)."""
+    name = info["name"]
+    base = name.split("@", 1)[0]
+    urls = info.get("urls") or {}
+    links = ((urls.get("stable") or {}).get("url"), (urls.get("head") or {}).get("url"), info.get("homepage"))
+    found = {repo for url in links if (repo := normalize_repository(url))}
+    # GNOME releases come from download.gnome.org/sources/PROJECT; OSV names
+    # the project's GNOME GitLab repository or its GitHub mirror.
+    for url in links:
+        if gnome := re.match(r"https?://download\.gnome\.org/sources/([^/]+)/", url or ""):
+            found |= {f"gitlab.gnome.org/gnome/{gnome.group(1).lower()}", f"github.com/gnome/{gnome.group(1).lower()}"}
+    return found | aliases.get(name, set()) | aliases.get(base, set()), f"{base}/{base}".lower()
+
+
+def advisory_records(directory, wanted, self_named):
+    """Compact OSV records naming a repository in WANTED or one whose
+    owner/name is in SELF_NAMED; overlay copies replace archive ones."""
+    meta = load_json(directory / "sync.json", {})
+    skip = set(meta.get("removed", []))
+    records = []
+
+    def keep(record):
+        compact = compact_advisory(record)
+        if compact and any(repo in wanted or repo.split("/", 1)[1] in self_named
+                           for entry in compact["affected"] for repo in entry["repos"]):
+            records.append(compact)
+
+    overlay = directory / "overlay"
+    for path in sorted(overlay.glob("*.json")) if overlay.exists() else []:
+        skip.add(path.stem)
+        keep(json.loads(path.read_text()))
+    with zipfile.ZipFile(directory / "all.zip") as archive:
+        for member in archive.namelist():
+            if member.removesuffix(".json") not in skip:
+                keep(json.loads(archive.read(member)))
+    return records
+
+
+def exploited_cves(directory):
+    return {entry["cveID"] for entry in load_json(directory / "kev.json", {}).get("vulnerabilities", [])}
+
+
+def security_fixes(pending, infos, records, exploited, aliases):
+    """Pending formula updates whose new version fixes an advisory affecting the installed one.
+
+    PENDING maps a formula to its {installed, available}; INFOS to its `brew
+    info' JSON. An advisory counts when it covers the installed version, has
+    a fix, and does not cover the new version. Returns {name: {installed,
+    available, advisories, exploited}}."""
+    fixes = {}
+    for name, entry in sorted(pending.items()):
+        info = infos.get(name)
+        installed = formula_advisory_version(entry.get("installed"))
+        available = formula_advisory_version(entry.get("available"))
+        if not info or not installed or not available:
+            continue
+        repos, self_named = formula_repositories(info, aliases)
+        found, hot = set(), set()
+        for record in records:
+            for affected in record["affected"]:
+                if not any(repo in repos or repo.split("/", 1)[1] == self_named for repo in affected["repos"]):
+                    continue
+                if affected["fixed"] and affects(affected, installed) and not affects(affected, available):
+                    found.add(record["id"])
+                    if ({record["id"]} | record["aliases"]) & exploited:
+                        hot.add(record["id"])
+                    break
+        if found:
+            fixes[name] = {"installed": entry["installed"], "available": entry["available"],
+                           "advisories": sorted(found), "exploited": sorted(hot)}
+    return fixes
+
+
+def formula_infos(names, run_command=run):
+    if not names:
+        return {}
+    output = run_command(["brew", "info", "--json=v2", *sorted(names)]).stdout
+    return {info["name"]: info for info in json.loads(output).get("formulae", [])}
+
+
+def pending_security_fixes(pending, directory, aliases_file, now, log_dir, dry_run=False):
+    """security_fixes for PENDING after syncing the advisory data.
+
+    A failed sync is reported and alerted; the run then uses the data from
+    the last successful sync, whose date the alert states. With no data at
+    all, no exception applies and every update waits the full period."""
+    try:
+        sync_advisories(directory, now)
+    except AdvisoryError as error:
+        checked = load_json(directory / "sync.json", {}).get("checked", "never")
+        message = (f"personal-updates: security advisories could not be updated ({error}); "
+                   f"using the data synced {checked}.")
+        print(message, file=sys.stderr)
+        if not dry_run:
+            append_log(log_dir, message)
+            send_alert(message)
+    if not (directory / "all.zip").exists():
+        return {}
+    aliases = load_repository_aliases(aliases_file)
+    infos = formula_infos(set(pending))
+    wanted, self_named = set(), set()
+    for info in infos.values():
+        repos, own = formula_repositories(info, aliases)
+        wanted |= repos
+        self_named.add(own)
+    records = advisory_records(directory, wanted, self_named)
+    return security_fixes(pending, infos, records, exploited_cves(directory), aliases)
+
+
+def delayed_security_fixes(args, current, holds, now):
+    """pending_security_fixes for the delayed run's pending, unheld formulae."""
+    return pending_security_fixes(
+        {name: entry for name, entry in current.get("brew_formula", {}).items()
+         if not is_held("brew_formula", name, holds) and not entry.get("version_check_error")},
+        args.advisory_dir, args.advisory_repositories_file, now, args.log_dir, args.dry_run)
+
+
+def security_allowed(fixes, current, observations, now):
+    """{pending formula name: observation} for security fixes whose shortened wait has passed."""
+    allowed = {}
+    for name, fix in fixes.items():
+        observed = observations.get("brew_formula", {}).get(name, {})
+        if not observed.get("artifact") or current.get("brew_formula", {}).get(name, {}).get(
+                "available") != fix["available"]:
+            continue
+        wait = timedelta(0) if fix["exploited"] else timedelta(days=SECURITY_FIX_DAYS)
+        if datetime.fromisoformat(observed["first_seen"]) <= now - wait:
+            allowed[name] = observed
+    return allowed
+
+
+def security_alert_text(name, fix):
+    wait = "without waiting (exploited in the wild: " + ", ".join(fix["exploited"]) + ")" \
+        if fix["exploited"] else f"after {SECURITY_FIX_DAYS} day instead of {DEFAULT_MIN_AGE_DAYS}"
+    return (f"personal-updates installed {name} {fix['available']} {wait}: it fixes "
+            f"{', '.join(fix['advisories'])} affecting {fix['installed']}.")
+
+
 def command_scan(args):
     state = load_json(args.state_file, {})
     updates = brew_outdated()
@@ -1389,6 +1732,12 @@ def command_delayed(args, now=None, lulu_held=frozenset()):
     excluded_casks = load_excluded_casks(args.excluded_casks_file)
     cutoff = now - timedelta(days=args.min_age_days)
     allowed = age_qualified_artifacts(observations, args.min_age_days, now, holds, excluded_casks)
+    # A release fixing an advisory against the installed version waits less;
+    # what it brings with it is still judged by the full period.
+    fixes = delayed_security_fixes(args, current, holds, now)
+    early = {name: observed for name, observed in security_allowed(fixes, current, observations, now).items()
+             if observed["name"] not in allowed["brew_formula"]}
+    allowed["brew_formula"].update({observed["name"]: observed for observed in early.values()})
     plans = plan_earlier_releases(outdated_core_formulae_not_aged(observations, allowed, holds), observations, cutoff)
     cask_plans = plan_earlier_casks(
         [name for name, entry in current.get("brew_cask", {}).items()
@@ -1428,10 +1777,13 @@ def command_delayed(args, now=None, lulu_held=frozenset()):
     eligible, earlier, guard, held = select_updates(
         items, observations, allowed, plans, installed_linkage(), new_bottle_files)
     deferred.extend(held)
+    early_installs = [name for name in early if name in eligible.get("brew_formula", [])]
     if args.dry_run:
         print(json.dumps({"eligible": eligible, "deferred": deferred,
                           "earlier": {f"{item['kind']}/{item['name']}":
-                                      f"{item['available']} (published {item['published']})" for item in earlier}},
+                                      f"{item['available']} (published {item['published']})" for item in earlier},
+                          "security_fixes": {name: {**fix, "early": name in early_installs}
+                                             for name, fix in fixes.items()}},
                          indent=2, sort_keys=True))
         return
     save_json(args.state_file, current)
@@ -1449,6 +1801,10 @@ def command_delayed(args, now=None, lulu_held=frozenset()):
                                  f"{item['available']} (published {item['published']})")
     if eligible:
         upgrade_brew(eligible, guard)
+    for name in early_installs:
+        text = security_alert_text(name, fixes[name])
+        append_log(args.log_dir, f"delayed {text}")
+        send_alert(text)
     append_log(args.log_dir, f"delayed upgraded {sum(len(v) for v in eligible.values()) + len(earlier)} updates")
     command_scan(args)
 
@@ -1534,6 +1890,8 @@ def build_parser():
     parser.add_argument("--wa-archive", type=Path, default=DEFAULT_WA_ARCHIVE)
     parser.add_argument("--tap-lag-state-file", type=Path, default=DEFAULT_TAP_LAG_STATE_FILE)
     parser.add_argument("--tap-lag-exempt-file", type=Path, default=DEFAULT_TAP_LAG_EXEMPT_FILE)
+    parser.add_argument("--advisory-dir", type=Path, default=DEFAULT_ADVISORY_DIR)
+    parser.add_argument("--advisory-repositories-file", type=Path, default=DEFAULT_ADVISORY_REPOSITORIES_FILE)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     subparsers.add_parser("scan")

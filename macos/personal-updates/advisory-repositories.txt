@@ -1,0 +1,9 @@
+# Repositories OSV files a formula's advisories under when the formula's own
+# URLs (stable, head, homepage) do not name them and the repository is not
+# NAME/NAME. One `FORMULA REPOSITORY-URL' per line; FORMULA without @version
+# covers every versioned formula. Read by bin/personal-updates.
+python https://github.com/python/cpython
+go https://github.com/golang/go
+gnupg https://github.com/gpg/gnupg
+libgcrypt https://github.com/gpg/libgcrypt
+wget https://gitlab.com/gnuwget/wget

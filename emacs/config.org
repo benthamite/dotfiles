@@ -12541,13 +12541,14 @@ The macro below generates the commands correctly. But attempting to define key b
 (use-personal-package ebib-extras
   :init
   (advice-add 'ebib-init :after #'ebib-extras-auto-reload-databases)
+  ;; Attach PDFs that the scheduled acquisition job staged without Emacs.
+  ;; This package loads on first use, which can be days after startup, so the
+  ;; mode is turned on from here (through its autoload) at the first idle
+  ;; minute, not from `:config'.
+  (run-with-idle-timer 60 nil #'ebib-extras-pdf-queue-mode 1)
 
   :custom
   (ebib-extras-attach-existing-file-action 'overwrite)
-
-  :config
-  ;; Attach book PDFs that the scheduled acquisition job staged without Emacs.
-  (ebib-extras-pdf-queue-mode 1)
 
   :bind
   (("A-i" . ebib-extras-open-or-switch)

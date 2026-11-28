@@ -102,6 +102,22 @@ the "Already tried" list in place.
 
 * Incidents
 
+** 2026-11-28 morning: midnight org-roam sync waiting on a local-variables question (fixed in dotfiles =3062c3106=)
+
+- =midnight-hook= ran =org-roam-db-sync= through
+  =simple-extras-call-verbosely-in-background=. It visited a note with an
+  unsafe =eval:= local variable (=notes/gptel/unset-hook-in-local-variables.org=,
+  example text in a gptel chat, broken up in notes =3e7162121=), and
+  =hack-local-variables-confirm= asked y/n/!/i. Two samples
+  (=/tmp/emacs-freeze.1BWnSj/=) showed the main thread in
+  =read-char-from-minibuffer= under =org-roam-db-update-file=; CPU fell from
+  ~90% (timers running inside the prompt) to ~5%; the server did not reply.
+  Pablo answered the prompt and Emacs resumed.
+- Fix: the background wrapper binds =enable-local-variables= to =:safe=, so
+  background maintenance applies only safe local variables and never asks.
+  Regression test fails without it; loaded live. Not yet seen in a real
+  midnight run.
+
 ** 2026-11-22 21:37 → 11-23 08:27: idle stall overnight, then a 30-minute org-linear sync parse; the recovery corrupted Linear data (session 9742d43a)
 
 - 21:37 → 07:44: watchdog timeouts, later "refused"; state file stale. Display

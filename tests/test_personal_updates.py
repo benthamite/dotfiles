@@ -27,9 +27,18 @@ def load_module():
     return module
 
 
+def isolate_from_installed_kegs(mod):
+    """Keep command_delayed from reading this host's kegs or downloading bottles."""
+    mod.installed_linkage = lambda: {}
+    def no_bottles(name):
+        raise AssertionError(f"unexpected bottle listing for {name}")
+    mod.new_bottle_files = no_bottles
+
+
 class PersonalUpdatesStateTest(unittest.TestCase):
     def setUp(self):
         self.mod = load_module()
+        isolate_from_installed_kegs(self.mod)
         self.now = datetime(2026, 6, 7, 12, 0, tzinfo=timezone.utc)
 
     def test_scan_records_new_updates_with_first_seen_timestamp(self):
@@ -539,37 +548,118 @@ class PersonalUpdatesStateTest(unittest.TestCase):
                                   "are unchecked or have not completed the waiting period", log)
                     self.assertNotIn("error", log)
 
-    def test_dependency_waits_while_a_pending_dependent_waits(self):
+    def bottles(self, listings):
+        def files(name):
+            if name not in listings:
+                raise RuntimeError("no bottle to list")
+            return frozenset(listings[name])
+        return files
+
+    def test_library_hold_keeps_a_dependency_whose_new_bottle_drops_a_linked_library(self):
         # Regression (2026-11-09): simdjson was upgraded alone while node's
-        # rebuild waited on other dependencies, so node lost its library.
+        # rebuild waited, and its new bottle no longer had the library node
+        # links, so node did not start. Both go once node goes too.
         observations = {"brew_formula": {
-            "node": self.observation("node", "x", ["brew_formula/lz4", "brew_formula/simdjson"]),
+            "node": self.observation("node", "x", ["brew_formula/simdjson"]),
             "simdjson": self.observation("simdjson", "x"),
-            "lz4": self.observation("lz4", "x"),
-            "unrelated": self.observation("unrelated", "x", ["brew_formula/other"]),
         }, "brew_cask": {}}
-        pending = {"brew_formula": {name: {} for name in observations["brew_formula"]}}
-        eligible, deferred = self.mod.dependent_holds(
-            {"brew_formula": ["simdjson", "zstd"]}, pending, observations)
+        links = {"simdjson": {"lib/libsimdjson.27.dylib": ["node"]}}
+        bottles = self.bottles({"simdjson": ["lib/libsimdjson.29.dylib"]})
+        eligible, deferred = self.mod.library_holds(
+            {"brew_formula": ["simdjson", "zstd"]}, observations, links, bottles)
         self.assertEqual(eligible, {"brew_formula": ["zstd"]})
-        self.assertEqual(deferred, ["brew_formula/simdjson: installed dependents brew_formula/node "
-                                    "are waiting and would be left linked to the old version"])
-        eligible, deferred = self.mod.dependent_holds(
-            {"brew_formula": ["lz4", "node", "simdjson"]}, pending, observations)
-        self.assertEqual(eligible, {"brew_formula": ["lz4", "node", "simdjson"]})
+        self.assertEqual(deferred, ["brew_formula/simdjson: the upgrade would remove libraries that installed "
+                                    "formulae not upgraded now still link: simdjson lib/libsimdjson.27.dylib "
+                                    "(linked by node)"])
+        eligible, deferred = self.mod.library_holds(
+            {"brew_formula": ["node", "simdjson"]}, observations, links, bottles)
+        self.assertEqual(eligible, {"brew_formula": ["node", "simdjson"]})
         self.assertEqual(deferred, [])
 
-    def test_dependent_hold_cascades_through_the_upgrade_closure(self):
-        # top waits; mid would upgrade leaf, which top also needs; so mid waits.
+    def test_waiting_dependent_does_not_hold_a_library_its_new_bottle_keeps(self):
+        # Regression (2026-11): awscli has a release younger than the waiting
+        # period almost every day, and the old rule held everything it depends
+        # on while it waited: lz4 17 days, ca-certificates 23, and through
+        # them every package that pulls them in. lz4 1.11 still ships liblz4.1.
         observations = {"brew_formula": {
-            "top": self.observation("top", "x", ["brew_formula/leaf"]),
-            "mid": self.observation("mid", "x", ["brew_formula/leaf"]),
-            "leaf": self.observation("leaf", "x"),
+            "awscli": self.observation("awscli", "x", ["brew_formula/lz4", "brew_formula/ca-certificates"]),
+            "lz4": self.observation("lz4", "x"),
+            "ca-certificates": self.observation("ca-certificates", "x"),
+            "gtk+3": self.observation("gtk+3", "x", ["brew_formula/lz4"]),
         }, "brew_cask": {}}
-        pending = {"brew_formula": {name: {} for name in observations["brew_formula"]}}
-        eligible, _deferred = self.mod.dependent_holds(
-            {"brew_formula": ["leaf", "mid"]}, pending, observations)
+        links = {"lz4": {"lib/liblz4.1.dylib": ["awscli", "zstd"]}}
+        bottles = self.bottles({"lz4": ["lib/liblz4.1.dylib", "lib/liblz4.1.11.1.dylib"]})
+        eligible, deferred = self.mod.library_holds(
+            {"brew_formula": ["ca-certificates", "gtk+3", "lz4"]}, observations, links, bottles)
+        self.assertEqual(eligible, {"brew_formula": ["ca-certificates", "gtk+3", "lz4"]})
+        self.assertEqual(deferred, [])
+
+    def test_library_hold_cascades_through_the_upgrade_closure(self):
+        # Traced 2026-11-28: aws-c-s3 1.5 ships libaws-c-s3.1.5 but awscli,
+        # still waiting, links 1.3; aws-c-s3 also upgrades aws-c-auth, whose
+        # old library awscli links too. So both wait while awscli waits.
+        observations = {"brew_formula": {
+            "aws-c-s3": self.observation("aws-c-s3", "x", ["brew_formula/aws-c-auth"]),
+            "aws-c-auth": self.observation("aws-c-auth", "x"),
+        }, "brew_cask": {}}
+        links = {"aws-c-s3": {"lib/libaws-c-s3.1.3.dylib": ["awscli"]},
+                 "aws-c-auth": {"lib/libaws-c-auth.1.0.dylib": ["awscli"]}}
+        bottles = self.bottles({"aws-c-s3": ["lib/libaws-c-s3.1.5.dylib"],
+                                "aws-c-auth": ["lib/libaws-c-auth.1.1.dylib"]})
+        eligible, deferred = self.mod.library_holds(
+            {"brew_formula": ["aws-c-auth", "aws-c-s3"]}, observations, links, bottles)
         self.assertEqual(eligible, {"brew_formula": []})
+        self.assertIn("aws-c-auth lib/libaws-c-auth.1.0.dylib (linked by awscli)", deferred[1])
+        self.assertIn("aws-c-s3 lib/libaws-c-s3.1.3.dylib (linked by awscli)", deferred[1])
+
+    def test_library_hold_defers_when_the_new_bottle_cannot_be_listed(self):
+        observations = {"brew_formula": {"lib": self.observation("lib", "x")}, "brew_cask": {}}
+        eligible, deferred = self.mod.library_holds(
+            {"brew_formula": ["lib"]}, observations, {"lib": {"lib/liblib.1.dylib": ["user"]}}, self.bottles({}))
+        self.assertEqual(eligible, {"brew_formula": []})
+        self.assertIn("lib's new bottle could not be listed (no bottle to list)", deferred[0])
+        # Nothing links it: no listing is needed.
+        eligible, _ = self.mod.library_holds({"brew_formula": ["lib"]}, observations, {}, self.bottles({}))
+        self.assertEqual(eligible, {"brew_formula": ["lib"]})
+
+    def test_installed_linkage_maps_libraries_to_their_linkers(self):
+        output = ("==> Checking node linkage\nSystem libraries:\n  /usr/lib/libc++.1.dylib\n"
+                  "Homebrew libraries:\n  /opt/homebrew/opt/simdjson/lib/libsimdjson.27.dylib (simdjson)\n"
+                  "  /opt/homebrew/Cellar/lz4/1.10.0/lib/liblz4.1.dylib (lz4)\n"
+                  "Dependencies with no linkage:\n  ca-certificates\n"
+                  "==> Checking gtk+3 linkage\nHomebrew libraries:\n"
+                  "  /opt/homebrew/lib/libgdk_pixbuf-2.0.0.dylib (gdk-pixbuf)\n"
+                  "  /opt/homebrew/opt/lz4/lib/liblz4.1.dylib (lz4)\n"
+                  "  /opt/homebrew/opt/x/lib/libx.dylib (someone/tap/x)\n")
+        def fake_run(command, **kwargs):
+            self.assertEqual(command, ["brew", "linkage", "--cached"])
+            return subprocess.CompletedProcess(command, 0, output, "")
+        self.assertEqual(load_module().installed_linkage(fake_run), {
+            "simdjson": {"lib/libsimdjson.27.dylib": ["node"]},
+            "lz4": {"lib/liblz4.1.dylib": ["gtk+3", "node"]},
+            "gdk-pixbuf": {"lib/libgdk_pixbuf-2.0.0.dylib": ["gtk+3"]},
+            "x": {"lib/libx.dylib": ["gtk+3"]}})
+        failed = lambda command, **kwargs: subprocess.CompletedProcess(command, 1, "", "Error: boom")
+        with self.assertRaisesRegex(RuntimeError, "brew linkage --cached failed"):
+            load_module().installed_linkage(failed)
+
+    def test_new_bottle_files_lists_paths_inside_the_keg(self):
+        # libarchive's bottle is a rebuild, named .bottle.1.tar.gz.
+        path = "/cache/abc--libarchive--3.8.11.arm64_golden_gate.bottle.1.tar.gz"
+        def fake_run(command, **kwargs):
+            if command[:2] == ["brew", "fetch"]:
+                return subprocess.CompletedProcess(command, 0, "", "")
+            if command[:2] == ["brew", "--cache"]:
+                return subprocess.CompletedProcess(command, 0, path + "\n", "")
+            self.assertEqual(command, ["tar", "-tzf", path])
+            return subprocess.CompletedProcess(command, 0, "libarchive/3.8.11/\nlibarchive/3.8.11/lib/\n"
+                                               "libarchive/3.8.11/lib/libarchive.13.dylib\n", "")
+        self.assertEqual(load_module().new_bottle_files("libarchive", fake_run),
+                         frozenset({"lib/", "lib/libarchive.13.dylib"}))
+        source = lambda command, **kwargs: subprocess.CompletedProcess(
+            command, 0, "/cache/abc--tool--1.0.tar.gz" if command[1] == "--cache" else "", "")
+        with self.assertRaisesRegex(RuntimeError, "no bottle to list"):
+            load_module().new_bottle_files("tool", source)
 
     def test_broken_linkage_names_formulae_with_missing_libraries(self):
         # Undeclared dependencies break nothing; `brew linkage --test' fails on them
@@ -645,7 +735,18 @@ class Item
   # HIDDEN_DEP models an outdated dependency ("deep") reachable only through a
   # dependency that is already current ("mid").
   def deps
-    dep = Struct.new(:to_formula) { def test? = false; def optional? = false; def build? = false }
+    dep = Struct.new(:to_formula) do
+      def test? = false
+      def optional? = false
+      def build? = false
+      def name = to_formula.full_name
+      # Mirrors Dependency#installed?: current, or at least the bottle's minimum.
+      def satisfied?(minimum_version: nil, minimum_revision: nil)
+        return true if to_formula.latest_version_installed?
+        return false unless minimum_version
+        Gem::Version.new(ENV.fetch("DEP_INSTALLED_VERSION", "1.0")) >= Gem::Version.new(minimum_version.to_s)
+      end
+    end
     if ENV["HIDDEN_DEP"] == "1"
       return [dep.new(Item.new("mid"))] if @name == "tool"
       return [dep.new(Item.new("deep", "3.0"))] if @name == "mid"
@@ -654,12 +755,24 @@ class Item
     [dep.new(Item.new("dep", "2.0")), dep.new(Item.new("build-only")).tap { |d| d.define_singleton_method(:build?) { true } }]
   end
   # Mirrors Dependency.expand: a pruned dependency is dropped with its subtree;
-  # every other dependency is kept and its own dependencies expanded.
+  # a skipped one is dropped but its own dependencies expanded; every other
+  # dependency is kept and its own dependencies expanded.
   def recursive_dependencies(&block)
     deps.flat_map do |dep|
-      next [] if block.call(self, dep) == Dependable::PRUNE
-      dep.to_formula.recursive_dependencies(&block) + [dep]
+      action = block.call(self, dep)
+      next [] if action == Dependable::PRUNE
+      below = dep.to_formula.recursive_dependencies(&block)
+      action == Dependable::SKIP ? below : below + [dep]
     end.uniq { |dep| dep.to_formula.full_name }
+  end
+  # BOTTLE_MIN is the version of "dep" recorded in the bottle's tab; NO_TAB
+  # models a tab that cannot be fetched.
+  def bottle
+    tab = ENV["BOTTLE_MIN"] ? [{"full_name" => "dep", "version" => ENV["BOTTLE_MIN"], "revision" => 0}] : []
+    Object.new.tap do |bottle|
+      bottle.define_singleton_method(:fetch_tab) { |**_| raise IOError, "offline" if ENV["NO_TAB"] == "1" }
+      bottle.define_singleton_method(:tab_attributes) { {"runtime_dependencies" => tab} }
+    end
   end
   def latest_version_installed? = !%w[dep deep].include?(@name) || ENV["DEP_INSTALLED"] == "1"
   def sha256 = @checksum
@@ -667,7 +780,9 @@ class Item
 end
 module Dependable
   PRUNE = :prune
+  SKIP = :skip
 end
+Version = Gem::Version
 module Utils
   module Bottles
     def self.tag = "fixture"
@@ -860,8 +975,20 @@ end
         # current dependency, so the guard refused xz and the job exited 1.
         formulae = self.run_observe(whole=True, HIDDEN_DEP="1")
         self.assertEqual(formulae["tool"]["pending_deps"], ["brew_formula/deep"])
-        self.assertEqual(formulae["mid"]["pending_deps"], ["brew_formula/deep"])
         self.assertRegex(formulae["deep"]["artifact"] or "", r"^[0-9a-f]{64}$")
+
+    def test_observe_omits_dependencies_the_bottle_minimum_already_satisfies(self):
+        # Regression (2026-11): gtk+3 waited 33 days because every outdated
+        # dependency counted as upgraded with it, and one of seven always had
+        # a fresh release. Homebrew upgrades a dependency only when the
+        # installed version is below the one recorded in the bottle's tab.
+        self.assertEqual(self.run_observe(PENDING_DEP="1", BOTTLE_MIN="1.0")["pending_deps"], [])
+        self.assertEqual(self.run_observe(PENDING_DEP="1", BOTTLE_MIN="2.0")["pending_deps"],
+                         ["brew_formula/dep"])
+
+    def test_observe_counts_every_outdated_dependency_without_a_bottle_tab(self):
+        observed = self.run_observe(PENDING_DEP="1", BOTTLE_MIN="1.0", NO_TAB="1")
+        self.assertEqual(observed["pending_deps"], ["brew_formula/dep"])
 
     def test_checksum_free_cask_is_rejected(self):
         result, installed, uninstalled = self.run_boundary("brew_cask", CHECKSUM="no_check")
@@ -895,6 +1022,7 @@ class PersonalUpdatesLuluTest(unittest.TestCase):
 
     def setUp(self):
         self.mod = load_module()
+        isolate_from_installed_kegs(self.mod)
         self.now = datetime(2026, 6, 15, tzinfo=timezone.utc)
 
     def test_delayed_holds_package_lulu_would_not_cover(self):

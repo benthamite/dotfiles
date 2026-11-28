@@ -375,35 +375,140 @@ def dependency_blockers(kind, name, observations, allowed):
     return sorted(blockers)
 
 
-def dependent_holds(eligible, pending, observations):
-    """Drop eligible items whose upgrade would strand a pending dependent.
+def short_name(name):
+    return name.rsplit("/", 1)[-1]
+
+
+def upgraded_formulae(kind, name, observations):
+    """Short names of the formulae an item's upgrade installs: itself and its upgrade closure."""
+    entry = observations.get(kind, {}).get(name, {})
+    names = {short_name(entry.get("name", name))} if kind == "brew_formula" else set()
+    names.update(short_name(reference.split("/", 1)[1])
+                 for reference in upgrade_closure(kind, name, observations)
+                 if reference.startswith("brew_formula/"))
+    return names
+
+
+def library_holds(eligible, observations, links, bottle_files):
+    """Drop eligible items whose upgrade would remove a library an installed formula still links.
 
     The upgrade runs with HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK, so Homebrew
-    does not upgrade the dependents of what it upgrades. When a dependent's
-    own new version is still waiting, upgrading the dependency alone can
-    remove a library the installed dependent links to (2026-11-09: simdjson
-    went ahead while node waited, and node failed to start). So an item goes
-    ahead only if every pending item that would upgrade anything it upgrades
-    goes ahead too. Returns (eligible, deferral reasons)."""
+    does not upgrade the dependents of what it upgrades. When a new bottle no
+    longer ships a library an installed formula links (a changed soname),
+    upgrading it alone breaks that formula (2026-11-09: simdjson went ahead
+    while node waited, and node failed to start). So an item goes ahead only if
+    every library that formulae not upgraded in this run link from anything it
+    upgrades is still in the new bottle. That is `brew linkage''s own test of
+    broken linkage, which the job also runs after every upgrade.
+
+    It replaces a rule that held a formula while any waiting package depended
+    on it at all. That rule starved shared libraries: one package released
+    more often than the waiting period (awscli) held lz4, zstd and
+    ca-certificates, and with them every package that pulls them in, for
+    weeks (2026-11: lz4 17 days, ca-certificates 23, gtk+3 33).
+
+    LINKS maps a provider's short name to {path inside its keg: linking
+    formulae}, from `installed_linkage'. BOTTLE_FILES returns the paths inside
+    a formula's new bottle, raising RuntimeError when they cannot be read.
+    Returns (eligible, deferral reasons)."""
     accepted = {(kind, name) for kind, names in eligible.items() for name in names}
-    waiting_items = {(kind, name) for kind in KINDS for name in pending.get(kind, {})}
+    listings = {}
+
+    def files(provider):
+        if provider not in listings:
+            try:
+                listings[provider] = bottle_files(provider)
+            except RuntimeError as error:
+                listings[provider] = error
+        return listings[provider]
+
     deferred = []
     changed = True
     while changed:
         changed = False
-        for kind, name in sorted(accepted):
-            entry = observations.get(kind, {}).get(name, {})
-            upgraded = {f"{kind}/{entry.get('name', name)}", *upgrade_closure(kind, name, observations)}
-            stranded = sorted(
-                f"{dep_kind}/{dep_name}" for dep_kind, dep_name in waiting_items - accepted
-                if upgraded & set(observations.get(dep_kind, {}).get(dep_name, {}).get("pending_deps", [])))
-            if stranded:
-                accepted.discard((kind, name))
+        upgraded = {item: upgraded_formulae(*item, observations) for item in accepted}
+        everything = set().union(*upgraded.values())
+        for item in sorted(accepted):
+            problems = []
+            for provider in sorted(upgraded[item]):
+                for path, linkers in sorted(links.get(provider, {}).items()):
+                    staying = sorted(set(linkers) - everything)
+                    if not staying:
+                        continue
+                    listing = files(provider)
+                    if isinstance(listing, RuntimeError):
+                        problems.append(f"{provider}'s new bottle could not be listed ({listing})")
+                        break
+                    if path not in listing:
+                        problems.append(f"{provider} {path} (linked by {', '.join(staying)})")
+            if problems:
+                accepted.discard(item)
                 changed = True
-                deferred.append(f"{kind}/{name}: installed dependents {', '.join(stranded)} "
-                                "are waiting and would be left linked to the old version")
+                kind, name = item
+                deferred.append(f"{kind}/{name}: the upgrade would remove libraries that installed formulae "
+                                f"not upgraded now still link: {'; '.join(problems)}")
     return ({kind: [name for name in names if (kind, name) in accepted]
              for kind, names in eligible.items()}, deferred)
+
+
+def keg_relative_path(path, prefix):
+    """PATH (a linked library) relative to its keg, or None outside PREFIX."""
+    if not path.startswith(prefix + "/"):
+        return None
+    rest = path[len(prefix) + 1:]
+    match = re.match(r"(?:opt/[^/]+|Cellar/[^/]+/[^/]+)/(.+)$", rest)
+    # Libraries reached through the prefix's own symlinks (lib/, Frameworks/)
+    # sit at the same path inside the keg.
+    return match.group(1) if match else rest
+
+
+def installed_linkage(run_command=None, prefix="/opt/homebrew"):
+    """Libraries installed formulae link from other formulae, per `brew linkage --cached'.
+
+    The cache is keyed by keg path and filled on a miss, so it describes the
+    kegs installed now. Returns {provider short name: {path inside its keg:
+    sorted linking formulae}}."""
+    result = (run_command or run)(["brew", "linkage", "--cached"], check=False,
+                                  env_overrides={"HOMEBREW_NO_AUTO_UPDATE": "1"})
+    if result.returncode:
+        raise RuntimeError(f"brew linkage --cached failed (exit {result.returncode}): "
+                           f"{(result.stderr or result.stdout).strip()[-300:]}")
+    links, current, section = {}, None, None
+    for line in result.stdout.splitlines():
+        header = re.match(r"==> Checking (\S+) linkage", line)
+        if header:
+            current, section = header.group(1), None
+        elif line and not line.startswith(" "):
+            section = line.rstrip(":")
+        elif section == "Homebrew libraries" and current:
+            match = re.match(r"\s+(\S+) \((\S+)\)$", line)
+            path = match and keg_relative_path(match.group(1), prefix)
+            if path:
+                linkers = links.setdefault(short_name(match.group(2)), {}).setdefault(path, [])
+                if current not in linkers:
+                    linkers.append(current)
+    return {provider: {path: sorted(linkers) for path, linkers in paths.items()}
+            for provider, paths in links.items()}
+
+
+def new_bottle_files(name, run_command=None):
+    """Paths inside the bottle Homebrew would pour for NAME, relative to the keg.
+
+    Downloads the bottle into Homebrew's cache (checksum-verified, not
+    installed); the upgrade reuses the download."""
+    run_command = run_command or run
+    env = {"HOMEBREW_NO_AUTO_UPDATE": "1"}
+    fetched = run_command(["brew", "fetch", "--formula", name], check=False, env_overrides=env)
+    if fetched.returncode:
+        raise RuntimeError(f"brew fetch failed: {(fetched.stderr or fetched.stdout).strip()[-200:]}")
+    cache = run_command(["brew", "--cache", "--formula", name], check=False, env_overrides=env)
+    listing = run_command(["tar", "-tzf", cache.stdout.strip()], check=False)
+    # A rebuilt bottle is named .bottle.N.tar.gz.
+    if cache.returncode or listing.returncode or not re.search(r"\.bottle(\.\d+)?\.tar\.gz$", cache.stdout.strip()):
+        raise RuntimeError(f"no bottle to list at {cache.stdout.strip() or 'an unknown path'}")
+    # Entries are NAME/PKG_VERSION/PATH.
+    return frozenset(parts[2] for parts in (entry.split("/", 2) for entry in listing.stdout.splitlines())
+                     if len(parts) == 3 and parts[2])
 
 
 def upgrade_closure(kind, name, observations):
@@ -1072,7 +1177,7 @@ def command_delayed(args, now=None, lulu_held=frozenset()):
                 continue
             accepted.append(name)
         eligible[kind] = accepted
-    eligible, stranding = dependent_holds(eligible, current, observations)
+    eligible, stranding = library_holds(eligible, observations, installed_linkage(), new_bottle_files)
     deferred.extend(stranding)
     eligible = {kind: names for kind, names in eligible.items() if names}
     if args.dry_run:

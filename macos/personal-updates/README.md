@@ -25,15 +25,18 @@ an unverified self-updated application. These checks do not shorten the waiting
 period or exempt checksum-free artifacts.
 
 The delayed lane also checks implicit dependencies. Each scan records, per
-package, the dependencies Homebrew would install or upgrade with it: runtime
-formula dependencies not at their latest version anywhere in the expanded
-dependency tree (Homebrew skips a dependency that is already current but still
-expands the dependencies beneath it), and for casks, formulae with no linked
-installation and casks not installed. A candidate whose transitive
-recorded dependencies are not all age-qualified is deferred with a message
-naming them, so the job exits cleanly while they age. The recorded set errs
-toward listing more: Homebrew may accept an older dependency that satisfies a
-bottle's minimum version, and the pre-check defers anyway. The in-Homebrew
+package, the dependencies Homebrew would install or upgrade with it, the way
+Homebrew's installer decides: a runtime formula dependency anywhere in the
+expanded tree is upgraded only when its installed version is older than the
+one recorded in the tab of the package's bottle (Homebrew skips a satisfied
+dependency but still expands the dependencies beneath it). When the bottle's
+tab cannot be read, every outdated dependency counts. For casks, the set is
+formulae with no linked installation and casks not installed. A candidate whose
+transitive recorded dependencies are not all age-qualified is deferred with a
+message naming them, so the job exits cleanly while they age. Counting every
+outdated dependency instead, as the lane did until 28 Nov 2026, starved
+packages with large trees: one of their dependencies almost always had a
+release younger than seven days (gtk+3 waited 33 days). The in-Homebrew
 guard remains the authoritative check for a dependency that has not completed
 its waiting period, and it blocks the installation. Holds and excluded casks
 apply to these dependencies too. Metadata changes after candidate selection are
@@ -42,11 +45,21 @@ removal of a predecessor cask. Automatic Homebrew refresh and unrelated dependen
 upgrades are disabled for the guarded operation.
 
 Because Homebrew does not upgrade dependents here, a candidate is also deferred
-while any pending item whose upgrade would include it, or anything upgraded with
-it, is itself waiting: upgrading a library alone can remove the version an
-installed dependent links to (2026-11-09: simdjson went ahead while node's
-rebuild waited on other dependencies, and node no longer started). The two
-then go ahead together. Each `delayed` run also runs `brew linkage` and
+when its upgrade, or that of anything upgraded with it, would remove a library
+that an installed formula not upgraded in the same run still links
+(2026-11-09: simdjson went ahead while node's rebuild waited on other
+dependencies, its new bottle lacked the library node linked, and node no longer
+started). The lane reads which libraries each installed formula links from
+`brew linkage --cached` and lists the new bottle's files after downloading it
+into Homebrew's cache (checksum-verified, not installed; a dry run downloads
+too). The two then go ahead together once the dependent's release has aged. A
+bottle that cannot be listed defers the candidate. Until 28 Nov 2026 the lane
+deferred a candidate while any waiting package depended on it at all, which
+let one package released more often than every seven days (awscli) hold lz4,
+zstd and ca-certificates, and every package that pulls them in, for weeks.
+A dependent that never ages still holds a library whose new bottle drops what
+it links (awscli and the aws-c libraries); such a dependent needs a policy
+decision (`fast-brew.txt` or `hold.txt`). Each `delayed` run also runs `brew linkage` and
 alerts on any installed formula with missing libraries ("Broken dependencies"
 or "Missing libraries"), however it broke. It reads the plain report, not
 `--test`, whose exit status also covers packaging findings that break nothing

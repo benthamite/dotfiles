@@ -49,26 +49,56 @@ module PersonalUpdatePolicy
      "artifact" => supported ? Digest::SHA256.hexdigest(JSON.generate(canonical(artifact))) : nil}
   end
 
+  # The minimum dependency versions recorded in the tab of the bottle Homebrew
+  # would pour, keyed by full name, as FormulaInstaller#determine_bottle_tab_attributes
+  # reads them; nil when there is no host bottle or its tab cannot be read.
+  def self.bottle_minimums(formula)
+    bottle = formula.bottle
+    return nil unless bottle
+
+    bottle.fetch_tab(quiet: true)
+    deps = bottle.tab_attributes.fetch("runtime_dependencies", nil)
+    deps.is_a?(Array) ? deps.to_h { |dep| [dep["full_name"], dep] } : nil
+  rescue => e
+    # Conservative, not permissive: without minimums every outdated
+    # dependency counts as upgraded with the item, so more is deferred.
+    warn "personal-updates: no bottle tab for #{formula.full_name} (#{e.class}); counting all outdated dependencies"
+    nil
+  end
+
   # Dependencies Homebrew would install or upgrade together with the item.
-  # A formula upgrade brings runtime dependencies anywhere in the expanded
-  # tree that are not at their latest version: FormulaInstaller skips a
-  # dependency that is already current but still expands that dependency's
-  # own dependencies (Dependency.expand treats SKIP as "recurse"), so an
-  # outdated dependency below a current one is upgraded with the item. The
-  # installer may accept an older dependency that satisfies the bottle's
-  # recorded minimum, so this errs toward listing more. A cask install brings
-  # formulae without a linked installation and casks that are not installed
+  # This mirrors FormulaInstaller#expand_dependencies_for_formula_once: a
+  # runtime dependency is upgraded only when the installed version is older
+  # than the minimum recorded in the item's bottle tab; a satisfied one is
+  # skipped but its own dependencies are still expanded (Dependable::SKIP), so
+  # an outdated dependency below a current one can be upgraded with the item.
+  # Counting every outdated dependency instead starved packages for weeks:
+  # some dependency in a large tree almost always has a release younger than
+  # the waiting period (2026-11: gtk+3 deferred 33 days by a rotating set).
+  # Without a readable tab, every outdated dependency counts (the installer
+  # then has no minimum either). A cask install brings formulae without a
+  # linked installation and casks that are not installed
   # (Cask::Installer#missing_cask_and_formula_dependencies).
   def self.pending_dependencies(kind, item)
     pending = []
     if kind == "brew_formula"
-      runtime = item.recursive_dependencies do |_dependent, dep|
-        Dependable::PRUNE if dep.test? || dep.optional? || dep.build?
+      minimums = nil
+      minimums_read = false
+      upgraded = item.recursive_dependencies do |_dependent, dep|
+        next Dependable::PRUNE if dep.test? || dep.optional? || dep.build?
+        next Dependable::SKIP if dep.satisfied?
+
+        unless minimums_read
+          minimums = bottle_minimums(item)
+          minimums_read = true
+        end
+        minimum = minimums&.fetch(dep.name, nil)
+        version = minimum && minimum["version"].to_s
+        Dependable::SKIP if version && !version.empty? &&
+                            dep.satisfied?(minimum_version: Version.new(version),
+                                           minimum_revision: minimum["revision"]&.to_i)
       end
-      runtime.each do |dep|
-        formula = dep.to_formula
-        pending << ["brew_formula", formula, formula.latest_version_installed?]
-      end
+      upgraded.each { |dep| pending << ["brew_formula", dep.to_formula, false] }
     else
       Array(item.depends_on.formula).each do |dep|
         formula = Formulary.factory(dep)

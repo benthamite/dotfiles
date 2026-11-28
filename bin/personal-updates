@@ -97,7 +97,8 @@ def merge_scan(state, updates, now):
                 "installed": update.get("installed", ""),
                 "available": update["available"],
                 "first_seen": first_seen,
-                **{key: update[key] for key in ("installed_receipt", "version_check_error") if key in update},
+                **{key: update[key] for key in ("installed_receipt", "version_check_error",
+                                                "bundle_short_version", "bundle_version") if key in update},
             }
         if current or kind in state:
             merged[kind] = current
@@ -305,6 +306,7 @@ def cask_updates(outdated, installed):
                     "installed bundle is older than its current Homebrew receipt; a verified reinstall is required")
             entry["installed_receipt"] = item["installed"]
             entry["installed"] = item.get("bundle_short_version") or "unknown"
+            entry.update({key: item[key] for key in ("bundle_short_version", "bundle_version") if item.get(key)})
         updates.append(entry)
     return updates
 
@@ -442,7 +444,7 @@ def plan_earlier_releases(names, observations, cutoff, plan=None):
     (current or themselves planned), its release satisfies."""
     if not names:
         return {}
-    plan = plan or (lambda request: json.loads(brew_helper("aged-plan", request).stdout))
+    plan = plan or (lambda request: json.loads(brew_helper("aged-plan", request).stdout)["brew_formula"])
     needed = minimums_needed(entry for kind in KINDS for entry in observations.get(kind, {}).values())
     request = {name: sorted(needed.get(name, ())) for name in names}
     plans = plan({"cutoff": cutoff.isoformat(), "items": request})
@@ -452,6 +454,39 @@ def plan_earlier_releases(names, observations, cutoff, plan=None):
     if again:
         plans.update(plan({"cutoff": cutoff.isoformat(), "items": again}))
     return plans
+
+
+def plan_earlier_casks(tokens, cutoff, plan=None):
+    """{token: plan or {"error": reason}}: each cask as it stood at CUTOFF, from homebrew-cask's history."""
+    if not tokens:
+        return {}
+    plan = plan or (lambda request: json.loads(brew_helper("aged-plan", request).stdout)["brew_cask"])
+    return plan({"cutoff": cutoff.isoformat(), "items": {}, "casks": sorted(tokens)})
+
+
+def download_served(url, run_command=None):
+    """Whether URL still serves its file: the vendor, not Homebrew, hosts an earlier cask's download."""
+    result = (run_command or run)(["curl", "--silent", "--fail", "--location", "--range", "0-0",
+                                   "--max-time", "60", "--output", "/dev/null", url], check=False)
+    return result.returncode == 0
+
+
+def earlier_cask_problem(entry, plan):
+    """Why PLAN, an earlier release of an installed cask (state ENTRY), cannot go, or None.
+
+    A cask that updates itself is compared by the installed application's own
+    version, so an earlier release never replaces a newer self-updated app."""
+    if plan.get("auto_updates"):
+        comparison, error = cask_bundle_comparison({
+            "token": short_name(plan["name"]), "version": plan["available"],
+            "bundle_short_version": entry.get("bundle_short_version"), "bundle_version": entry.get("bundle_version")})
+        if error:
+            return error
+        if comparison >= 0:
+            return f"the installed application is already at or past {plan['available']}"
+    if not download_served(plan["url"]):
+        return f"{plan['url']} no longer serves the download"
+    return None
 
 
 def resolve_dependencies(own, observations, allowed, plans):
@@ -508,8 +543,9 @@ def select_updates(items, observations, allowed, plans, links, bottle_files):
 
     ITEMS maps (kind, name) to the entry to install: its observation when its
     newest release goes, or its plan when an earlier release goes. Returns
-    (eligible {kind: names} for a normal upgrade, earlier releases in install
-    order, the allowed artifacts for the guard, deferral reasons)."""
+    (eligible {kind: names} for a normal upgrade, the earlier releases to
+    install first, in order, as {kind, name, commit, available, published},
+    the allowed artifacts for the guard, deferral reasons)."""
     deferred, accepted, needs = [], {}, {}
     for (kind, name), own in sorted(items.items()):
         blockers, earlier = resolve_dependencies(own, observations, allowed, plans)
@@ -520,7 +556,9 @@ def select_updates(items, observations, allowed, plans, links, bottle_files):
         accepted[(kind, name)] = own
         needs[(kind, name)] = earlier
     # The library check sees each earlier release as what is installed.
-    earlier_items = {name for (kind, name), own in accepted.items() if own is plans.get(name)}
+    earlier_items = {name for (kind, name), own in accepted.items()
+                     if kind == "brew_formula" and own is plans.get(name)}
+    earlier_casks = {name: own for (kind, name), own in accepted.items() if kind == "brew_cask" and "commit" in own}
     effective = {kind: dict(entries) for kind, entries in observations.items()}
     for name in earlier_items.union(*needs.values()):
         effective.setdefault("brew_formula", {})[name] = plans[name]
@@ -542,10 +580,19 @@ def select_updates(items, observations, allowed, plans, links, bottle_files):
     guard = {kind: dict(entries) for kind, entries in allowed.items()}
     for name in earlier:
         guard.setdefault("brew_formula", {})[plans[name]["name"]] = plans[name]
-    normal = {kind: [name for name in names if not (kind == "brew_formula" and name in earlier_items)]
+    casks = sorted(name for name in earlier_casks if ("brew_cask", name) in kept)
+    for name in casks:
+        guard.setdefault("brew_cask", {})[earlier_casks[name]["name"]] = earlier_casks[name]
+    normal = {kind: [name for name in names
+                     if not (kind == "brew_formula" and name in earlier_items) and not (kind == "brew_cask" and name in casks)]
               for kind, names in eligible.items()}
+    # Formulae first: a cask may depend on them.
+    order = [("brew_formula", name, plans[name]) for name in install_order(earlier, plans)] + \
+            [("brew_cask", name, earlier_casks[name]) for name in casks]
     return ({kind: names for kind, names in normal.items() if names},
-            install_order(earlier, plans), guard, deferred)
+            [{"kind": kind, "name": name, "commit": plan["commit"], "available": plan["available"],
+              "published": plan["published"]} for kind, name, plan in order],
+            guard, deferred)
 
 
 def earlier_bottle_files(name, commit):
@@ -567,11 +614,12 @@ def prune_recipes(now, keep_days=30):
             shutil.rmtree(entry)
 
 
-def install_earlier(order, plans, guard):
+def install_earlier(earlier, guard):
     prune_recipes(now_utc())
-    if order:
+    if earlier:
         brew_helper("install-aged", {"allowed": guard, "recipe_dir": str(RECIPE_DIR),
-                                     "items": [{"name": name, "commit": plans[name]["commit"]} for name in order]})
+                                     "items": [{key: item[key] for key in ("kind", "name", "commit")}
+                                               for item in earlier]})
 
 
 def upgraded_formulae(kind, name, observations):
@@ -1342,6 +1390,11 @@ def command_delayed(args, now=None, lulu_held=frozenset()):
     cutoff = now - timedelta(days=args.min_age_days)
     allowed = age_qualified_artifacts(observations, args.min_age_days, now, holds, excluded_casks)
     plans = plan_earlier_releases(outdated_core_formulae_not_aged(observations, allowed, holds), observations, cutoff)
+    cask_plans = plan_earlier_casks(
+        [name for name, entry in current.get("brew_cask", {}).items()
+         if observations.get("brew_cask", {}).get(name, {}).get("name") not in allowed["brew_cask"]
+         and not entry.get("version_check_error") and name not in lulu_held
+         and not is_held("brew_cask", name, holds) and name not in excluded_casks], cutoff)
     deferred, items = [], {}
     for kind in KINDS:
         for name, entry in sorted(current.get(kind, {}).items()):
@@ -1358,11 +1411,17 @@ def command_delayed(args, now=None, lulu_held=frozenset()):
                     deferred.append(f"{kind}/{name}: its LuLu allow rule would not cover the new version")
                 continue
             observed = observations.get(kind, {}).get(name, {})
-            plan = plans.get(short_name(observed.get("name", name)), {}) if kind == "brew_formula" else {}
+            plan = plans.get(short_name(observed.get("name", name)), {}) if kind == "brew_formula" \
+                else cask_plans.get(name, {})
+            problem = earlier_cask_problem(entry, plan) if kind == "brew_cask" and "artifact" in plan else None
             if observed.get("name") in allowed[kind]:
                 items[(kind, name)] = observed
-            elif "artifact" in plan:
+            elif "artifact" in plan and not problem:
                 items[(kind, name)] = plan
+            elif problem:
+                if overdue:
+                    deferred.append(f"{kind}/{name}: artifact has not completed the waiting period; "
+                                    f"its earlier release {plan['available']} cannot go: {problem}")
             elif overdue:
                 why = f"; no earlier release qualifies: {plan['error']}" if "error" in plan else ""
                 deferred.append(f"{kind}/{name}: artifact is unchecked or has not completed the waiting period{why}")
@@ -1371,8 +1430,9 @@ def command_delayed(args, now=None, lulu_held=frozenset()):
     deferred.extend(held)
     if args.dry_run:
         print(json.dumps({"eligible": eligible, "deferred": deferred,
-                          "earlier": {name: f"{plans[name]['available']} (published {plans[name]['published']})"
-                                      for name in earlier}}, indent=2, sort_keys=True))
+                          "earlier": {f"{item['kind']}/{item['name']}":
+                                      f"{item['available']} (published {item['published']})" for item in earlier}},
+                         indent=2, sort_keys=True))
         return
     save_json(args.state_file, current)
     for reason in deferred:
@@ -1383,10 +1443,10 @@ def command_delayed(args, now=None, lulu_held=frozenset()):
         return
     # Earlier releases first: a dependent installed afterwards then finds the
     # dependency it needs and does not pull its newest release.
-    install_earlier(earlier, plans, guard)
-    for name in earlier:
-        append_log(args.log_dir, f"delayed installed earlier release {name} {plans[name]['available']} "
-                                 f"(published {plans[name]['published']})")
+    install_earlier(earlier, guard)
+    for item in earlier:
+        append_log(args.log_dir, f"delayed installed earlier release {item['kind']}/{item['name']} "
+                                 f"{item['available']} (published {item['published']})")
     if eligible:
         upgrade_brew(eligible, guard)
     append_log(args.log_dir, f"delayed upgraded {sum(len(v) for v in eligible.values()) + len(earlier)} updates")
@@ -1449,15 +1509,15 @@ def command_fast_brew(args, now=None, lulu_held=frozenset()):
         packages, updates, observations, allowed, plans, installed_linkage(), new_bottle_files)
     if args.dry_run:
         print(json.dumps({"eligible": eligible, "deferred": deferred,
-                          "earlier": {name: plans[name]["available"] for name in earlier}},
+                          "earlier": {f"{item['kind']}/{item['name']}": item["available"] for item in earlier}},
                          indent=2, sort_keys=True))
         return
     for reason in deferred:
         append_log(args.log_dir, f"fast brew deferred {reason}")
         print(f"Fast-track update deferred: {reason}", file=sys.stderr)
-    install_earlier(earlier, plans, guard)
-    for name in earlier:
-        append_log(args.log_dir, f"fast brew installed earlier release {name} {plans[name]['available']}")
+    install_earlier(earlier, guard)
+    for item in earlier:
+        append_log(args.log_dir, f"fast brew installed earlier release {item['kind']}/{item['name']} {item['available']}")
     if eligible:
         upgrade_brew(eligible, guard)
         append_log(args.log_dir, f"fast brew upgraded {', '.join(n for names in eligible.values() for n in names)}")

@@ -225,9 +225,67 @@ module PersonalUpdatePolicy
   # For each requested formula, its newest release published before the
   # cutoff, the dependencies installing it brings and their minimums, its
   # and which of the given minimum versions it satisfies.
+  # Casks: homebrew-cask's history keeps every earlier cask file. The cask as
+  # it stood at the cutoff is its newest release published that long ago
+  # (the commit that introduced it is no later than the cutoff).
+  def self.core_cask_path(token)
+    tap = CoreCaskTap.instance
+    paths = Dir.glob(tap.path/"Casks/**/#{token}.rb")
+    raise Rejected, "#{token} is not a homebrew/cask cask" unless paths.length == 1
+
+    Pathname(paths.first)
+  end
+
+  def self.cask_at(token, path, commit)
+    tap = CoreCaskTap.instance
+    contents = Utils.safe_popen_read("git", "-C", tap.path.to_s, "show",
+                                     "#{commit}:#{path.relative_path_from(tap.path)}")
+    Cask::CaskLoader::FromContentLoader.new(contents, tap:).load(config: nil)
+  end
+
+  def self.aged_cask(token, cutoff)
+    path = core_cask_path(token)
+    relative = path.relative_path_from(CoreCaskTap.instance.path).to_s
+    git = ["git", "-C", CoreCaskTap.instance.path.to_s, "log", "--format=%H %cI"]
+    line = Utils.safe_popen_read(*git, "-1", "--until=#{cutoff.utc.iso8601}", "--", relative).chomp
+    raise Rejected, "no version was published before the cutoff" if line.empty?
+
+    commit, time = line.split(" ", 2)
+    cask = cask_at(token, path, commit)
+    installed = Cask::CaskLoader.load(token).installed_version.to_s
+    if cask.version.to_s == installed
+      raise Rejected, "the installed #{installed} is its newest version published before the cutoff"
+    end
+    # The receipt's version reappearing after the cutoff means it is newer.
+    Utils.safe_popen_read(*git, "#{commit}..HEAD", "--", relative).lines.each do |later|
+      if cask_at(token, path, later.split.first).version.to_s == installed
+        raise Rejected, "the installed #{installed} is newer than its newest version published before the cutoff"
+      end
+    end
+    raise Rejected, "version #{cask.version} has no checksum" unless checked?(cask.sha256.to_s)
+
+    [cask, commit, Time.iso8601(time)]
+  end
+
+  def self.aged_cask_plan(token, cutoff)
+    cask, commit, time = aged_cask(token, cutoff)
+    pending = pending_dependencies("brew_cask", cask).reject { |_, _, satisfied| satisfied }
+    describe("brew_cask", cask).merge(
+      "commit" => commit, "published" => time.utc.iso8601, "url" => cask.url.to_s,
+      "auto_updates" => cask.auto_updates ? true : false,
+      "pending_deps" => pending.map { |dep_kind, dep, _| "#{dep_kind}/#{dep.full_name}" }.sort,
+      "pending_minimums" => {}, "satisfies" => {}
+    )
+  end
+
   def self.aged_plan(request)
     cutoff = Time.iso8601(request.fetch("cutoff"))
-    request.fetch("items").to_h do |name, minimums|
+    casks = request.fetch("casks", []).to_h do |token|
+      [token, aged_cask_plan(token, cutoff)]
+    rescue Rejected, ErrorDuringExecution, Cask::CaskError => e
+      [token, {"error" => e.message}]
+    end
+    formulae = request.fetch("items").to_h do |name, minimums|
       formula, commit, time = aged_release(name, cutoff)
       pending = pending_dependencies("brew_formula", formula).map { |_, dep, _| dep }
       entry = describe("brew_formula", formula).merge(
@@ -240,6 +298,7 @@ module PersonalUpdatePolicy
     rescue Rejected, ErrorDuringExecution, FormulaUnavailableError => e
       [name, {"error" => e.message}]
     end
+    {"brew_formula" => formulae, "brew_cask" => casks}
   end
 
   # Download (checksum-verified) the bottles of planned earlier releases,
@@ -257,6 +316,13 @@ module PersonalUpdatePolicy
     configure(request.fetch("allowed"))
     request.fetch("items").each do |item|
       name = item.fetch("name")
+      if item["kind"] == "brew_cask"
+        cask = cask_at(name, core_cask_path(name), item.fetch("commit"))
+        upgraded = Cask::Upgrade.upgrade_casks!(cask, args: Homebrew::CLI::Args.new, greedy: true, require_sha: true)
+        abort "Homebrew did not upgrade #{name} to #{cask.version}; its messages above say why" unless upgraded
+        abort "Homebrew reported a failure installing #{name} #{cask.version}" if Homebrew.failed?
+        next
+      end
       formula = formula_at(name, core_formula_path(name), item.fetch("commit"), request.fetch("recipe_dir"))
       installers = Homebrew::Upgrade.formula_installers([formula], flags: [])
       raise Rejected, "Delayed update refused: no installer for #{name} #{formula.pkg_version}" if installers.empty?

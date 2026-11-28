@@ -20,8 +20,14 @@ satisfies the minimum version the dependent's bottle records (Homebrew's own
 test of whether a dependency must be upgraded). Earlier releases install first,
 dependencies before dependents, each through the same guard, so a dependent
 installed afterwards does not pull a newer one. The next aged release follows on
-a later run. Formulae from other taps and casks still wait for their newest
-release. Each install is logged as `installed earlier release NAME VERSION`.
+a later run. Casks work the same way from homebrew-cask's history: the cask as
+it stood seven days ago is its newest release that has aged, installed through
+the cask guard when its checksum is recorded, its download is still served (the
+vendor, not Homebrew, hosts it) and, for a cask that updates itself, the
+installed application is older than it, so an earlier release never replaces a
+newer self-updated app. A cask upgrade quits the running application, as any
+Homebrew cask upgrade does. Formulae from other taps still wait for their newest
+release. Each install is logged as `installed earlier release KIND/NAME VERSION`.
 
 Discovery includes self-updating casks and reads their installed application
 bundle versions. Homebrew receipts can lag an application's own updater, and

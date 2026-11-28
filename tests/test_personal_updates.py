@@ -32,6 +32,7 @@ def isolate_from_installed_kegs(mod):
     mod.installed_linkage = lambda: {}
     # No earlier releases unless a test supplies plans.
     mod.plan_earlier_releases = lambda names, observations, cutoff, plan=None: {}
+    mod.plan_earlier_casks = lambda tokens, cutoff, plan=None: {}
     def no_helper(mode, request):
         raise AssertionError(f"unexpected Homebrew helper call: {mode}")
     mod.brew_helper = no_helper
@@ -270,7 +271,8 @@ class PersonalUpdatesStateTest(unittest.TestCase):
             updates = self.mod.brew_outdated(refresh=False)
         refresh.assert_not_called()
         self.assertEqual(updates["brew_cask"], [{"name": "brave-browser", "available": "1.95.102.0",
-                                               "installed": "147.1.89.132", "installed_receipt": "1.80.122.0"}])
+                                               "installed": "147.1.89.132", "installed_receipt": "1.80.122.0",
+                                               "bundle_short_version": "147.1.89.132", "bundle_version": "189.132"}])
 
     def test_bundle_discovery_detects_drift_even_when_receipt_is_current(self):
         item = {"token": "brave-browser", "version": "1.95.102.0", "installed": "1.95.102.0",
@@ -662,7 +664,8 @@ class PersonalUpdatesStateTest(unittest.TestCase):
         eligible, earlier, guard, deferred = self.mod.select_updates(
             items, observations, allowed, plans, {}, lambda name: frozenset())
         self.assertEqual(eligible, {"brew_formula": ["aws-c-auth"]})
-        self.assertEqual(earlier, ["aws-c-mqtt", "awscli"])
+        self.assertEqual([(item["kind"], item["name"], item["commit"]) for item in earlier],
+                         [("brew_formula", "aws-c-mqtt", "c2"), ("brew_formula", "awscli", "c1")])
         self.assertEqual(deferred, [])
         self.assertEqual({name: entry["artifact"] for name, entry in guard["brew_formula"].items()},
                          {"aws-c-auth": "a", "aws-c-mqtt": "m3", "awscli": "old"})
@@ -678,7 +681,7 @@ class PersonalUpdatesStateTest(unittest.TestCase):
             eligible, earlier, _guard, deferred = self.mod.select_updates(
                 {("brew_formula", "awscli"): plans["awscli"]}, observations, allowed, plans, links,
                 lambda name: self.fail(f"listed the newest bottle of {name}"))
-        self.assertEqual((earlier, deferred), (["aws-c-mqtt", "awscli"], []))
+        self.assertEqual(([item["name"] for item in earlier], deferred), (["aws-c-mqtt", "awscli"], []))
         self.assertEqual(listed, [("aws-c-mqtt", "c2")])
 
     def test_plans_are_asked_again_for_minimums_only_planned_releases_record(self):
@@ -711,13 +714,44 @@ class PersonalUpdatesStateTest(unittest.TestCase):
             with patch.object(self.mod, "brew_outdated", return_value=updates), \
                  patch.object(self.mod, "observe_artifacts", return_value=observed), \
                  patch.object(self.mod, "plan_earlier_releases", return_value=plans), \
-                 patch.object(self.mod, "install_earlier", side_effect=lambda o, p, g: order.append(("earlier", o))), \
+                 patch.object(self.mod, "install_earlier",
+                              side_effect=lambda e, g: order.append(("earlier", [i["name"] for i in e]))), \
                  patch.object(self.mod, "upgrade_brew", side_effect=lambda e, g: order.append(("upgrade", e))), \
                  patch.object(self.mod, "command_scan"), patch.object(sys, "stderr"):
                 self.mod.command_delayed(args, now=self.now)
             log = "".join(path.read_text() for path in args.log_dir.iterdir())
         self.assertEqual(order, [("earlier", ["aws-c-mqtt", "awscli"]), ("upgrade", {"brew_formula": ["aws-c-auth"]})])
-        self.assertIn("delayed installed earlier release awscli 2.42.1 (published 2026-11-21T02:30:12Z)", log)
+        self.assertIn("delayed installed earlier release brew_formula/awscli 2.42.1 (published 2026-11-21T02:30:12Z)", log)
+
+    def cask_plan(self, **extra):
+        return {"name": "claude", "available": "6.28899.6,2f5f", "artifact": "c6", "commit": "k1",
+                "published": "2026-11-21T01:01:15Z", "url": "https://example.invalid/Claude.zip",
+                "auto_updates": True, "pending_deps": [], "pending_minimums": {}, "satisfies": {}, **extra}
+
+    def test_earlier_cask_never_replaces_a_newer_self_updated_app(self):
+        served = lambda url: True
+        with patch.object(self.mod, "download_served", side_effect=served):
+            # Claude's app was at 5.11 while the cask was at 7.37 (2026-11-28).
+            self.assertIsNone(self.mod.earlier_cask_problem(
+                {"bundle_short_version": "5.11492.5", "bundle_version": "5.11492.5"}, self.cask_plan()))
+            self.assertIn("already at or past", self.mod.earlier_cask_problem(
+                {"bundle_short_version": "7.0.0", "bundle_version": "7.0.0"}, self.cask_plan()))
+            self.assertIn("unavailable", self.mod.earlier_cask_problem({}, self.cask_plan()))
+
+    def test_earlier_cask_needs_its_download_still_served(self):
+        with patch.object(self.mod, "download_served", return_value=False):
+            self.assertIn("no longer serves the download",
+                          self.mod.earlier_cask_problem({}, self.cask_plan(auto_updates=False)))
+
+    def test_earlier_cask_installs_after_earlier_formulae(self):
+        observations, plans, allowed = self.awscli_case()
+        items = {("brew_formula", "awscli"): plans["awscli"], ("brew_cask", "claude"): self.cask_plan()}
+        eligible, earlier, guard, deferred = self.mod.select_updates(
+            items, observations, allowed, plans, {}, lambda name: frozenset())
+        self.assertEqual((eligible, deferred), ({}, []))
+        self.assertEqual([(item["kind"], item["name"]) for item in earlier],
+                         [("brew_formula", "aws-c-mqtt"), ("brew_formula", "awscli"), ("brew_cask", "claude")])
+        self.assertEqual(guard["brew_cask"]["claude"]["artifact"], "c6")
 
     def test_installed_linkage_maps_libraries_to_their_linkers(self):
         output = ("==> Checking node linkage\nSystem libraries:\n  /usr/lib/libc++.1.dylib\n"

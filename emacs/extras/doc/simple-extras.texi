@@ -635,7 +635,10 @@ The function @code{simple-extras-call-verbosely-in-background} is the
 background-maintenance variant. It logs the function call@comma{} runs it with
 @code{debug-on-error} locally disabled@comma{} catches errors@comma{} reports them with
 @code{message}@comma{} and returns @code{nil} on failure so hooks such as @code{midnight-hook}
-do not enter the debugger or abort the rest of the hook.
+do not enter the debugger or abort the rest of the hook. It also binds
+@code{enable-local-variables} to @code{:safe}@comma{} so files the function visits apply
+only safe local variables and never stop to ask about unsafe ones: an
+unanswered local-variables question would block Emacs.
 
 The function @code{simple-extras-get-emacs-distro} detects whether the current Emacs build is the Mac port (@samp{emacs-mac}) or Emacs Plus (@samp{emacs-plus}) by checking for distribution-specific bound variables.
 

@@ -191,6 +191,37 @@
 
 ;;;; Verbose calls
 
+(ert-deftest simple-extras-test-call-verbosely-in-background-skips-unsafe-locals ()
+  "Background calls visit files without asking about unsafe local variables."
+  (let* ((dir (make-temp-file "simple-extras-test" t))
+         (file (expand-file-name "unsafe.txt" dir))
+         (enable-local-variables t)
+         asked unsafe-set)
+    (unwind-protect
+        (progn
+          (with-temp-file file
+            (insert "text\n\nLocal Variables:\n"
+                    "simple-extras-test--unsafe-var: 42\n"
+                    "eval: (setq simple-extras-test--evaluated t)\n"
+                    "End:\n"))
+          (cl-letf (((symbol-function 'hack-local-variables-confirm)
+                     (lambda (&rest _) (setq asked t) nil))
+                    ((symbol-function 'message) #'ignore)
+                    ((symbol-function 'simple-extras-test--visit)
+                     (lambda ()
+                       (let ((buf (find-file-noselect file)))
+                         (setq unsafe-set
+                               (local-variable-p
+                                'simple-extras-test--unsafe-var buf))
+                         (kill-buffer buf)))))
+            (simple-extras-call-verbosely-in-background
+             'simple-extras-test--visit))
+          (should-not unsafe-set)
+          (should-not asked)
+          (should-not (bound-and-true-p simple-extras-test--evaluated))
+          (should (eq enable-local-variables t)))
+      (delete-directory dir t))))
+
 (ert-deftest simple-extras-test-call-verbosely-in-background-catches-errors ()
   "Background verbose calls report errors without entering the debugger."
   (let (called debug-on-error-seen messages)

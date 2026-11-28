@@ -60,6 +60,22 @@
 # EMACSCLIENT_EVAL_WARN seconds or more (default 3; 0 disables) prints a
 # warning to the agent saying how long Emacs was blocked and where such work
 # belongs.
+#
+# Agent file visits cannot close Pablo's minibuffer. When a request to visit a
+# file arrives while a minibuffer is open, the server's `server-goto-toplevel'
+# calls `top-level': the prompt closes and what he had typed is lost. On
+# 2026-11-28 an agent opening a README this way discarded a report he was
+# writing. That jump also leaves the server's process filter by a non-local
+# exit, which trips an Emacs bug that corrupts match data for the rest of the
+# session (simple-extras manual, "Stuck process-filter flag"). So in a Claude
+# Code or Codex session a plain no-wait visit, one whose only options are -n,
+# -q, -u and a socket, server file or timeout, is sent as an evaluation that
+# calls the server's own `server-visit-files' and `server-switch-buffer' and
+# never `server-goto-toplevel'. While a minibuffer is open or a search is in
+# progress the file is shown in another window without being selected;
+# otherwise it is selected exactly as before. The client now waits for Emacs to
+# finish the visit. Every other visit (one that waits for the edit, opens a
+# frame or a tty, or names an alternate editor) goes through unchanged.
 
 REAL=${EMACSCLIENT_SHIM_REAL:-/opt/homebrew/bin/emacsclient}
 [ -x "$REAL" ] || REAL=/usr/local/bin/emacsclient
@@ -137,6 +153,111 @@ if [ "$eval_mode" = 1 ] && [ "$limit" != 0 ] &&
 		set -- "$@" "$arg"
 	done
 	[ "$has_timeout" = 1 ] || set -- "--timeout=$((limit + 10))" "$@"
+fi
+
+# Whether the arguments are a plain no-wait visit: at least one file, -n, and
+# no option but -q, -u and those naming a socket, a server file or a timeout.
+# Sets visit_files to the Lisp alist `server-visit-files' takes, last file
+# first as the server builds it: ("FILE" LINE . COLUMN) or ("FILE").
+plain_visit() {
+	nowait=0
+	position=
+	visit_files=
+	skip=0
+	options_done=0
+	for arg in "$@"; do
+		if [ "$skip" = 1 ]; then
+			skip=0
+			continue
+		fi
+		if [ "$options_done" = 0 ]; then
+			case "$arg" in
+				--)
+					options_done=1
+					continue
+					;;
+				-n | --no-wait)
+					nowait=1
+					continue
+					;;
+				-q | --quiet | -u | --suppress-output) continue ;;
+				-s | --socket-name | -f | --server-file | -w | --timeout)
+					skip=1
+					continue
+					;;
+				--socket-name=* | --server-file=* | --timeout=* | -s?* | -f?* | -w?*)
+					continue
+					;;
+				-[nqu]*)
+					case "$arg" in -*[!nqu]*) return 1 ;; esac
+					case "$arg" in *n*) nowait=1 ;; esac
+					continue
+					;;
+				-*) return 1 ;;
+			esac
+		fi
+		case "$arg" in
+			+*)
+				# As in emacsclient: "+" followed by digits and colons only
+				# is a position for the next file, anything else a file name.
+				case "${arg#+}" in
+					*[!0-9:]*) ;;
+					[0-9]*)
+						line=${arg#+}
+						column=0
+						case "$line" in
+							*:*)
+								column=${line#*:}
+								line=${line%%:*}
+								;;
+						esac
+						case "$column" in '' | *:*) return 1 ;; esac
+						position=" $line . $column"
+						continue
+						;;
+					*) return 1 ;;
+				esac
+				;;
+		esac
+		case "$arg" in
+			/*) file=$arg ;;
+			*) file=$PWD/$arg ;;
+		esac
+		file=$(printf '%s' "$file" | sed 's/[\\"]/\\&/g')
+		visit_files="(\"$file\"$position) $visit_files"
+		position=
+	done
+	[ "$nowait" = 1 ] && [ -n "$visit_files" ]
+}
+
+if [ "$eval_mode" = 0 ] &&
+	{ [ -n "$CLAUDECODE" ] || [ -n "$CODEX_BUFFER_NAME" ] || [ -n "$CODEX_THREAD_ID" ]; } &&
+	plain_visit "$@"; then
+	# Keep the options that say which server to ask and how long to wait.
+	skip=0
+	count=$#
+	while [ "$count" -gt 0 ]; do
+		arg=$1
+		shift
+		count=$((count - 1))
+		if [ "$skip" = 1 ]; then
+			skip=0
+			set -- "$@" "$arg"
+			continue
+		fi
+		case "$arg" in
+			--) break ;;
+			-s | --socket-name | -f | --server-file | -w | --timeout)
+				skip=1
+				set -- "$@" "$arg"
+				;;
+			--socket-name=* | --server-file=* | --timeout=* | -s?* | -f?* | -w?*)
+				set -- "$@" "$arg"
+				;;
+		esac
+	done
+	shift "$count"
+	set -- "$@" --suppress-output --eval "(let* ((agent-visit--files (quote ($visit_files))) (agent-visit--buffers (server-visit-files agent-visit--files nil t))) (cond ((null agent-visit--buffers) nil) ((or isearch-mode (> (minibuffer-depth) 0)) (display-buffer (car agent-visit--buffers))) (t (run-hooks (quote server-after-make-frame-hook)) (server-switch-buffer (car agent-visit--buffers) nil (cdr (car (last agent-visit--files)))) (run-hooks (quote server-switch-hook)))) nil)"
 fi
 
 if [ "$inject" = 1 ]; then

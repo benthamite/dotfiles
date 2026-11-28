@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 
 
@@ -26,13 +27,20 @@ LIMIT_FORM = ('(let ((inhibit-interaction t) (inhibit-debugger t) (inhibit-debug
               '(if (> agent-eval--size 4000) (error "Agent evaluation result too large to print '
               'safely (%d chars, limit EMACSCLIENT_EVAL_MAX_PRINT); return a string or a narrower '
               'value" agent-eval--size) agent-eval--value))))))')
+VISIT_FORM = ('(let* ((agent-visit--files (quote ({}))) (agent-visit--buffers '
+              '(server-visit-files agent-visit--files nil t))) (cond ((null '
+              'agent-visit--buffers) nil) ((or isearch-mode (> (minibuffer-depth) 0)) '
+              '(display-buffer (car agent-visit--buffers))) (t (run-hooks (quote '
+              'server-after-make-frame-hook)) (server-switch-buffer (car '
+              'agent-visit--buffers) nil (cdr (car (last agent-visit--files)))) '
+              '(run-hooks (quote server-switch-hook)))) nil)')
 EMACS = "/opt/homebrew/bin/emacs"
 REAL_CLIENT = "/opt/homebrew/bin/emacsclient"
 
 
 class ShimTest(unittest.TestCase):
     def setUp(self):
-        self.dir = Path(tempfile.mkdtemp())
+        self.dir = Path(tempfile.mkdtemp()).resolve()
         self.fake = self.dir / "emacsclient"
         self.fake.write_text('#!/bin/sh\nfor a in "$@"; do printf "%s\\0" "$a"; done\n')
         self.fake.chmod(0o755)
@@ -40,7 +48,7 @@ class ShimTest(unittest.TestCase):
     def run_shim(self, args, **env):
         base = {"PATH": os.environ["PATH"], "EMACSCLIENT_SHIM_REAL": str(self.fake),
                 "EMACS_SOCKET_NAME": "/sock"}
-        result = subprocess.run([str(SHIM), *args], env={**base, **env},
+        result = subprocess.run([str(SHIM), *args], env={**base, **env}, cwd=self.dir,
                                 capture_output=True, check=True)
         return result.stdout.decode().split("\0")[:-1]
 
@@ -137,9 +145,44 @@ class ShimTest(unittest.TestCase):
     def test_outside_agents_nothing_changes(self):
         self.assertEqual(self.run_shim(["--eval", "(foo)"]), ["--eval", "(foo)"])
 
-    def test_file_visits_are_untouched(self):
+    def test_agent_no_wait_visit_is_sent_as_an_evaluation(self):
+        # 2026-11-28: a file request that arrives while a minibuffer is open
+        # makes the server call `top-level', which closed Pablo's prompt.
         self.assertEqual(self.run_shim(["-n", "file.txt"], CLAUDECODE="1"),
-                         ["-n", "file.txt"])
+                         ["--suppress-output", "--eval",
+                          VISIT_FORM.format(f'("{self.dir}/file.txt") ')])
+
+    def test_visit_positions_and_several_files(self):
+        # Last file first, as the server builds the list; a position belongs
+        # to the file after it only.
+        out = self.run_shim(["-n", "+12:3", "/a/b.txt", "c d.txt", "+7", "e"],
+                            CODEX_THREAD_ID="x")
+        self.assertEqual(out[-1], VISIT_FORM.format(
+            f'("{self.dir}/e" 7 . 0) ("{self.dir}/c d.txt") ("/a/b.txt" 12 . 3) '))
+
+    def test_visit_keeps_the_server_and_timeout_options(self):
+        out = self.run_shim(["-s", "sock", "-nq", "--timeout=5", "-u", "f"], CLAUDECODE="1")
+        self.assertEqual(out, ["-s", "sock", "--timeout=5", "--suppress-output", "--eval",
+                               VISIT_FORM.format(f'("{self.dir}/f") ')])
+
+    def test_visit_file_names_are_quoted_as_lisp_strings(self):
+        out = self.run_shim(["-n", "--", '-a"b\\c', "+x"], CLAUDECODE="1")
+        self.assertEqual(out[-1], VISIT_FORM.format(
+            f'("{self.dir}/+x") ("{self.dir}/-a\\"b\\\\c") '))
+
+    def test_other_visits_are_untouched(self):
+        for args in [["file.txt"],                 # waits for the edit to end
+                     ["-n", "-c", "file.txt"],     # opens a frame
+                     ["-nw", "file.txt"],
+                     ["-n", "-a", "vi", "file.txt"],
+                     ["-n", "+", "file.txt"],      # the server rejects these positions
+                     ["-n", "+1:2:3", "file.txt"],
+                     ["-n", "+12"]]:               # no file at all
+            with self.subTest(args=args):
+                self.assertEqual(self.run_shim(args, CLAUDECODE="1"), args)
+
+    def test_outside_agents_visits_are_untouched(self):
+        self.assertEqual(self.run_shim(["-n", "file.txt"]), ["-n", "file.txt"])
 
     def test_socket_is_injected_without_one(self):
         out = self.run_shim(["--eval", "(foo)"], EMACS_SOCKET_NAME="")
@@ -176,6 +219,71 @@ class LiveServerTest(unittest.TestCase):
     def test_small_values_print_as_before(self):
         self.assertEqual(self.ask('(list 1 "a" (quote b))').stdout.strip(), '(1 "a" b)')
         self.assertEqual(self.ask('"str"').stdout.strip(), '"str"')
+
+    def real(self, form):
+        """Evaluate FORM in the daemon with the real client, outside the shim."""
+        env = {k: v for k, v in os.environ.items() if k != "EMACS_SOCKET_NAME"}
+        return subprocess.run([REAL_CLIENT, "-s", self.sock, "--eval", form], env=env,
+                              capture_output=True, text=True, timeout=20).stdout.strip()
+
+    def visit(self, client, *args, agent):
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("EMACS_SOCKET_NAME", "CLAUDECODE", "CODEX_BUFFER_NAME",
+                            "CODEX_THREAD_ID")}
+        if agent:
+            env.update(CLAUDECODE="1", EMACSCLIENT_SHIM_REAL=REAL_CLIENT)
+        return subprocess.run([client, "-s", self.sock, "-n", *args], env=env,
+                              capture_output=True, text=True, timeout=20)
+
+    def wait_for_minibuffer_depth(self, depth):
+        for _ in range(100):
+            if self.real("(minibuffer-depth)") == str(depth):
+                return
+            time.sleep(0.05)
+        self.fail(f"the minibuffer depth never became {depth}")
+
+    def open_minibuffer(self):
+        """Leave the daemon waiting at a prompt, as a user typing in one does."""
+        self.real('(progn (run-with-timer 0 nil (lambda () (read-string "x: "))) t)')
+        self.wait_for_minibuffer_depth(1)
+        self.addCleanup(self.close_minibuffer)
+
+    def close_minibuffer(self):
+        self.real("(progn (when (> (minibuffer-depth) 0)"
+                  " (run-with-timer 0 nil (function abort-recursive-edit))) t)")
+        self.wait_for_minibuffer_depth(0)
+
+    def scratch_file(self, name, text="one\ntwo\nthree\n"):
+        path = Path(self.dir).resolve() / name
+        path.write_text(text)
+        return path
+
+    def test_stock_visit_closes_an_open_minibuffer(self):
+        # What the shim exists to avoid: `server-goto-toplevel' answers a file
+        # request during a minibuffer with `top-level'.
+        path = self.scratch_file("stock.txt")
+        self.open_minibuffer()
+        self.assertEqual(self.visit(REAL_CLIENT, str(path), agent=False).returncode, 0)
+        self.wait_for_minibuffer_depth(0)
+
+    def test_agent_visit_leaves_an_open_minibuffer_alone(self):
+        path = self.scratch_file("agent.txt")
+        self.open_minibuffer()
+        result = self.visit(str(SHIM), str(path), agent=True)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        time.sleep(0.3)  # a jump to top level would have happened by now
+        self.assertEqual(self.real(
+            f'(list (minibuffer-depth) (and (get-file-buffer "{path}") t)'
+            ' (minibufferp (window-buffer (selected-window))))'), "(1 t t)")
+
+    def test_agent_visit_selects_the_file_at_its_position_when_nothing_is_open(self):
+        path = self.scratch_file("select.txt")
+        result = self.visit(str(SHIM), "+3:2", str(path), agent=True)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        self.assertEqual(self.real(
+            '(with-current-buffer (window-buffer (selected-window))'
+            ' (list (file-name-nondirectory buffer-file-name)'
+            ' (line-number-at-pos) (current-column)))'), '("select.txt" 3 1)')
 
     def test_quotes_backslashes_and_newlines_survive(self):
         self.assertEqual(self.ask('(concat "a\\"b" "\\\\"\n "c")').stdout.strip(),

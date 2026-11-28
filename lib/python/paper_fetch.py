@@ -35,6 +35,7 @@ rolling 18-hour quota. ``OUTCOME_STATUSES`` lists what a run can report.
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import fcntl
 import hashlib
 import html
@@ -1890,6 +1891,22 @@ class QuotaLedger:
                                           for v in groups.values())):
             raise PaperFetchError(f"The allowances file {self.config_path} must be "
                                   '{"window_hours": N, "groups": {"NAME": WHOLE-NUMBER, ...}}')
+        # Dated changes, for a membership whose quota changes on a known day:
+        # "changes": [{"from": "YYYY-MM-DD", "groups": {...}}], applied from that local date on.
+        today = datetime.date.fromtimestamp(self.clock())
+        for change in sorted(config.get("changes") or [], key=lambda c: str(c.get("from", ""))
+                             if isinstance(c, dict) else ""):
+            try:
+                start = datetime.date.fromisoformat(change["from"])
+                new = change["groups"]
+            except (TypeError, KeyError, ValueError):
+                raise PaperFetchError(f"Each change in {self.config_path} must be "
+                                      '{"from": "YYYY-MM-DD", "groups": {...}}') from None
+            if not isinstance(new, dict) or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0
+                                                    for v in new.values()):
+                raise PaperFetchError(f"The change from {change['from']} in {self.config_path} has bad groups")
+            if start <= today:
+                groups = new
         return float(window), dict(groups)
 
     @property

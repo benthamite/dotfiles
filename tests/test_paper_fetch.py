@@ -1178,6 +1178,24 @@ print(sum(1 for i in range(int(sys.argv[4])) if not ledger.reserve(f"{i:032x}")[
             self.assertEqual(pf.QuotaLedger(directory=Path(tmp), config=Path(tmp) / "missing.json").allowances, {})
 
 
+class DatedAllowanceTests(unittest.TestCase):
+    def test_a_dated_change_applies_from_its_local_date(self):
+        import datetime as dt
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "budgets.json"
+            config.write_text(json.dumps({"window_hours": 18, "groups": {"corpus": 140, "personal": 75},
+                                          "changes": [{"from": "2026-12-01", "groups": {"corpus": 10, "personal": 5}}]}))
+            before = dt.datetime(2026, 11, 30, 23, 0).timestamp()
+            after = dt.datetime(2026, 12, 1, 0, 1).timestamp()
+            self.assertEqual(pf.QuotaLedger("corpus", directory=Path(tmp), config=config,
+                                            clock=lambda: before).allowances, {"corpus": 140, "personal": 75})
+            self.assertEqual(pf.QuotaLedger("corpus", directory=Path(tmp), config=config,
+                                            clock=lambda: after).allowances, {"corpus": 10, "personal": 5})
+            config.write_text(json.dumps({"groups": {"corpus": 1}, "changes": [{"from": "soon", "groups": {}}]}))
+            with self.assertRaises(pf.PaperFetchError):
+                pf.QuotaLedger("corpus", directory=Path(tmp), config=config)
+
+
 class AnnasKeyTests(unittest.TestCase):
     def test_key_is_read_once_per_process_and_kept_in_memory(self):
         reply = subprocess.CompletedProcess([], 0, stdout="secret-value\n", stderr="")

@@ -3339,9 +3339,23 @@ CLOCK: [2021-05-29 Sat 19:02]--[2021-05-29 Sat 19:52] =>  0:50
 
 /[[file:extras/simple-extras.el][simple-extras]] collects my extensions for =simple=./
 
+Emacs marks in C that a process filter or sentinel is running, and forgets to
+remove the mark when one is left by a non-local exit, as =server-goto-toplevel=
+does when an =emacsclient= request to visit a file arrives while a minibuffer
+is open.  While the mark is stuck, every filter or sentinel that runs replaces
+the match data of the command that is waiting, and =org-priority= fails with
+"replace-match subexpression does not exist" (2026-11-28).  The fix belongs in
+Emacs's =src/process.c=.  Until the running Emacs carries it,
+=simple-extras-filter-flag-mode= clears a stuck mark before every command and
+every two seconds; its [[file:extras/doc/simple-extras.org::#h:stuck-process-filter-flag][manual section]] has the details.  Remove the call
+below, and the code behind it, once Emacs is fixed.
+
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-personal-package simple-extras
   :demand t
+  :config
+  ;; Workaround (approved 2026-11-28): see the section's text.
+  (simple-extras-filter-flag-mode)
   :bind
   (("A-C-H-a" . simple-extras-copy-whole-sexp)
    ("A-C-H-f" . simple-extras-delete-whole-sexp)

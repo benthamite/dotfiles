@@ -506,6 +506,30 @@ A server request that enters the debugger or a minibuffer prompt stays parked un
 
 The configuration enables the mode only in the instance that starts the server.
 
+** Stuck process-filter flag
+:PROPERTIES:
+:CUSTOM_ID: h:stuck-process-filter-flag
+:END:
+
+#+findex: simple-extras-filter-flag-mode
+#+findex: simple-extras-filter-flag-clear
+#+findex: simple-extras-filter-flag-load
+#+findex: simple-extras-filter-flag-set-p
+#+findex: simple-extras-filter-flag-reset
+#+vindex: simple-extras-filter-flag-resets
+#+vindex: simple-extras-filter-flag-directory
+#+vindex: simple-extras-filter-flag-module-source
+The global minor mode ~simple-extras-filter-flag-mode~ repairs the damage of a bug in Emacs's C code until Emacs itself is fixed. It is not the fix: that belongs in =src/process.c=, and this section, its tests and its call in the configuration are to be deleted once the running Emacs carries it.
+
+Emacs sets a C flag, =running_asynch_code=, while a process filter or sentinel runs, and clears it only when that function returns normally. A filter left by a non-local exit leaves the flag set for the rest of the session. Emacs does this to itself: when an =emacsclient= request to visit a file arrives while a minibuffer is open, ~server-goto-toplevel~ calls ~top-level~ from inside the server's filter. An error in any filter or sentinel while ~debug-on-error~ is set has the same effect, because Emacs then installs no handler around it.
+
+While the flag is stuck, each time any filter or sentinel runs, whatever it does, Emacs replaces the match data of the command that is waiting with one stale saved copy. A command that keeps a match across a prompt then fails. ~org-priority~ matches the priority cookie, reads a key and replaces the cookie from that match, so it signals "replace-match subexpression does not exist" whenever a process reports during its prompt (2026-11-28). Wrapping timers in ~save-match-data~ does not help, since the replacement happens in C around filters and sentinels.
+
+Lisp can neither read nor clear the flag, so the mode loads a small dynamic module that defines ~simple-extras-filter-flag-set-p~, which returns the flag, and ~simple-extras-filter-flag-reset~, which does what Emacs does when a filter returns: it restores the match data saved with the flag and clears it. ~simple-extras-filter-flag-load~ builds the module from ~simple-extras-filter-flag-module-source~ with =cc= the first time and loads it. The compiled file goes in ~simple-extras-filter-flag-directory~ (by default =simple-extras/= under ~no-littering-var-directory~) under a name that carries a hash of the source and of the Emacs version, so a file that a running Emacs has loaded is never rewritten. The module is only built on macOS. When it cannot be built or loaded, a warning says why and the mode turns itself off.
+
+#+vindex: simple-extras-filter-flag-interval
+With the mode on, ~simple-extras-filter-flag-clear~ runs before every command and every ~simple-extras-filter-flag-interval~ (2) seconds. The timer is an ordinary repeating one: an idle timer fires once per idle period, so a flag that got stuck while Emacs sat idle would stay until the next command. The function resets the flag only when the flag is set and the call comes from the top-level command loop or from a timer that loop runs between commands, which it tells by the outermost Lisp frame. A filter or sentinel that is really running, the command that waits for one and a recursive edit each put a frame of their own outside, and there the flag is left alone: inside a filter it is rightly set. Each reset is logged in =*Messages*= only and counted in ~simple-extras-filter-flag-resets~, so the count says how often the session was hit.
+
 ** Auto-save for new buffers
 :PROPERTIES:
 :CUSTOM_ID: h:auto-save-for-new-buffers

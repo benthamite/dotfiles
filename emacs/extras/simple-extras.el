@@ -1368,5 +1368,228 @@ while the previous probe for the same URL and FUNCTION still runs is dropped."
        (let ((inhibit-message t))
          (message "Skipped `%s': %s did not answer" function url))))))
 
+;;;;; Stuck process-filter flag
+
+;; Emacs sets the C flag `running_asynch_code' while a process filter or
+;; sentinel runs, and clears it only when that function returns normally
+;; (src/process.c, `read_and_dispose_of_process_output' and `exec_sentinel').
+;; A filter left by a non-local exit leaves the flag set for the rest of the
+;; session.  `server-goto-toplevel' does that itself: it calls `top-level'
+;; inside the server's filter when an emacsclient request to visit a file
+;; arrives while a minibuffer is open.  From then on, each time any filter or
+;; sentinel runs, Emacs replaces the match data of whatever command is waiting
+;; with a stale saved copy, and a command that keeps a match across a prompt
+;; fails: `org-priority' signals "replace-match subexpression does not exist"
+;; (2026-11-28).  The fix belongs in process.c.  Lisp can neither read nor
+;; clear the flag, so until the running Emacs carries that fix a small dynamic
+;; module does both, and `simple-extras-filter-flag-mode' clears the flag
+;; whenever it finds it set at top level.  Delete this section, its tests, its
+;; manual section and its call in config.org once Emacs has the fix.
+
+(defconst simple-extras-filter-flag-module-source "\
+/* Read and clear Emacs's `running_asynch_code' flag (src/process.c).  */
+#include <stdbool.h>
+#include <stddef.h>
+#include <emacs-module.h>
+
+int plugin_is_GPL_compatible;
+
+extern bool running_asynch_code;
+extern void restore_search_regs (void);
+
+static emacs_value
+flag_set_p (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
+{
+  (void) nargs; (void) args; (void) data;
+  return env->intern (env, running_asynch_code ? \"t\" : \"nil\");
+}
+
+/* Do what Emacs does when a filter returns: restore the match data it
+   saved, clear the flag.  */
+static emacs_value
+flag_reset (emacs_env *env, ptrdiff_t nargs, emacs_value *args, void *data)
+{
+  (void) nargs; (void) args; (void) data;
+  bool was_set = running_asynch_code;
+  restore_search_regs ();
+  running_asynch_code = false;
+  return env->intern (env, was_set ? \"t\" : \"nil\");
+}
+
+static void
+bind_function (emacs_env *env, const char *name,
+               emacs_value (*function) (emacs_env *, ptrdiff_t, emacs_value *,
+                                        void *),
+               const char *doc)
+{
+  emacs_value args[] = { env->intern (env, name),
+                         env->make_function (env, 0, 0, function, doc, NULL) };
+  env->funcall (env, env->intern (env, \"defalias\"), 2, args);
+}
+
+int
+emacs_module_init (struct emacs_runtime *runtime)
+{
+  if (runtime->size < (ptrdiff_t) sizeof *runtime)
+    return 1;
+  emacs_env *env = runtime->get_environment (runtime);
+  if (env->size < (ptrdiff_t) sizeof *env)
+    return 2;
+  bind_function (env, \"simple-extras-filter-flag-set-p\", flag_set_p,
+                 \"Return t if Emacs believes a process filter or sentinel is \"
+                 \"running.\");
+  bind_function (env, \"simple-extras-filter-flag-reset\", flag_reset,
+                 \"Clear the process-filter flag and restore the match data \"
+                 \"saved with it.\\nReturn t if the flag was set.  This is only \"
+                 \"right at top level:\\nfrom Lisp call \"
+                 \"`simple-extras-filter-flag-clear', which checks that.\");
+  return 0;
+}
+"
+  "C source of the module that reads and clears Emacs's process-filter flag.
+It defines `simple-extras-filter-flag-set-p' and
+`simple-extras-filter-flag-reset'.")
+
+(defvar simple-extras-filter-flag-directory nil
+  "Directory that holds the compiled process-filter flag module.
+When nil, use the directory simple-extras/ in `no-littering-var-directory'.")
+
+(defvar simple-extras-filter-flag-resets 0
+  "Number of times the stuck process-filter flag was cleared in this session.")
+
+(defconst simple-extras-filter-flag-interval 2
+  "Seconds between the checks `simple-extras-filter-flag-mode' makes by timer.")
+
+(defvar simple-extras--filter-flag-timer nil
+  "Timer of `simple-extras-filter-flag-mode'.")
+
+(declare-function simple-extras-filter-flag-set-p "ext:filter-flag-module")
+(declare-function simple-extras-filter-flag-reset "ext:filter-flag-module")
+
+;;;###autoload
+(define-minor-mode simple-extras-filter-flag-mode
+  "Clear Emacs's process-filter flag whenever it is stuck.
+Emacs marks in C that a process filter or sentinel is running, and forgets
+to remove the mark when one is left by a non-local exit.  While the mark
+stays, every filter or sentinel that runs replaces the match data of the
+command that is waiting, so a command that keeps a match across a prompt,
+such as `org-priority', fails.  With this mode on,
+`simple-extras-filter-flag-clear' runs before every command and every
+`simple-extras-filter-flag-interval' seconds, and removes a mark it finds
+at top level.  The timer is not an idle timer, which fires once per idle
+period: a mark set while Emacs sits idle would then stay until the next
+command.  The count of removals is `simple-extras-filter-flag-resets'.
+The mode turns itself off when the module it needs cannot be built or
+loaded."
+  :global t
+  :group 'simple-extras
+  (remove-hook 'pre-command-hook #'simple-extras-filter-flag-clear)
+  (when simple-extras--filter-flag-timer
+    (cancel-timer simple-extras--filter-flag-timer)
+    (setq simple-extras--filter-flag-timer nil))
+  (when simple-extras-filter-flag-mode
+    (if (not (simple-extras-filter-flag-load))
+        (setq simple-extras-filter-flag-mode nil)
+      (add-hook 'pre-command-hook #'simple-extras-filter-flag-clear)
+      (setq simple-extras--filter-flag-timer
+            (run-with-timer simple-extras-filter-flag-interval
+                            simple-extras-filter-flag-interval
+                            #'simple-extras-filter-flag-clear)))))
+
+(defun simple-extras-filter-flag-clear ()
+  "Clear the process-filter flag if it is stuck, and return non-nil if it was.
+The flag is stuck when it is set although no filter or sentinel is running,
+which `simple-extras--filter-flag-at-top-level-p' establishes.  Log each
+removal in *Messages* only."
+  (when (and (simple-extras-filter-flag-set-p)
+             (simple-extras--filter-flag-at-top-level-p))
+    (simple-extras-filter-flag-reset)
+    (cl-incf simple-extras-filter-flag-resets)
+    (let ((inhibit-message t))
+      (message "Cleared Emacs's stuck process-filter flag (%d in this session)"
+               simple-extras-filter-flag-resets))
+    t))
+
+(defun simple-extras--filter-flag-at-top-level-p ()
+  "Return non-nil if no process filter or sentinel can be running now.
+That is so when the outermost Lisp frame is `simple-extras-filter-flag-clear',
+called as a hook of the top-level command loop, or `timer-event-handler',
+called by that loop between commands.  A filter or sentinel, the command
+that waits for one and a recursive edit each put a frame of their own outside
+those."
+  (memq (cadr (car (last (backtrace-frames))))
+        '(simple-extras-filter-flag-clear timer-event-handler)))
+
+(defun simple-extras-filter-flag-load ()
+  "Load the module that reads and clears the process-filter flag.
+Build it first if it is missing.  Return non-nil if its functions are defined
+afterwards; otherwise show a warning that says why and return nil."
+  (or (fboundp 'simple-extras-filter-flag-reset)
+      (simple-extras--filter-flag-try-load)))
+
+(defun simple-extras--filter-flag-try-load ()
+  "Build the module if needed and load it, returning non-nil on success.
+On failure show a warning that says why and return nil."
+  (condition-case err
+      (progn
+        (module-load (simple-extras--filter-flag-module))
+        t)
+    (error
+     (display-warning
+      'simple-extras
+      (format "The process-filter flag module is unavailable: %s"
+              (error-message-string err)))
+     nil)))
+
+(defun simple-extras--filter-flag-module ()
+  "Return the file of the compiled module, compiling it first if it is missing.
+The file's name carries a hash of the source and of the Emacs it is built for.
+A changed source or another Emacs therefore gets a file of its own, and a file
+that a running Emacs has loaded is never rewritten."
+  (let* ((directory (or simple-extras-filter-flag-directory
+                        (file-name-concat no-littering-var-directory
+                                          "simple-extras/")))
+         (id (substring (secure-hash 'sha1
+                                     (concat simple-extras-filter-flag-module-source
+                                             emacs-version system-configuration))
+                        0 12))
+         (file (file-name-concat directory
+                                 (format "filter-flag-%s%s" id module-file-suffix))))
+    (unless (file-exists-p file)
+      (make-directory directory t)
+      (simple-extras--filter-flag-compile file))
+    file))
+
+(defun simple-extras--filter-flag-compile (file)
+  "Compile `simple-extras-filter-flag-module-source' into FILE.
+Compile to a temporary file beside FILE and rename it, so that FILE is never
+seen half written.  Signal an error that quotes the compiler when it fails."
+  (unless (eq system-type 'darwin)
+    (error "The process-filter flag module is only built on macOS"))
+  (let ((source (make-temp-file "filter-flag" nil ".c"
+                                simple-extras-filter-flag-module-source))
+        (output (make-temp-file (file-name-sans-extension file) nil
+                                module-file-suffix)))
+    (unwind-protect
+        (with-temp-buffer
+          (unless (eq 0 (call-process "cc" nil t nil "-shared" "-undefined"
+                                      "dynamic_lookup" "-O1" "-I"
+                                      (simple-extras--filter-flag-include-directory)
+                                      "-o" output source))
+            (error "Compiling the process-filter flag module failed: %s"
+                   (string-trim (buffer-string))))
+          (rename-file output file t))
+      (delete-file source)
+      (when (file-exists-p output)
+        (delete-file output)))))
+
+(defun simple-extras--filter-flag-include-directory ()
+  "Return the directory that holds emacs-module.h for the running Emacs."
+  (or (seq-find (lambda (directory)
+                  (file-exists-p (file-name-concat directory "emacs-module.h")))
+                (list (expand-file-name "../include" data-directory)
+                      (expand-file-name "../../../../include" data-directory)))
+      (error "Cannot find emacs-module.h for this Emacs")))
+
 (provide 'simple-extras)
 ;;; simple-extras.el ends here

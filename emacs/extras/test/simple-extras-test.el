@@ -1228,5 +1228,172 @@ Return the server process."
           (should (eq got 'none)))
       (delete-process server))))
 
+;;;; Stuck process-filter flag
+
+(defvar simple-extras-test--filter-flag-directory nil
+  "Temporary directory that holds the module built for these tests.")
+
+(defmacro simple-extras-test--with-filter-flag (&rest body)
+  "Run BODY with the process-filter flag module loaded, and clear the flag after.
+Skip the test where the module cannot be built."
+  (declare (indent 0) (debug t))
+  `(progn
+     (skip-unless (and (eq system-type 'darwin)
+                       (fboundp 'module-load)
+                       (executable-find "cc")))
+     (let ((simple-extras-filter-flag-directory
+            (or simple-extras-test--filter-flag-directory
+                (setq simple-extras-test--filter-flag-directory
+                      (make-temp-file "filter-flag-test" t))))
+           (simple-extras-filter-flag-resets 0))
+       (should (simple-extras-filter-flag-load))
+       (unwind-protect
+           (progn ,@body)
+         (simple-extras-filter-flag-reset)))))
+
+(defun simple-extras-test--leave-filter-by-throw ()
+  "Leave a process filter by a throw, which is what leaves the flag stuck."
+  (string-match "x" "x")
+  (let (process)
+    (catch 'simple-extras-test--escape
+      (setq process (make-process
+                     :name "escape" :command '("echo" "hi")
+                     :connection-type 'pipe :sentinel #'ignore
+                     :filter (lambda (&rest _)
+                               (throw 'simple-extras-test--escape nil))))
+      (with-timeout (10) (while (accept-process-output process 1))))
+    (with-timeout (10)
+      (while (process-live-p process) (accept-process-output nil 0.05)))))
+
+(defun simple-extras-test--in-filter (function)
+  "Return the value of FUNCTION called from inside a process filter."
+  (let* ((value 'pending)
+         (process (make-process
+                   :name "inside" :command '("echo" "hi")
+                   :connection-type 'pipe :sentinel #'ignore
+                   :filter (lambda (&rest _) (setq value (funcall function))))))
+    (with-timeout (10)
+      (while (eq value 'pending) (accept-process-output process 0.05)))
+    (with-timeout (10)
+      (while (process-live-p process) (accept-process-output nil 0.05)))
+    value))
+
+(defun simple-extras-test--match-data-survives-sentinel-p ()
+  "Return non-nil if match data set now is intact after a sentinel has run.
+The sentinel only records that it ran, and no other process or timer is
+served meanwhile, so only Emacs itself can have replaced the match data."
+  (string-match "\\(m\\)\\(a\\)\\(t\\)\\(c\\)\\(h\\)" "--match")
+  (let* ((before (match-data))
+         (ran nil)
+         (process (make-process
+                   :name "idle" :command '("true")
+                   :connection-type 'pipe :filter #'ignore
+                   :sentinel (lambda (&rest _) (setq ran t)))))
+    (with-timeout (10)
+      (while (not ran) (accept-process-output process 0.05 nil t)))
+    (equal before (match-data))))
+
+(ert-deftest simple-extras-test-filter-flag-is-read-from-c ()
+  "The module reports the flag clear at top level and set inside a filter."
+  (simple-extras-test--with-filter-flag
+    (should-not (simple-extras-filter-flag-set-p))
+    (should (eq t (simple-extras-test--in-filter
+                   #'simple-extras-filter-flag-set-p)))
+    (should-not (simple-extras-filter-flag-set-p))))
+
+(ert-deftest simple-extras-test-filter-flag-sticks-after-a-throw ()
+  "A filter left by a throw leaves the flag set and match data unprotected."
+  (simple-extras-test--with-filter-flag
+    (should (simple-extras-test--match-data-survives-sentinel-p))
+    (simple-extras-test--leave-filter-by-throw)
+    (should (simple-extras-filter-flag-set-p))
+    (should-not (simple-extras-test--match-data-survives-sentinel-p))))
+
+(ert-deftest simple-extras-test-filter-flag-clear-repairs-at-top-level ()
+  "At top level, clearing removes the stuck flag once and protects match data."
+  (simple-extras-test--with-filter-flag
+    (simple-extras-test--leave-filter-by-throw)
+    (cl-letf (((symbol-function 'simple-extras--filter-flag-at-top-level-p)
+               #'always))
+      (should (simple-extras-filter-flag-clear))
+      (should-not (simple-extras-filter-flag-set-p))
+      (should (= simple-extras-filter-flag-resets 1))
+      (should (simple-extras-test--match-data-survives-sentinel-p))
+      (should-not (simple-extras-filter-flag-clear))
+      (should (= simple-extras-filter-flag-resets 1)))))
+
+(ert-deftest simple-extras-test-filter-flag-clear-leaves-a-running-filter-alone ()
+  "Inside a filter the flag is rightly set, and clearing does nothing."
+  (simple-extras-test--with-filter-flag
+    (should (equal '(nil t)
+                   (simple-extras-test--in-filter
+                    (lambda ()
+                      (list (simple-extras-filter-flag-clear)
+                            (simple-extras-filter-flag-set-p))))))
+    (should (= simple-extras-filter-flag-resets 0))))
+
+(ert-deftest simple-extras-test-filter-flag-clear-waits-for-top-level ()
+  "Beneath any other Lisp frame, a stuck flag is left for the next check."
+  (simple-extras-test--with-filter-flag
+    (should-not (simple-extras--filter-flag-at-top-level-p))
+    (simple-extras-test--leave-filter-by-throw)
+    (should-not (simple-extras-filter-flag-clear))
+    (should (simple-extras-filter-flag-set-p))))
+
+(ert-deftest simple-extras-test-filter-flag-module-is-built-once ()
+  "The module is compiled into the directory once and then reused."
+  (simple-extras-test--with-filter-flag
+    (let ((file (simple-extras--filter-flag-module)))
+      (should (file-exists-p file))
+      (should (file-in-directory-p file simple-extras-filter-flag-directory))
+      (cl-letf (((symbol-function 'simple-extras--filter-flag-compile)
+                 (lambda (&rest _) (error "Compiled twice"))))
+        (should (equal file (simple-extras--filter-flag-module)))))))
+
+(ert-deftest simple-extras-test-filter-flag-failed-load-warns ()
+  "A module that cannot be built gives a warning and nil, not an error."
+  (let ((warnings nil))
+    (cl-letf (((symbol-function 'simple-extras--filter-flag-module)
+               (lambda () (error "No compiler")))
+              ((symbol-function 'display-warning)
+               (lambda (_type message &rest _) (push message warnings))))
+      (should-not (simple-extras--filter-flag-try-load))
+      (should (equal (length warnings) 1))
+      (should (string-match-p "No compiler" (car warnings))))))
+
+(ert-deftest simple-extras-test-filter-flag-mode-installs-and-removes-its-checks ()
+  "The mode adds the hook and one timer, and removes both when turned off.
+The timer repeats without waiting for Emacs to be idle."
+  (simple-extras-test--with-filter-flag
+    (let ((pre-command-hook nil)
+          (timer-list nil)
+          (timer-idle-list nil)
+          (simple-extras--filter-flag-timer nil)
+          (simple-extras-filter-flag-mode nil))
+      (simple-extras-filter-flag-mode 1)
+      (simple-extras-filter-flag-mode 1)
+      (should simple-extras-filter-flag-mode)
+      (should (equal pre-command-hook '(simple-extras-filter-flag-clear)))
+      (should (equal timer-list (list simple-extras--filter-flag-timer)))
+      (should-not timer-idle-list)
+      (should (equal (timer--repeat-delay simple-extras--filter-flag-timer)
+                     simple-extras-filter-flag-interval))
+      (simple-extras-filter-flag-mode -1)
+      (should-not pre-command-hook)
+      (should-not timer-list)
+      (should-not simple-extras--filter-flag-timer))))
+
+(ert-deftest simple-extras-test-filter-flag-mode-stays-off-without-the-module ()
+  "When the module cannot be loaded the mode installs nothing and is off."
+  (let ((pre-command-hook nil)
+        (timer-list nil)
+        (simple-extras--filter-flag-timer nil)
+        (simple-extras-filter-flag-mode nil))
+    (cl-letf (((symbol-function 'simple-extras-filter-flag-load) #'ignore))
+      (simple-extras-filter-flag-mode 1)
+      (should-not simple-extras-filter-flag-mode)
+      (should-not pre-command-hook)
+      (should-not timer-list))))
+
 (provide 'simple-extras-test)
 ;;; simple-extras-test.el ends here

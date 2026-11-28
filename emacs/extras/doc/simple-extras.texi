@@ -82,6 +82,7 @@ Functions
 * Server connection queue::
 * Replies to disconnected clients::
 * Server state file::
+* Stuck process-filter flag::
 * Auto-save for new buffers::
 * Keeping credentials out of auto-save files::
 * Miscellaneous utilities::
@@ -442,6 +443,7 @@ The command @code{simple-extras-set-python-virtual-environment} creates a Python
 * Server connection queue::
 * Replies to disconnected clients::
 * Server state file::
+* Stuck process-filter flag::
 * Auto-save for new buffers::
 * Keeping credentials out of auto-save files::
 * Miscellaneous utilities::
@@ -569,6 +571,28 @@ The global minor mode @code{simple-extras-server-state-mode} writes the server's
 A server request that enters the debugger or a minibuffer prompt stays parked until the user answers@comma{} while the rest of Emacs keeps working@comma{} so nothing outside Emacs can ask it what is wrong. Timers still run inside those recursive edits@comma{} so the file names what holds the server. A file that stops being updated means instead that Emacs is blocked in Lisp or a subprocess. The process ID tells the reader whether a server that answers is this Emacs or another instance that took over its socket. The @samp{emacs-server-watchdog} script in the dotfiles @samp{bin} directory reads the file when the server stops answering. Between its runs it compares the garbage-collection counters@comma{} so a server slowed by long collections@comma{} which also stop timers and server requests@comma{} shows up in its samples. @code{simple-extras-server-write-state} swallows its own errors: with @code{debug-on-error} set@comma{} an error in a timer would enter the debugger and park the server itself. Each write schedules the next one before it starts@comma{} so quitting a debugger that opened during a write does not stop the recording: a repeating timer interrupted that way would stay marked as triggered and never fire again.
 
 The configuration enables the mode only in the instance that starts the server.
+
+@node Stuck process-filter flag
+@section Stuck process-filter flag
+
+@findex simple-extras-filter-flag-mode
+@findex simple-extras-filter-flag-clear
+@findex simple-extras-filter-flag-load
+@findex simple-extras-filter-flag-set-p
+@findex simple-extras-filter-flag-reset
+@vindex simple-extras-filter-flag-resets
+@vindex simple-extras-filter-flag-directory
+@vindex simple-extras-filter-flag-module-source
+The global minor mode @code{simple-extras-filter-flag-mode} repairs the damage of a bug in Emacs's C code until Emacs itself is fixed. It is not the fix: that belongs in @samp{src/process.c}@comma{} and this section@comma{} its tests and its call in the configuration are to be deleted once the running Emacs carries it.
+
+Emacs sets a C flag@comma{} @samp{running_asynch_code}@comma{} while a process filter or sentinel runs@comma{} and clears it only when that function returns normally. A filter left by a non-local exit leaves the flag set for the rest of the session. Emacs does this to itself: when an @samp{emacsclient} request to visit a file arrives while a minibuffer is open@comma{} @code{server-goto-toplevel} calls @code{top-level} from inside the server's filter. An error in any filter or sentinel while @code{debug-on-error} is set has the same effect@comma{} because Emacs then installs no handler around it.
+
+While the flag is stuck@comma{} each time any filter or sentinel runs@comma{} whatever it does@comma{} Emacs replaces the match data of the command that is waiting with one stale saved copy. A command that keeps a match across a prompt then fails. @code{org-priority} matches the priority cookie@comma{} reads a key and replaces the cookie from that match@comma{} so it signals ``replace-match subexpression does not exist'' whenever a process reports during its prompt (2026-11-28). Wrapping timers in @code{save-match-data} does not help@comma{} since the replacement happens in C around filters and sentinels.
+
+Lisp can neither read nor clear the flag@comma{} so the mode loads a small dynamic module that defines @code{simple-extras-filter-flag-set-p}@comma{} which returns the flag@comma{} and @code{simple-extras-filter-flag-reset}@comma{} which does what Emacs does when a filter returns: it restores the match data saved with the flag and clears it. @code{simple-extras-filter-flag-load} builds the module from @code{simple-extras-filter-flag-module-source} with @samp{cc} the first time and loads it. The compiled file goes in @code{simple-extras-filter-flag-directory} (by default @samp{simple-extras/} under @code{no-littering-var-directory}) under a name that carries a hash of the source and of the Emacs version@comma{} so a file that a running Emacs has loaded is never rewritten. The module is only built on macOS@. When it cannot be built or loaded@comma{} a warning says why and the mode turns itself off.
+
+@vindex simple-extras-filter-flag-interval
+With the mode on@comma{} @code{simple-extras-filter-flag-clear} runs before every command and every @code{simple-extras-filter-flag-interval} (2) seconds. The timer is an ordinary repeating one: an idle timer fires once per idle period@comma{} so a flag that got stuck while Emacs sat idle would stay until the next command. The function resets the flag only when the flag is set and the call comes from the top-level command loop or from a timer that loop runs between commands@comma{} which it tells by the outermost Lisp frame. A filter or sentinel that is really running@comma{} the command that waits for one and a recursive edit each put a frame of their own outside@comma{} and there the flag is left alone: inside a filter it is rightly set. Each reset is logged in @samp{*Messages*} only and counted in @code{simple-extras-filter-flag-resets}@comma{} so the count says how often the session was hit.
 
 @node Auto-save for new buffers
 @section Auto-save for new buffers

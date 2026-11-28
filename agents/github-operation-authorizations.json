@@ -16,6 +16,22 @@
       "created_at": "2026-10-06T21:20:16.747614+00:00",
       "expires_at": "2026-10-07T01:20:16.747614+00:00",
       "body_sha256": "bb766418e5995d6b2ab7edac54a379f18331818e905c17f5cba5cb0f5c390348"
+    },
+    {
+      "command": "gh repo fork Homebrew/brew --clone=false",
+      "account": "benthamite",
+      "authorization": "Pablo in Claude session 09576721 on 2026-11-28: 'Open the PR' (Homebrew default-prefix env fix)",
+      "created_at": "2026-11-28T21:07:16.874299+00:00",
+      "expires_at": "2026-11-29T01:07:16.874299+00:00",
+      "body_sha256": null
+    },
+    {
+      "command": "gh pr create --repo Homebrew/brew --base main --head benthamite:keep-default-prefix-env --title \"global: keep default prefixes in the environment\" --body-file /Users/pablostafforini/.local/state/brew-pr/body.md",
+      "account": "benthamite",
+      "authorization": "Pablo in Claude session 09576721 on 2026-11-28: 'Open the PR' (Homebrew default-prefix env fix)",
+      "created_at": "2026-11-28T21:07:17.106315+00:00",
+      "expires_at": "2026-11-29T01:07:17.106315+00:00",
+      "body_sha256": "a04b0031d4fa1a1e98b4ca3961a9dc4d354efe983903c2b828cc10806fa0cf37"
     }
   ]
 }

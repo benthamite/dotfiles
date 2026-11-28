@@ -229,17 +229,6 @@ class PersonalUpdatesStateTest(unittest.TestCase):
             ("codex",),
         )
 
-    def test_brew_upgrade_commands_targets_each_fast_lane_package(self):
-        result = self.mod.brew_upgrade_commands(["codex", "extra-tool"])
-
-        self.assertEqual(
-            result,
-            [
-                ["brew", "upgrade", "codex"],
-                ["brew", "upgrade", "extra-tool"],
-            ],
-        )
-
     def test_load_fast_brew_packages_extends_defaults(self):
         class FakePath:
             def exists(self):
@@ -1047,14 +1036,55 @@ class PersonalUpdatesLuluTest(unittest.TestCase):
         self.assertIn("brew_formula/git: its LuLu allow rule would not cover the new version",
                       result["deferred"])
 
-    def test_fast_brew_skips_held_package(self):
+    def fast_args(self, base, dry_run=False):
+        (base / "fast-brew.txt").write_text("yt-dlp\n")
+        return Namespace(log_dir=base / "logs", fast_brew_file=base / "fast-brew.txt",
+                         state_file=base / "state.json", hold_file=base / "holds",
+                         excluded_casks_file=base / "excluded", min_age_days=7, dry_run=dry_run)
+
+    def run_fast_brew(self, observed, lulu_held=frozenset(), state=None):
+        updates = {"brew_formula": [{"name": "yt-dlp", "installed": "0", "available": "1"}],
+                   "brew_cask": [{"name": "codex", "installed": "0", "available": "1"}]}
         with tempfile.TemporaryDirectory() as directory:
             base = pathlib.Path(directory)
-            args = Namespace(log_dir=base / "logs", fast_brew_file=base / "fast-brew.txt",
-                             dry_run=False)
-            with patch.object(self.mod, "upgrade_fast_brew") as upgrade:
-                self.mod.command_fast_brew(args, lulu_held={"codex"})
-        upgrade.assert_called_once_with([])
+            args = self.fast_args(base)
+            if state:
+                args.state_file.write_text(json.dumps(state))
+            with patch.object(self.mod, "brew_outdated", return_value=updates), \
+                 patch.object(self.mod, "observe_artifacts", return_value=observed), \
+                 patch.object(self.mod, "upgrade_brew") as upgrade, patch.object(sys, "stderr"):
+                self.mod.command_fast_brew(args, now=self.now, lulu_held=lulu_held)
+            log = "".join(path.read_text() for path in args.log_dir.iterdir())
+        return upgrade, log
+
+    def test_fast_brew_skips_held_package(self):
+        observed = {"brew_formula": {"yt-dlp": {"name": "yt-dlp", "available": "1", "artifact": "y"}},
+                    "brew_cask": {"codex": {"name": "codex", "available": "1", "artifact": "c"}}}
+        upgrade, _log = self.run_fast_brew(observed, lulu_held={"codex"})
+        self.assertEqual(upgrade.call_args[0][0], {"brew_formula": ["yt-dlp"]})
+
+    def test_fast_brew_exempts_only_the_package_not_what_it_brings(self):
+        # Regression (2026-11-28): upgrading yt-dlp by name installed
+        # curl-impersonate half a day after its release, unaged.
+        aged = "2026-05-01T00:00:00+00:00"
+        observed = {"brew_formula": {
+            "yt-dlp": {"name": "yt-dlp", "available": "1", "artifact": "y",
+                       "pending_deps": ["brew_formula/curl-impersonate", "brew_formula/lz4"]},
+            "curl-impersonate": {"name": "curl-impersonate", "available": "1", "artifact": "ci", "pending_deps": []},
+            "lz4": {"name": "lz4", "available": "1", "artifact": "l", "pending_deps": []}}, "brew_cask": {}}
+        aged_lz4 = {"observations": {"brew_formula": {"lz4": {**observed["brew_formula"]["lz4"], "first_seen": aged}}}}
+        upgrade, log = self.run_fast_brew(observed, lulu_held={"codex"}, state=aged_lz4)
+        upgrade.assert_not_called()
+        self.assertIn("fast brew deferred brew_formula/yt-dlp: dependencies brew_formula/curl-impersonate "
+                      "are unchecked or have not completed the waiting period", log)
+        aged_both = {"observations": {"brew_formula": {
+            name: {**observed["brew_formula"][name], "first_seen": aged} for name in ("lz4", "curl-impersonate")}}}
+        upgrade, log = self.run_fast_brew(observed, lulu_held={"codex"}, state=aged_both)
+        eligible, allowed = upgrade.call_args[0]
+        self.assertEqual(eligible, {"brew_formula": ["yt-dlp"]})
+        # The fresh yt-dlp release itself is allowed; the guard checks the rest.
+        self.assertEqual(sorted(allowed["brew_formula"]), ["curl-impersonate", "lz4", "yt-dlp"])
+        self.assertIn("fast brew upgraded yt-dlp", log)
 
     def test_uncovered_packages_are_read_from_the_check(self):
         check = subprocess.CompletedProcess([], 1, stdout="/opt/homebrew/Cellar/git\n"

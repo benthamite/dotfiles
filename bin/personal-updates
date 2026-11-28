@@ -569,15 +569,6 @@ def brew_upgrade_commands_for_eligible(eligible):
     return commands
 
 
-def brew_upgrade_commands(packages):
-    return [["brew", "upgrade", package] for package in packages]
-
-
-def upgrade_fast_brew(packages):
-    for command in brew_upgrade_commands(packages):
-        run(command)
-
-
 def append_log(log_dir, message):
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / f"{now_utc().date().isoformat()}.log"
@@ -1200,14 +1191,68 @@ def command_fast(args):
     append_log(args.log_dir, "fast lane installed recommended macOS updates")
 
 
-def command_fast_brew(args, lulu_held=frozenset()):
-    packages = [name for name in load_fast_brew_packages(args.fast_brew_file)
-                if name not in lulu_held]
-    if args.dry_run:
-        print(json.dumps(packages, indent=2, sort_keys=True))
+def fast_lane_selection(packages, updates, observations, allowed, links, bottle_files):
+    """Which outdated fast-track packages go now, and the artifacts the guard may install.
+
+    A fast-track package's own release is exempt from the waiting period;
+    everything its upgrade brings with it is not. A bare `brew upgrade' used
+    to install whatever dependencies it pulled in (2026-11-28: yt-dlp brought
+    curl-impersonate half a day after its release, and lz4, zstd and certifi
+    before their seven days). Returns (eligible, allowed, deferral reasons)."""
+    allowed = {kind: dict(entries) for kind, entries in allowed.items()}
+    candidates, deferred = {}, []
+    for kind in KINDS:
+        for update in updates.get(kind, []):
+            name = update["name"]
+            if name not in packages:
+                continue
+            observed = observations.get(kind, {}).get(name, {})
+            if not observed.get("artifact"):
+                deferred.append(f"{kind}/{name}: artifact is unchecked")
+                continue
+            candidates.setdefault(kind, []).append(name)
+            allowed[kind][observed["name"]] = observed
+    eligible = {}
+    for kind, names in candidates.items():
+        for name in sorted(names):
+            blockers = dependency_blockers(kind, name, observations, allowed)
+            if blockers:
+                deferred.append(f"{kind}/{name}: dependencies {', '.join(blockers)} are unchecked "
+                                "or have not completed the waiting period")
+            else:
+                eligible.setdefault(kind, []).append(name)
+    eligible, stranding = library_holds(eligible, observations, links, bottle_files)
+    deferred.extend(stranding)
+    return {kind: names for kind, names in eligible.items() if names}, allowed, deferred
+
+
+def command_fast_brew(args, now=None, lulu_held=frozenset()):
+    now = now or now_utc()
+    packages = {name for name in load_fast_brew_packages(args.fast_brew_file) if name not in lulu_held}
+    updates = brew_outdated(refresh=False)
+    updates = {kind: [update for update in items if update["name"] in packages]
+               for kind, items in updates.items()}
+    if not any(updates.values()):
+        if args.dry_run:
+            print(json.dumps({"eligible": {}, "deferred": []}, indent=2, sort_keys=True))
+        else:
+            append_log(args.log_dir, "fast brew found nothing outdated")
         return
-    upgrade_fast_brew(packages)
-    append_log(args.log_dir, f"fast brew upgraded {', '.join(packages)}")
+    state = load_json(args.state_file, {})
+    observations = merge_observations(state.get("observations", {}), observe_artifacts(updates), now)
+    allowed = age_qualified_artifacts(observations, args.min_age_days, now,
+                                      load_holds(args.hold_file), load_excluded_casks(args.excluded_casks_file))
+    eligible, allowed, deferred = fast_lane_selection(
+        packages, updates, observations, allowed, installed_linkage(), new_bottle_files)
+    if args.dry_run:
+        print(json.dumps({"eligible": eligible, "deferred": deferred}, indent=2, sort_keys=True))
+        return
+    for reason in deferred:
+        append_log(args.log_dir, f"fast brew deferred {reason}")
+        print(f"Fast-track update deferred: {reason}", file=sys.stderr)
+    if eligible:
+        upgrade_brew(eligible, allowed)
+        append_log(args.log_dir, f"fast brew upgraded {', '.join(n for names in eligible.values() for n in names)}")
 
 
 def build_parser():
@@ -1244,7 +1289,9 @@ def build_parser():
 
     subparsers.add_parser("fast")
 
-    fast_brew = subparsers.add_parser("fast-brew")
+    fast_brew = subparsers.add_parser(
+        "fast-brew", help="upgrade fast-track packages now; what they bring with them must still have aged")
+    fast_brew.add_argument("--min-age-days", type=int, default=DEFAULT_MIN_AGE_DAYS)
     fast_brew.add_argument("--dry-run", action="store_true")
     return parser
 

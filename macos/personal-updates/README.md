@@ -124,6 +124,12 @@ taps it would read the same GitHub data.
 Claude Code uses its native installer and updater, outside Homebrew.
 The fast lane for Codex, additional entries in `fast-brew.txt`,
 the macOS update lane, and the existing hold/exclusion files retain their roles.
+The fast lane exempts only the listed package's own release from the waiting
+period. It upgrades through the same guard as the delayed lane: every
+dependency the upgrade brings must be age-qualified, and the library check
+above applies, so a fast-track package waits while what it needs is younger
+than seven days. Until 28 Nov 2026 it ran a bare `brew upgrade`, and upgrading
+yt-dlp installed curl-impersonate half a day after its release.
 The delayed lane does not prevent applications from using their own updaters.
 
 Codex updates do not wait for running sessions to exit. Normal shell and Emacs

@@ -1,4 +1,5 @@
-# Additional fast-track Homebrew packages. Defaults already include:
+# Additional fast-track Homebrew packages: their own new releases skip the 7-day wait;
+# the dependencies they bring still wait. Defaults already include:
 # codex
 # Claude Code uses its native updater instead of Homebrew.
 # yt-dlp breaks when YouTube changes its player (n-challenge) and only a new release fixes it;

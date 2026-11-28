@@ -33,6 +33,12 @@ uv pip check --no-config --python "$HOME/.local/share/paper-fetch/venv/bin/pytho
 The same install command updates an existing environment from the pins; it does
 not recreate it. Verify the canonical `bin/paper-fetch` command afterward.
 
+`paper-fetch browse` also needs Playwright's Chromium build matching the pinned
+`playwright` (build 1255 for 1.65.2), installed once with
+`~/.local/share/paper-fetch/venv/bin/playwright install chromium` into
+`~/Library/Caches/ms-playwright`. `paper-fetch browse --preflight` checks the
+import, the browser build and the state directory without launching anything.
+
 The shared HTTP client verifies TLS with the pinned `certifi` CA bundle by
 default. Explicit `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, then `SSL_CERT_FILE`
 settings retain their existing precedence. This avoids silently selecting an
@@ -141,27 +147,29 @@ browser session). `/search` sits behind DDoS-Guard and answers a CLI with a
 (`aa_derived_mirror_metadata` torrents) is hundreds of gigabytes; only the
 Z-Library part is indexed locally (the `zlib-index` route).
 
-So Anna's search runs in Chrome, and the CLI consumes the saved page:
+So Anna's search runs in a browser, and the CLI consumes the saved page:
 
 1. `book-candidates` exits 2 (`needs-browser`) when nothing else was found, or
    5 with candidates from LibGen. Either way `annas_browser_search` holds `url`,
    `snippet`, `save_as` and `rerun_with`.
-2. In a new tab you created, open `url`. The DDoS-Guard check clears on its own
-   in about ten seconds; wait until the title ends in "Search - Anna's Archive".
-3. Evaluate `snippet` in that tab. It re-fetches the page (server HTML, without
-   the "Recent downloads" links the page's JavaScript adds) and saves it as
-   `save_as` in `~/Downloads`. Confirm the file exists.
-4. Rerun `book-candidates` with the same target, a new `--out`, and
-   `rerun_with` (`--annas-search-html FILE`). The page must be for the same
-   query; its results join the inventory as `annas-archive` observations.
+2. Run `paper-fetch browse --annas-search QUERY --out DIR` with the same query.
+   It opens the search in paper-fetch's own headless Chromium (never Pablo's
+   Chrome), waits for DDoS-Guard to clear, and saves the server HTML as
+   `DIR/<save name>`; the JSON gives the file and the `--annas-search-html`
+   argument. A CAPTCHA makes it report `needs-person` instead; it never solves
+   one. It needs no TTY, so scheduled jobs can run it.
+3. Rerun `book-candidates` with the same target, a new `--out`, and
+   `--annas-search-html FILE`. The page must be for the same query; its
+   results join the inventory as `annas-archive` observations.
 
-Chrome allows one automatic download per tab. A second save in the same tab is
-dropped silently, so use a fresh tab for each search (or have Pablo allow
-automatic downloads for that Anna's host once). When the saved page says "No
-files found", Anna's attempt carries `incomplete`: its own page warns that this
-can be a slow-search artifact, and the list below it holds only partial
-matches. Reload in a new tab and save again before treating the search as
-exhaustive.
+When `browse` reports `needs-person`, an interactive session can still do step 2
+by hand: in a new Chrome tab you created, open `url`, wait until the title ends
+in "Search - Anna's Archive", and evaluate `snippet`, which saves the page as
+`save_as` in `~/Downloads`. Chrome allows one automatic download per tab, so use
+a fresh tab for each search. When the saved page says "No files found", Anna's
+attempt carries `incomplete`: its own page warns that this can be a slow-search
+artifact, and the list below it holds only partial matches. Search again before
+treating the search as exhaustive.
 
 ## Register an independently obtained file
 

@@ -97,6 +97,22 @@ or key missing or invalid; only Pablo can fix it, so a scheduled run fails);
 caller may record a work as unobtainable only on `unavailable`, which means every
 route answered and none has it.
 
+`paper-fetch browse [JOBS...] --out DIR` runs pending browser jobs (by default
+those in `~/.cache/paper-fetch/jobs`) in paper-fetch's own headless Chromium,
+with its own profile in `~/.local/state/paper-fetch/browser/`, never Pablo's
+Chrome; one run at a time, under a lock. It clears DDoS-Guard and Cloudflare,
+fetches Anna's slow partner copies and SciDB's embedded copies (no fast
+downloads spent), verifies and installs each file, and reports per job `ok`,
+`needs-person` (a CAPTCHA; it never solves one), `unavailable`, `transient` or
+`quota` (only a fast download serves that md5). Each job's result is written
+beside it as `JOB.browse.json`; jobs recorded `ok` or `unavailable` are skipped
+unless `--retry`. It needs no TTY or Emacs, and `--preflight` is its launchd
+preflight (dependency `automation-browser`). `--annas-search QUERY` saves Anna's
+search page for `book-candidates`. Only `needs-person` jobs go to an interactive
+session (the `download-paper` skill's Chrome steps). `collect` attributes Anna's
+partner downloads by the md5 in their filename, and a file must hash to the md5
+it was requested by.
+
 Every fast download is counted in `~/.local/state/paper-fetch/ledger.json`,
 under a lock shared by every `paper-fetch` process on the Mac. A scheduled job
 passes `--budget-group NAME` (or sets `PAPER_FETCH_BUDGET_GROUP`), and the tool

@@ -18,9 +18,9 @@ Route order for a paper (DOI, URL or title):
    non-browser clients; attempted anyway because the guard is not permanent.
 5. Browser job: every URL that answered with a challenge page (PhilPapers,
    PhilArchive, Anna's Archive HTML) is written to a job file with a JavaScript
-   snippet that a real, user-driven Chrome session executes. The snippet fetches
-   each URL from inside the cleared origin and saves it through an ordinary
-   browser download; ``collect`` then verifies and installs the files.
+   snippet. ``paper-fetch browse`` (``paper_fetch_browse.py``) runs the job in
+   paper-fetch's own headless Chromium; an interactive Chrome session can run
+   the snippet instead, and ``collect`` then verifies and installs the files.
 
 The Anna's Archive secret key is read from ``ANNAS_SECRET_KEY`` or the
 ``annas-archive`` item in the Tlon 1Password Automation vault once per process,
@@ -1511,8 +1511,11 @@ class Verification:
     title_match: float
     doi_found: bool
     text_available: bool
-    verdict: str  # verified | unverified-no-text | mismatch | not-pdf
+    verdict: str  # verified | unverified-no-text | unverified-no-metadata | mismatch | not-pdf
     excerpt: str = ""
+    title_phrase: bool = False  # the whole title (or its main part) appears near the start of the text
+    author_found: bool = False
+    md5_match: bool | None = None  # None when no md5 was expected
 
     def to_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -1540,7 +1543,53 @@ def pdf_pages(path: Path) -> int:
     return int(match.group(1)) if match else 0
 
 
-def verify_pdf(path: Path, work: Work | None) -> Verification:
+def file_md5(path: Path) -> str:
+    digest = hashlib.md5()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _phrase_text(text: str) -> str:
+    """TEXT lowercased to ASCII words separated by single spaces, line-break hyphens joined."""
+    joined = re.sub(r"(\w)-\s*\n\s*(\w)", r"\1\2", _ascii(text))
+    return " ".join(re.findall(r"[a-z0-9]+", joined.lower()))
+
+
+# How far into the extracted text (in phrase-normalised characters) a title phrase
+# counts: the title page, not a later citation of a similarly named work.
+TITLE_PHRASE_WINDOW = 4000
+# Share of title words that verifies a file by itself, for titles of at least
+# TITLE_RATIO_MIN_WORDS significant words. Shorter titles, or a lower share, also
+# need an author's surname: two common words of a three-word title matched an
+# unrelated paper (28 Nov 2026: a "Nuclear Winter" news piece passed as "More
+# average utilitarianisms" at 0.67).
+TITLE_RATIO_ALONE = 0.85
+TITLE_RATIO_MIN_WORDS = 4
+TITLE_RATIO_WITH_AUTHOR = 0.6
+
+
+def _title_phrase_found(title: str, text: str) -> bool:
+    head = _phrase_text(text)[:TITLE_PHRASE_WINDOW]
+    candidates = [_phrase_text(title)]
+    main = re.split(r"[:?!.]", title, maxsplit=1)[0]
+    if len(_title_tokens(main)) >= 2:
+        candidates.append(_phrase_text(main))
+    return any(phrase and re.search(rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])", head) for phrase in candidates)
+
+
+def _author_found(authors: Iterable[str], lowered: str) -> bool:
+    for author in list(authors)[:3]:
+        surname = author.split(",")[0] if "," in author else (author.split() or [""])[-1]
+        token = _ascii(surname).lower().strip()
+        if len(token) > 2 and re.search(rf"(?<![a-z]){re.escape(token)}(?![a-z])", lowered):
+            return True
+    return False
+
+
+def verify_pdf(path: Path, work: Work | None, md5: str = "") -> Verification:
+    """Whether PATH is a PDF of WORK. With MD5 (the file Anna's or LibGen named), the file must hash to it."""
     data = b""
     if path.exists():
         with path.open("rb") as stream:
@@ -1548,26 +1597,34 @@ def verify_pdf(path: Path, work: Work | None) -> Verification:
     size = path.stat().st_size if path.exists() else 0
     if data[:5] != b"%PDF-" or size < 2000:
         return Verification(False, size, 0, 0.0, False, False, "not-pdf")
+    md5_match = file_md5(path) == md5.lower() if md5 else None
     text = pdf_text(path)
     flat = re.sub(r"\s+", " ", text)
     text_available = len(re.findall(r"[A-Za-z]{3,}", flat)) > 40
     excerpt = flat[:240]
+    if md5_match is False:
+        return Verification(True, size, pdf_pages(path), 0.0, False, text_available, "mismatch", excerpt,
+                            md5_match=False)
     if work is None or (not work.title and not work.doi):
         return Verification(True, size, pdf_pages(path), 0.0, False, text_available,
-                            "unverified-no-metadata", excerpt)
+                            "unverified-no-metadata", excerpt, md5_match=md5_match)
     tokens = _title_tokens(work.title)
     lowered = _ascii(flat).lower()
     hits = sum(1 for tok in tokens if tok in lowered)
     ratio = hits / len(tokens) if tokens else 0.0
     doi_found = bool(work.doi) and work.doi.lower() in lowered
+    phrase = bool(work.title) and _title_phrase_found(work.title, text)
+    author = _author_found(work.authors or [], lowered)
     if not text_available:
         verdict = "unverified-no-text"
-    elif doi_found or ratio >= 0.6:
+    elif (doi_found or phrase
+          or (ratio >= TITLE_RATIO_ALONE and len(tokens) >= TITLE_RATIO_MIN_WORDS)
+          or (ratio >= TITLE_RATIO_WITH_AUTHOR and author)):
         verdict = "verified"
     else:
         verdict = "mismatch"
     return Verification(True, size, pdf_pages(path), round(ratio, 2), doi_found,
-                        text_available, verdict, excerpt)
+                        text_available, verdict, excerpt, phrase, author, md5_match)
 
 
 # ---------------------------------------------------------------------------
@@ -1665,20 +1722,81 @@ def load_browser_job(path: Path) -> BrowserJob:
     return job
 
 
-def collect_browser_downloads(job: BrowserJob, out_dir: Path, name: str = "") -> dict[str, Any]:
-    """Verify and install files the browser saved for this job token."""
-    downloads = Path(job.downloads_dir)
+# Anna's slow partner downloads are saved under the partner's filename, which ends
+# "-- <md5> -- Anna's Archive.pdf" (curly or straight apostrophe) and names the DOI as
+# "doi 10_1093_analys_42_2_65".
+PARTNER_FILE_GLOB = "*Anna*Archive*.pdf"
+PARTNER_MD5_RE = re.compile(r"(?<![0-9a-f])([0-9a-f]{32})(?![0-9a-f])")
+
+
+def partner_file_md5(name: str) -> str:
+    """The md5 an Anna's partner filename embeds ('' if none or several)."""
+    found = set(PARTNER_MD5_RE.findall(name.lower()))
+    return found.pop() if len(found) == 1 else ""
+
+
+def _doi_token(doi: str) -> str:
+    return re.sub(r"[^a-z0-9]", "_", doi.lower())
+
+
+def job_item_md5(item: dict) -> str:
+    """The md5 an item's URL names (an Anna's /md5/ page), or ''."""
+    match = re.search(r"/md5/([0-9a-f]{32})(?:[/?#]|$)", item.get("url", ""), re.I)
+    return match.group(1).lower() if item.get("kind") == "md5" and match else ""
+
+
+def match_job_downloads(job: BrowserJob, downloads: Path,
+                        resolved_md5s: Iterable[str] = ()) -> tuple[list[tuple[Path, str]], list[dict]]:
+    """Files in DOWNLOADS that belong to JOB, each with the md5 it must hash to ('' if unknown).
+
+    A file belongs to the job when it carries the job's token (a snippet download), or when it is
+    an Anna's partner download whose embedded md5 is one the job asked for (an /md5/ item, or one a
+    browser resolved from a SciDB item: RESOLVED_MD5S). A partner file that names the job's DOI but
+    an md5 the job never saw is accepted only when it is the only such md5; several are refused as
+    ambiguous. Modification times are never evidence: in a batch they attributed one job's file to
+    another (28 Nov 2026). Returns (matches, refusals)."""
+    items = {item["i"]: item for group in job.origins for item in group["items"]}
+    md5s = {m for m in (job_item_md5(item) for item in items.values()) if m} | {m.lower() for m in resolved_md5s if m}
+    matches: list[tuple[Path, str]] = []
+    refusals: list[dict] = []
+    for path in sorted(downloads.glob(f"{DOWNLOAD_PREFIX}-{job.token}-*.pdf")):
+        index = re.search(rf"-{re.escape(job.token)}-(\d+)\.pdf$", path.name)
+        item = items.get(int(index.group(1))) if index else None
+        matches.append((path, job_item_md5(item) if item else ""))
+    doi = _doi_token(job.work.get("doi") or "")
+    by_doi: dict[str, list[Path]] = {}
+    seen: set[str] = set()
+    for path in sorted(downloads.glob(PARTNER_FILE_GLOB)):
+        md5 = partner_file_md5(path.name)
+        if not md5:
+            continue
+        if md5 in md5s:
+            if md5 not in seen:  # a second copy ("... (1).pdf") of the same file adds nothing
+                matches.append((path, md5))
+                seen.add(md5)
+        elif doi and f"doi {doi} " in path.name.lower().replace("\u2019", "'") + " ":
+            by_doi.setdefault(md5, []).append(path)
+    if len(by_doi) == 1:
+        md5, paths = next(iter(by_doi.items()))
+        matches.append((paths[0], md5))
+    elif by_doi:
+        for md5, paths in by_doi.items():
+            refusals.append({"downloaded": str(paths[0]), "refused": "ambiguous",
+                             "reason": f"{len(by_doi)} different partner files name this DOI"})
+    return matches, refusals
+
+
+def collect_browser_downloads(job: BrowserJob, out_dir: Path, name: str = "", *,
+                              downloads: Path | None = None, resolved_md5s: Iterable[str] = ()) -> dict[str, Any]:
+    """Verify and install the file the browser saved for this job (see match_job_downloads)."""
+    downloads = downloads or Path(job.downloads_dir)
     work = Work(**{k: v for k, v in job.work.items() if k in Work.__dataclass_fields__})
-    candidates = sorted(downloads.glob(f"{DOWNLOAD_PREFIX}-{job.token}-*.pdf"))
-    created = Path(job.path).stat().st_mtime if job.path and Path(job.path).exists() else 0
-    for partner_file in downloads.glob("*Anna*Archive*.pdf"):
-        if partner_file.stat().st_mtime >= created - 5 and partner_file not in candidates:
-            candidates.append(partner_file)
-    results = []
+    matches, refusals = match_job_downloads(job, downloads, resolved_md5s)
+    results: list[dict] = list(refusals)
     installed = None
-    for candidate in candidates:
-        verification = verify_pdf(candidate, work)
-        entry = {"downloaded": str(candidate), "verification": verification.to_dict()}
+    for candidate, md5 in matches:
+        verification = verify_pdf(candidate, work, md5=md5)
+        entry = {"downloaded": str(candidate), "expected_md5": md5, "verification": verification.to_dict()}
         if verification.verdict in ("verified", "unverified-no-text", "unverified-no-metadata") and installed is None:
             installed = install_pdf(candidate, out_dir, name or work.slug())
             entry["installed"] = str(installed)
@@ -1688,9 +1806,12 @@ def collect_browser_downloads(job: BrowserJob, out_dir: Path, name: str = "") ->
     status = "ok" if installed else ("mismatch" if results else "no-downloads")
     message = ""
     if status == "no-downloads":
-        message = (f"No {DOWNLOAD_PREFIX}-{job.token}-*.pdf in {downloads}. Either the snippet has not run on "
-                   "that origin yet, or Chrome blocked the download: it allows one automatic download per site, "
-                   "then needs the 'Automatic downloads' permission for that origin (one-time, per site).")
+        message = (f"No {DOWNLOAD_PREFIX}-{job.token}-*.pdf, and no Anna's partner file naming one of the job's md5s, "
+                   f"in {downloads}. Either the browser step has not run yet, or Chrome blocked the download: it "
+                   "allows one automatic download per site, then needs the 'Automatic downloads' permission for "
+                   "that origin (one-time, per site).")
+    elif refusals and not installed:
+        message = "Several partner files name this work's DOI with different md5s; none was installed."
     return {"status": status, "file": str(installed) if installed else "", "job": job.path,
             "results": results, "message": message}
 

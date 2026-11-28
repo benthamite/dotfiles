@@ -3,6 +3,7 @@
 
     paper-fetch get IDENT [--out DIR] [--name STEM] [--author NAME] [--md5 MD5] [--budget-group NAME] [--json]
     paper-fetch collect JOB.json [--out DIR] [--name STEM] [--json]
+    paper-fetch browse [JOB.json | JOBDIR ...] [--out DIR] [--limit N] [--retry] [--annas-search QUERY] [--preflight]
     paper-fetch book-candidates --target TARGET.json --out CANDIDATES.json [--annas-search-html FILE]
     paper-fetch book-register CANDIDATES.json --file LOCAL.pdf --source URL --out NEW.json
     paper-fetch book-stage CANDIDATES.json --md5 MD5 --out DIR [--file LOCAL.pdf] [--budget-group NAME]
@@ -18,8 +19,13 @@
 Anna's Archive fast-download API, SciDB) and stages the verified PDF under
 --out. When the only remaining copies sit behind a browser bot challenge it
 writes a browser job (JSON plus a JavaScript snippet per origin) and exits with
-status `needs-browser`; a real Chrome session runs the snippet on that origin,
-the files land in ~/Downloads, and `collect` verifies and installs them.
+status `needs-browser`. `browse` runs pending jobs in paper-fetch's own headless
+Chromium (never Pablo's Chrome; profile under ~/.local/state/paper-fetch/browser),
+then verifies and installs each file; it reports per job ok, needs-person (a
+CAPTCHA), unavailable, transient or quota (only a fast download serves the md5),
+and writes JOB.browse.json beside each job. A job with an ok or unavailable record
+is not run again without --retry. It spends no Anna's fast downloads.
+`collect` installs files from an interactive Chrome run of the job's snippet.
 
 Book commands return JSON. Discovery/staging/inspection require review, never
 approve a book. See agents/bibliography-policy.md and docs/book-acquisition.md.
@@ -158,6 +164,44 @@ def cmd_collect(args: argparse.Namespace) -> int:
     return EXIT_CODES.get(result["status"], 1)
 
 
+def browse_module():
+    """The automation-browser runner, loaded only by `browse` (it needs Playwright)."""
+    spec = importlib.util.spec_from_file_location("paper_fetch_browse", _LIB_FILE.with_name("paper_fetch_browse.py"))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["paper_fetch_browse"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def cmd_browse(args: argparse.Namespace) -> int:
+    browse = browse_module()
+    if args.preflight:
+        problems = browse.preflight()
+        print(json.dumps({"status": "error" if problems else "ok", "problems": problems}, indent=2))
+        return 1 if problems else 0
+    paths = [Path(p).expanduser() for p in args.jobs] or ([Path(DEFAULT_JOBS)] if not args.annas_search else [])
+    missing = [str(p) for p in paths if not p.exists()]
+    if missing:
+        raise pf.PaperFetchError(f"No such job file or directory: {', '.join(missing)}")
+    try:
+        report = browse.browse(paths, Path(args.out).expanduser(), log=log, limit=args.limit, retry=args.retry,
+                               lock_wait=args.lock_wait, searches=args.annas_search or [],
+                               annas_host=args.annas_host or "", name=args.name or "")
+    except browse.BrowserBusy as exc:
+        print(json.dumps({"status": "transient", "message": str(exc)}, indent=2))
+        return EXIT_CODES["transient"]
+    if args.json:
+        print(json.dumps(report, indent=1))
+    else:
+        for entry in report["jobs"]:
+            print(f"{entry['status']}: {Path(entry['job']).name} {(entry['work'].get('title') or '')[:60]}"
+                  + (f" -> {entry['file']}" if entry["file"] else ""))
+        for entry in report["searches"]:
+            print(f"{entry['status']}: search {entry['query']!r}" + (f" -> {entry['file']}" if entry.get("file") else ""))
+        print("counts: " + (", ".join(f"{k} {v}" for k, v in report.get("counts", {}).items()) or "nothing pending"))
+    return 0
+
+
 def cmd_quota(args: argparse.Namespace) -> int:
     print(json.dumps({"status": "ok", **pf.QuotaLedger().report()}, indent=2))
     return 0
@@ -293,6 +337,21 @@ def main(argv: list[str] | None = None) -> int:
     collect.add_argument("--out", default=str(DEFAULT_OUT))
     collect.add_argument("--json", action="store_true")
     collect.set_defaults(func=cmd_collect)
+
+    browse = sub.add_parser("browse", help="run pending browser jobs in paper-fetch's own headless Chromium")
+    browse.add_argument("jobs", nargs="*", help=f"job files or directories (default {DEFAULT_JOBS})")
+    browse.add_argument("--out", default=str(DEFAULT_OUT), help="where verified PDFs are installed")
+    browse.add_argument("--name", help="file stem for the installed PDF (one job only)")
+    browse.add_argument("--limit", type=int, default=0, help="run at most N pending jobs, newest first")
+    browse.add_argument("--retry", action="store_true", help="rerun jobs already recorded ok or unavailable")
+    browse.add_argument("--annas-search", action="append", metavar="QUERY",
+                        help="save Anna's search page for QUERY under --out (for book-candidates --annas-search-html)")
+    browse.add_argument("--lock-wait", type=float, default=3600,
+                        help="seconds to wait for another browse to release the profile (default 3600)")
+    browse.add_argument("--preflight", action="store_true",
+                        help="check the runtime, browser build and state directory only (no browser, no network)")
+    browse.add_argument("--json", action="store_true")
+    browse.set_defaults(func=cmd_browse)
 
     quota = sub.add_parser("quota", help="print fast downloads used per budget group and Anna's last-known count")
     quota.set_defaults(func=cmd_quota)

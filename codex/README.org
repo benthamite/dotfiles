@@ -841,10 +841,11 @@ processing stay in Emacs. The skill has no separate downloader or BibTeX writer.
 The =download-paper= workflow obtains one paper PDF by DOI, URL, arXiv id,
 md5 or title through =bin/paper-fetch=, the single paper-acquisition tool
 (shared logic in =lib/python/paper_fetch.py=). The tool exhausts every route
-that works from a shell and verifies the file's identity; the skill adds the
-one step the tool cannot take, a real Chrome session for hosts behind a bot
-challenge, and the exact order that step needs. For Anna's Archive SciDB
-records it clicks the page's Download link and falls back to the page's
+that works from a shell and verifies the file's identity. Hosts behind a bot challenge get a browser
+job, which =paper-fetch browse= runs in the tool's own headless Chromium; the
+skill drives a real Chrome session only for jobs it reports as =needs-person=
+(a CAPTCHA), in the exact order that step needs. For Anna's Archive SciDB
+records it then clicks the page's Download link and falls back to the page's
 Sci-Hub link when the partner server cannot serve the file. It reports the
 tool's status taxonomy verbatim and hands a staged file to =add-bib-entry= for
 attachment. Its browser step loads =chrome-use= and uses Claude in Chrome, the
@@ -858,7 +859,8 @@ lapsed membership or bad key (=blocked=) apart from a genuine =unavailable=;
 fast downloads are counted in a ledger shared by every process, and jobs given
 =--budget-group= cannot overspend their allowance (=paper-fetch quota=).
 Anna's Archive's only API is the member fast-download endpoint, which takes an
-md5; it has no search API, so its book search runs in Chrome and
+md5; it has no search API, so its book search runs in a browser (=paper-fetch
+browse --annas-search=) and
 =paper-fetch book-candidates --annas-search-html= consumes the saved page, while
 LibGen's unchallenged search covers the CLI.
 Before attachment it stores the verified document language; PDF processing keeps

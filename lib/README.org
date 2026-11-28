@@ -16,14 +16,21 @@ Python modules loaded by resolved file path from more than one consumer.
   domain resolution and member fast-download API, LibGen DOI/ISBN lookup and
   full-text search, SciDB parsing,
   bot-challenge detection, open-access resolution (Crossref, OpenAlex, Unpaywall,
-  arXiv), PDF identity verification and browser-job generation for challenged
-  hosts. Anna's Archive has no search API, so its book search takes a page a
+  arXiv), PDF identity verification (title phrase, author, or a known md5) and
+  browser-job generation for challenged hosts; =collect= attributes Anna's
+  partner downloads by the md5 in their filename, never by modification time. Anna's Archive has no search API, so its book search takes a page a
   browser saved (=--annas-search-html=). Its book interfaces inventory, register,
   stage and inspect candidates,
   then compare measured bytes only after explicit reviews. The website's
   nightly =download-missing-pdfs-batch.py= loads this module to revalidate
   retained book reviews; tested by =tests/test_paper_fetch.py=. Reads the
   Anna's Archive key in-process and never prints it.
+- =paper_fetch_browse.py= — =paper-fetch browse=: runs pending browser jobs and
+  Anna's searches in paper-fetch's own headless Playwright Chromium (profile and
+  lock under =~/.local/state/paper-fetch/browser/=), never Pablo's Chrome. A
+  CAPTCHA becomes =needs-person=; Anna's items use slow partner or SciDB-embedded
+  copies, never fast downloads. Loaded only by =browse=, which imports
+  Playwright; its decision logic is tested by =tests/test_paper_fetch.py=.
 - =paper_fetch_cli.py= — command entry point for =bin/paper-fetch=, using the
   dedicated outside-Drive runtime pinned by =paper-fetch-requirements.txt=.
   [[file:../docs/book-acquisition.md][The acquisition contract]] documents book commands, manifests and statuses.

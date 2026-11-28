@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -288,6 +289,141 @@ class VerificationTests(unittest.TestCase):
                 self.assertEqual(pf.verify_pdf(good, work).verdict, "verified")
                 self.assertEqual(pf.verify_pdf(bad, work).verdict, "mismatch")
             self.assertEqual(pf.verify_pdf(notpdf, work).verdict, "not-pdf")
+
+
+# Page 1 of the BioScience news piece "After Nuclear War--a Nuclear Winter" (md5
+# c690dcdaac6306ffe3d21c209f7126fe), which a 28 Nov 2026 batch installed as Hurka's
+# "More average utilitarianisms" at title match 0.67.
+NUCLEAR_WINTER_TEXT = (
+    "Features and News\nScientists are known for their prudence. In particular, they are cautious when it comes to "
+    "making generalizations on important and, especially, controversial topics. It is also rare to get many "
+    "scientists to agree, at least at first, on hypotheses proposed by one or just a few of their colleagues. Thus "
+    "the consensus of more than 100 eminent biologists, physicists, and atmospheric scientists on conclusions "
+    "presented at the recent World After Nuclear War conference was remarkable. Far more significant than the "
+    "consensus itself, however, was what the scientists agreed upon: they concluded that the long-term effects of "
+    "a nuclear war would be far worse than any previous studies have indicated, and worse than the average estimate.")
+HURKA_MORE = pf.Work(doi="10.1093/analys/42.3.115a", title="More average utilitarianisms",
+                     authors=["Hurka, T. M."], year="1982")
+
+
+class VerificationRuleTests(unittest.TestCase):
+    def verify(self, text, work, md5="", content=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.pdf"
+            path.write_bytes(content or pdf_bytes("x"))
+            with mock.patch.object(pf, "pdf_text", return_value=text), mock.patch.object(pf, "pdf_pages", return_value=4):
+                return pf.verify_pdf(path, work, md5=md5)
+
+    def test_two_common_words_of_a_short_title_no_longer_verify_a_different_paper(self):
+        result = self.verify(NUCLEAR_WINTER_TEXT, HURKA_MORE)
+        self.assertEqual(result.title_match, 0.67, "the real case: 'more' and 'average' occur in the wrong paper")
+        self.assertEqual(result.verdict, "mismatch")
+
+    def test_the_title_as_a_phrase_on_the_first_page_verifies(self):
+        text = ("Analysis 42.3 (1982)\nMORE AVERAGE UTILI-\nTARIANISMS\nBy THOMAS HURKA\n" + NUCLEAR_WINTER_TEXT)
+        self.assertTrue(self.verify(text, HURKA_MORE).title_phrase)
+        self.assertEqual(self.verify(text, HURKA_MORE).verdict, "verified")
+
+    def test_main_title_before_a_colon_counts_as_the_phrase(self):
+        work = pf.Work(title="Ethics of Extinction: Humean Sentimentalism and the Value of the Human Species")
+        text = "Topoi. ETHICS OF EXTINCTION\nThe value of humanity. " + NUCLEAR_WINTER_TEXT
+        self.assertEqual(self.verify(text, work).verdict, "verified")
+
+    def test_partial_title_words_verify_only_with_an_author_surname(self):
+        work = pf.Work(title="Probability Theory and the Doomsday Argument", authors=["Eckhardt, William"])
+        text = "Mind, Vol. 102. On probability theory and doomsday " + NUCLEAR_WINTER_TEXT
+        self.assertEqual(self.verify(text, work).verdict, "mismatch")
+        self.assertEqual(self.verify(text + " William Eckhardt Chicago", work).verdict, "verified")
+
+    def test_a_long_title_with_most_words_present_verifies_alone(self):
+        work = pf.Work(title="Atomically Precise Manufacturing and Responsible Innovation Value Sensitive Design")
+        text = ("atomically precise manufacturing responsible innovation sensitive design value approach " +
+                NUCLEAR_WINTER_TEXT)
+        self.assertEqual(self.verify(text, work).verdict, "verified")
+
+    def test_a_known_md5_must_match_the_file(self):
+        content = pdf_bytes("MORE AVERAGE UTILITARIANISMS")
+        right = hashlib.md5(content).hexdigest()
+        text = "MORE AVERAGE UTILITARIANISMS by Thomas Hurka " + NUCLEAR_WINTER_TEXT
+        wrong = self.verify(text, HURKA_MORE, md5="c690dcdaac6306ffe3d21c209f7126fe", content=content)
+        self.assertEqual((wrong.verdict, wrong.md5_match), ("mismatch", False))
+        good = self.verify(text, HURKA_MORE, md5=right, content=content)
+        self.assertEqual((good.verdict, good.md5_match), ("verified", True))
+        self.assertIsNone(self.verify(text, HURKA_MORE, content=content).md5_match)
+
+
+def partner_name(title, md5, doi_token="10_1093_x"):
+    return f"{title} -- Someone -- Journal -- doi {doi_token} -- {md5} -- Anna’s Archive.pdf"
+
+
+class CollectMatchingTests(unittest.TestCase):
+    """collect attributes partner downloads by md5 or token, never by modification time."""
+
+    def job(self, tmp, work, urls):
+        return pf.make_browser_job(work, urls, Path(tmp) / "jobs", Path(tmp) / "dl")
+
+    def collect(self, job, tmp, text, **kwargs):
+        with mock.patch.object(pf, "pdf_text", return_value=text), mock.patch.object(pf, "pdf_pages", return_value=4):
+            return pf.collect_browser_downloads(job, Path(tmp) / "out", **kwargs)
+
+    def test_a_batch_does_not_hand_one_jobs_partner_file_to_another(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            winter = pdf_bytes("After Nuclear War")
+            winter_md5 = hashlib.md5(winter).hexdigest()
+            hurka = self.job(tmp, HURKA_MORE, [("https://annas-archive.pk/md5/" + "d" * 32, "md5")])
+            blank = self.job(tmp, pf.Work(), [("https://philarchive.org/archive/MCPDAA", "pdf")])
+            winter_job = self.job(tmp, pf.Work(title="After Nuclear War--a Nuclear Winter", authors=["Tangley, L."]),
+                                  [(f"https://annas-archive.pk/md5/{winter_md5}", "md5")])
+            dl = Path(tmp) / "dl"; dl.mkdir()
+            (dl / partner_name("After Nuclear War--a Nuclear Winter", winter_md5)).write_bytes(winter)
+            self.assertEqual(self.collect(hurka, tmp, NUCLEAR_WINTER_TEXT)["status"], "no-downloads")
+            self.assertEqual(self.collect(blank, tmp, NUCLEAR_WINTER_TEXT)["status"], "no-downloads",
+                             "a job without metadata must not take another job's file")
+            text = "After Nuclear War--a Nuclear Winter " + NUCLEAR_WINTER_TEXT
+            result = self.collect(winter_job, tmp, text)
+            self.assertEqual(result["status"], "ok")
+            self.assertTrue(result["results"][0]["verification"]["md5_match"])
+
+    def test_a_partner_file_whose_content_differs_from_its_md5_is_not_installed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            md5 = "d" * 32
+            job = self.job(tmp, HURKA_MORE, [(f"https://annas-archive.pk/md5/{md5}", "md5")])
+            dl = Path(tmp) / "dl"; dl.mkdir()
+            (dl / partner_name("More average utilitarianisms", md5)).write_bytes(pdf_bytes("MORE AVERAGE"))
+            result = self.collect(job, tmp, "MORE AVERAGE UTILITARIANISMS Hurka " + NUCLEAR_WINTER_TEXT)
+            self.assertEqual(result["status"], "mismatch")
+
+    def test_scidb_md5_resolved_by_the_browser_attributes_the_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            content = pdf_bytes("Average utilitarianisms")
+            md5 = hashlib.md5(content).hexdigest()
+            work = pf.Work(doi="10.1093/analys/42.2.65", title="Average utilitarianisms", authors=["Hurka, T. M."])
+            job = self.job(tmp, work, [("https://annas-archive.pk/scidb/10.1093/analys/42.2.65", "scidb")])
+            dl = Path(tmp) / "dl"; dl.mkdir()
+            (dl / partner_name("Average utilitarianisms", md5, "10_1093_other")).write_bytes(content)
+            text = "AVERAGE UTILITARIANISMS Hurka " + NUCLEAR_WINTER_TEXT
+            self.assertEqual(self.collect(job, tmp, text)["status"], "no-downloads")
+            self.assertEqual(self.collect(job, tmp, text, resolved_md5s=[md5])["status"], "ok")
+
+    def test_one_partner_file_naming_the_jobs_doi_is_taken_and_several_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = pf.Work(doi="10.1093/analys/42.2.65", title="Average utilitarianisms", authors=["Hurka, T. M."])
+            job = self.job(tmp, work, [("https://annas-archive.pk/scidb/10.1093/analys/42.2.65", "scidb")])
+            dl = Path(tmp) / "dl"; dl.mkdir()
+            first = pdf_bytes("Average utilitarianisms one")
+            (dl / partner_name("Average", hashlib.md5(first).hexdigest(), "10_1093_analys_42_2_65")).write_bytes(first)
+            matches, refusals = pf.match_job_downloads(job, dl)
+            self.assertEqual((len(matches), refusals), (1, []))
+            second = pdf_bytes("Average utilitarianisms two")
+            (dl / partner_name("Average", hashlib.md5(second).hexdigest(), "10_1093_analys_42_2_65")).write_bytes(second)
+            matches, refusals = pf.match_job_downloads(job, dl)
+            self.assertEqual(matches, [])
+            self.assertEqual({r["refused"] for r in refusals}, {"ambiguous"})
+
+    def test_partner_md5_parsing(self):
+        name = partner_name("X", "c690dcdaac6306ffe3d21c209f7126fe")
+        self.assertEqual(pf.partner_file_md5(name), "c690dcdaac6306ffe3d21c209f7126fe")
+        self.assertEqual(pf.partner_file_md5("no md5 -- Anna's Archive.pdf"), "")
 
 
 BOOK_TARGET = {"title": "An Example Book", "author": "Smith, Alice", "year": "1960",
@@ -1289,6 +1425,107 @@ class ZlibIndexTests(unittest.TestCase):
                 result = zlib.refresh(http, Path(tmp))
         self.assertEqual(result["status"], "up-to-date")
         self.assertTrue(all("annas-archive" in url or "wikipedia" in url for url, _ in http.calls))
+
+
+_BSPEC = importlib.util.spec_from_file_location("paper_fetch_browse", LIB.with_name("paper_fetch_browse.py"))
+browse = importlib.util.module_from_spec(_BSPEC)
+sys.modules["paper_fetch_browse"] = browse
+_BSPEC.loader.exec_module(browse)
+
+# The DDoS-Guard page Playwright's headless shell met on 28 Nov 2026 (trimmed).
+DDG_MANUAL_CHECK = (
+    '<!DOCTYPE html><html><head><title>DDOS-GUARD</title><link rel="stylesheet" '
+    'href="/.well-known/ddos-guard/ddg-captcha-page/index.css"></head><body><div class="container"><div class="top">'
+    '<h1 id="title">Checking your browser before accessing annas-archive.pk</h1><p id="description">Sorry, we could '
+    'not verify your browser automatically. Complete the manual check to continue </p><div id="ddg-captcha" '
+    'data-callback="ddgCaptchaCallback"></div></div></div></body></html>')
+DDG_AUTO = ('<html><head><title>DDOS-GUARD</title></head><body><h1>Checking your browser before accessing '
+            'annas-archive.pk</h1><script src="/.well-known/ddos-guard/js-challenge/index.js"></script></body></html>')
+CF_WAIT = '<html><head><title>Just a moment...</title></head><body><div id="cf-chl-widget"></div></body></html>'
+CF_TURNSTILE = ('<html><head><title>Just a moment...</title></head><body><div class="cf-turnstile"></div>'
+                '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script></body></html>')
+ANNAS_RECORD = ("<html><head><title>Average utilitarianisms - Anna’s Archive</title>"
+                "<script>/* hcaptcha sitekey for the donation form */</script></head><body>"
+                + "<p>record details</p>" * 3000 + "</body></html>")
+
+
+class BrowseDecisionTests(unittest.TestCase):
+    def test_page_classification(self):
+        self.assertEqual(browse.classify_page("DDOS-GUARD", DDG_MANUAL_CHECK), "captcha")
+        self.assertEqual(browse.classify_page("DDOS-GUARD", DDG_AUTO), "challenge")
+        self.assertEqual(browse.classify_page("Just a moment...", CF_WAIT), "challenge")
+        self.assertEqual(browse.classify_page("Just a moment...", CF_TURNSTILE), "captcha")
+        self.assertEqual(browse.classify_page("Average utilitarianisms - Anna’s Archive", ANNAS_RECORD), "clear")
+
+    def test_user_agent_names_the_real_major_version(self):
+        ua = browse.user_agent("159.0.7779.3")
+        self.assertIn("Chrome/159.0.0.0", ua)
+        self.assertNotIn("Headless", ua)
+        with self.assertRaises(ValueError):
+            browse.user_agent("")
+
+    def test_clearance_cookies(self):
+        self.assertTrue(browse.has_clearance(["session", "cf_clearance"]))
+        self.assertTrue(browse.has_clearance(["__ddg1_", "x"]))
+        self.assertFalse(browse.has_clearance(["session"]))
+
+    def test_countdown_link_appears_only_with_download_now(self):
+        waiting = [{"href": "https://annas-archive.pk/", "text": "Please wait 42 seconds"}]
+        self.assertEqual(browse.countdown_link(waiting), "")
+        ready = waiting + [{"href": "https://wbsg8v.xyz/d4/y/x.pdf", "text": " Download now "}]
+        self.assertEqual(browse.countdown_link(ready), "https://wbsg8v.xyz/d4/y/x.pdf")
+
+    def test_embedded_scidb_pdf(self):
+        page = "https://annas-archive.pk/scidb/10.1/x"
+        viewer = "/pdfjs/web/viewer.html?file=https%3A//ipfs.filebase.io/ipfs/bafy123"
+        self.assertEqual(browse.embedded_pdf_url(page, ["", viewer]), "https://ipfs.filebase.io/ipfs/bafy123")
+        self.assertEqual(browse.embedded_pdf_url(page, ["https://ipfs.filebase.io/ipfs/bafy9"]),
+                         "https://ipfs.filebase.io/ipfs/bafy9")
+        self.assertEqual(browse.embedded_pdf_url(page, ["/ads/banner.html"]), "")
+
+    def test_job_status_from_item_results(self):
+        status = browse.job_status
+        self.assertEqual(status([{"result": "no-pdf"}], installed=True), "ok")
+        self.assertEqual(status([{"result": "no-pdf"}, {"result": "no-record"}], installed=False), "unavailable")
+        self.assertEqual(status([{"result": "no-pdf"}, {"result": "captcha"}], installed=False), "needs-person")
+        self.assertEqual(status([{"result": "no-pdf"}, {"result": "stuck-challenge"}], installed=False), "transient")
+        self.assertEqual(status([{"result": "no-download"}], installed=False), "transient")
+        self.assertEqual(status([{"result": "no-slow-link"}], installed=False), "quota",
+                         "an md5 only the fast download serves is not a gap")
+        self.assertEqual(status([{"result": "mismatch"}], installed=False), "unavailable")
+        self.assertEqual(status([{"result": "embedded-unreachable"}], installed=False), "transient",
+                         "a SciDB copy whose gateway timed out is not a gap")
+        self.assertEqual(status([{"result": "something-new"}], installed=False), "transient",
+                         "an unknown result never becomes a gap")
+
+    def test_pending_jobs_skip_terminal_records(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            jobs = Path(tmp)
+            job = pf.make_browser_job(pf.Work(title="A"), [("https://philpapers.org/archive/A.pdf", "pdf")], jobs)
+            done = Path(job.path)
+            waiting = done.with_name("paperfetch-1.json"); waiting.write_text(done.read_text())
+            fresh = done.with_name("paperfetch-2.json"); fresh.write_text(done.read_text())
+            browse.record_path(done).write_text(json.dumps({"status": "unavailable"}))
+            browse.record_path(waiting).write_text(json.dumps({"status": "needs-person"}))
+            names = {p.name for p in browse.pending_jobs([jobs])}
+            self.assertEqual(names, {waiting.name, fresh.name})
+            self.assertIn(done.name, {p.name for p in browse.pending_jobs([jobs], retry=True)})
+
+    def test_profile_lock_refuses_a_second_holder(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {pf.STATE_DIR_ENV: tmp}):
+            with browse.profile_lock(0):
+                code = ("import fcntl,sys; h=open(sys.argv[1],'w')\n"
+                        "try: fcntl.flock(h, fcntl.LOCK_EX|fcntl.LOCK_NB); print('got')\n"
+                        "except BlockingIOError: print('busy')")
+                out = subprocess.run([sys.executable, "-c", code, str(Path(tmp) / "browser" / "lock")],
+                                     capture_output=True, text=True).stdout.strip()
+                self.assertEqual(out, "busy")
+                with self.assertRaises(browse.BrowserBusy):
+                    with browse.profile_lock(0):
+                        pass
+
+    def test_module_loads_without_playwright(self):
+        self.assertNotIn("playwright", sys.modules.get("paper_fetch_browse").__dict__)
 
 
 class CliTests(unittest.TestCase):

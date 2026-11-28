@@ -9,11 +9,12 @@ description: Download the PDF of an academic paper (by DOI, publisher/doi.org UR
 
 `paper-fetch` is the only implementation for obtaining a paper PDF. Do not write
 a new downloader, call Anna's Archive or LibGen directly, or reach for
-`annas-mcp` or Playwright. Every route that works from a shell is already
-inside the tool, in the right order, with identity verification; the skill's job
-is to run it, and to drive the one step it cannot do itself: a real browser
-session for hosts that only answer a real browser. Shared logic:
-`~/repos/dotfiles/lib/python/paper_fetch.py`.
+`annas-mcp` or your own Playwright script. Every route is already inside the
+tool, in the right order, with identity verification, including its own headless
+browser (`paper-fetch browse`) for hosts that only answer a real browser. The
+skill's job is to run it, and to drive Pablo's Chrome only for what `browse`
+reports as `needs-person`. Shared logic: `~/repos/dotfiles/lib/python/paper_fetch.py`
+(browser: `paper_fetch_browse.py`).
 
 ## Procedure
 
@@ -44,11 +45,11 @@ session for hosts that only answer a real browser. Shared logic:
    | status | meaning | next step |
    |---|---|---|
    | `ok` (exit 0) | file staged and its text matched the requested title or DOI | use `file`; hand to `add-bib-entry` for attachment when wanted |
-   | `needs-browser` (2) | the only remaining copies sit behind a bot challenge (PhilPapers, PhilArchive, Anna's HTML) | run the browser job below, then `paper-fetch collect JOB` |
+   | `needs-browser` (2) | the only remaining copies sit behind a bot challenge (PhilPapers, PhilArchive, Anna's HTML) | run `paper-fetch browse JOB` (step 3) |
    | `blocked` (3) | `reason` `not-member` (the paid membership lapsed), `invalid-key` or `no-key` | tell Pablo; only he can renew or replace the key. The md5 is in the message, so rerun with `--md5` afterwards |
-   | `quota` (7) | `reason` `annas-quota` (Anna's fast downloads for the rolling 18 hours are spent) or `group-allowance` (the `--budget-group`'s share is spent) | retry later (`paper-fetch quota` shows the state), or run the attached browser job, which fetches the slow partner copy without spending a fast download |
+   | `quota` (7) | `reason` `annas-quota` (Anna's fast downloads for the rolling 18 hours are spent) or `group-allowance` (the `--budget-group`'s share is spent) | retry later (`paper-fetch quota` shows the state), or run the attached browser job with `paper-fetch browse JOB`, which fetches the slow partner copy without spending a fast download |
    | `transient` (8) | a network failure, timeout, rate limit or server error stopped a route | retry later; never report the paper as unavailable on this status |
-   | `needs-person` (9) | a step only a person can take (reserved for the browser step; `get` does not report it yet) | ask Pablo for that step |
+   | `needs-person` (9) | `browse` met a CAPTCHA (DDoS-Guard's manual check, Turnstile, hCaptcha) | do the job in Chrome (step 3, "Interactive fallback"); a CAPTCHA click is Pablo's |
    | `unavailable` (4) | every route answered and none produced the work | read `attempts`; this is not proof the work is unavailable everywhere. Try `--author`, a DOI instead of a title, or a version (preprint vs published) |
    | `error` (1) | the tool failed: a bug in a route, a configuration problem, missing curl_cffi | fix the cause named in `message` |
 
@@ -62,10 +63,26 @@ session for hosts that only answer a real browser. Shared logic:
    files are deleted by the tool, never staged.
 
 3. Browser job (`needs-browser`). The tool wrote `browser_job.path` (JSON) and one
-   JavaScript snippet per origin. Load `chrome-use` first, then use the session's
-   Chrome control (Claude: Claude in Chrome; Codex CLI: the Playwright MCP
-   `browser_*` tools; Codex desktop app: `control-chrome`), in a tab you create,
-   and follow this order for each origin — it matters:
+   JavaScript snippet per origin. Run it in paper-fetch's own headless Chromium:
+
+   ```bash
+   paper-fetch browse "JOB.json" --out "STAGING-DIR" [--name CITEKEY] [--json]
+   ```
+
+   It never touches Pablo's Chrome and opens no window. Per item it navigates
+   top-level, waits for DDoS-Guard or Cloudflare to clear, and takes the PDF:
+   PhilPapers/PhilArchive files directly, Anna's md5 items through a slow partner
+   download (a countdown of up to about a minute; allow ~5 minutes per file),
+   SciDB items through the copy the record page embeds or its md5. Then it
+   verifies and installs the file as `collect` does. Per-job status: `ok`,
+   `needs-person` (a CAPTCHA), `unavailable` (every item answered without a copy),
+   `transient` (retry later) or `quota` (only a fast download serves that md5:
+   rerun `get --md5` later). It writes `JOB.browse.json` beside the job.
+
+   **Interactive fallback** (`needs-person` only). Load `chrome-use` first, then
+   use the session's Chrome control (Claude: Claude in Chrome; Codex CLI: the
+   Playwright MCP `browser_*` tools; Codex desktop app: `control-chrome`), in a
+   tab you create, and follow this order for each origin — it matters:
 
    1. Navigate the tab to the *first item URL* of that origin (the PDF itself).
       The challenge page ("Just a moment…", "DDoS-Guard") clears on its own within
@@ -78,12 +95,12 @@ session for hosts that only answer a real browser. Shared logic:
       `await (async () => { ... })()` if the tool needs a returned promise). It
       fetches each item with the cleared cookies and saves it through a normal
       Chrome download under the job's file name. It returns one small record per
-      item: `saved` + `bytes`, or an HTTP `status`, or `md5_groups` for a SciDB
-      page (eight-character hex groups of the record's md5; join them and rerun
-      `paper-fetch get IDENT --md5 MD5` to download through the API instead).
+      item: `saved` + `bytes`, or an HTTP `status`, or a slow-download result for
+      an Anna's item.
    4. `paper-fetch collect "JOB.json" --out STAGING-DIR [--name CITEKEY]`. It
-      finds the job's files in `~/Downloads`, verifies identity, installs the
-      first verified file, and leaves anything else in place.
+      finds the job's files in `~/Downloads` (its own file names, or Anna's
+      partner files whose name carries one of the job's md5s), verifies identity,
+      installs the first verified file, and leaves anything else in place.
 
    If the snippet reports `saved` but `collect` says `no-downloads`, Chrome blocked
    the download: it allows one automatic download per site and then requires the
@@ -97,7 +114,7 @@ session for hosts that only answer a real browser. Shared logic:
    If the snippet reports `403` for an item, the challenge was not cleared or has
    expired (clearance lasts roughly half an hour): repeat step 1 for that item.
 
-   **Anna's Archive SciDB items** (`kind: scidb` or a DOI the API could not serve):
+   **Anna's Archive SciDB items by hand** (when `browse` reported `needs-person`):
    open `https://<annas-host>/scidb/DOI/` in the tab and, once the page has
    loaded, click its **Download** link (`[...document.querySelectorAll('a')].find(a
    => a.textContent.trim() === 'Download').click()`). That is a plain navigation
@@ -126,8 +143,10 @@ session for hosts that only answer a real browser. Shared logic:
 ## Batches
 
 Run one identifier per `paper-fetch get`, in order; the tool is serial by design so
-that Anna's Archive quota and challenge state stay legible. Group browser items by
-origin: one cleared tab serves every item of that origin. Record per-paper
+that Anna's Archive quota and challenge state stay legible. Then run every pending
+browser job in one `paper-fetch browse JOBDIR --out STAGING-DIR` (one browser, paced,
+jobs already `ok` or `unavailable` skipped). In the interactive fallback, group
+items by origin: one cleared tab serves every item of that origin. Record per-paper
 outcomes (status, route, file) so a rerun can skip successes.
 
 ## Failure reporting

@@ -3,3 +3,6 @@ curl-cffi==0.16.3
 cffi==2.1.1
 certifi==2026.10.23
 pycparser==3.0
+# paper-fetch browse: its own headless Chromium (browsers: `playwright install chromium`, build 1255)
+playwright==1.65.2
+greenlet==3.5.6

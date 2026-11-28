@@ -1,0 +1,64 @@
+#+title: Emacs: the process-filter flag after a non-local exit
+
+* Local retention
+
+=process-filter-nonlocal-exit.patch= fixes a bug in Emacs's =src/process.c=.
+Emacs sets the C flag =running_asynch_code= while a process filter or sentinel
+runs, and cleared it only when that function returned normally. A filter or
+sentinel left by a non-local exit left the flag set for the rest of the
+session, and from then on every filter and sentinel replaced the match data of
+the code that was waiting for it with a stale saved copy. The patch restores
+the flag, and the match data saved with it, from an unwind form, so both are
+restored however the filter or sentinel is left.
+
+The patch was made on 2026-11-28 against the tag =emacs-31.1=
+(=a360712c9d272d950d8d8255ef74570f7e90b7d9=). On a terminal-only build of that
+tag its three new tests fail before the change and pass after it, alone and
+together, and the rest of =test/src/process-tests.el= passes (42 tests, 3 of
+them skipped on macOS). The whole incident was replayed in throwaway =emacs -Q=
+daemons: a file request during a minibuffer, then a priority set while a
+process reports. Stock 31.1 signals "replace-match subexpression does not
+exist"; the patched build sets the priority. The patch applied to =master= of
+the same day (=c2d0638=) by three-way merge without conflict; a strict
+=git apply= fails there on context alone.
+
+It has not been sent upstream (Pablo, 2026-11-28), and the installed Emacs, the
+prebuilt =emacs-plus-app= cask, does not carry it. Until an Emacs that does is
+running, =simple-extras-filter-flag-mode= clears the flag whenever it finds it
+stuck ([[file:../../extras/doc/simple-extras.org::#h:stuck-process-filter-flag][manual section]]). Once the running Emacs carries the fix, delete that
+mode, its tests, its manual section and its call in =emacs/config.org=.
+
+* Reproduction
+
+From =emacs -Q= with a server, on 31.1 and on =master= of 2026-11-28:
+
+1. Open a minibuffer, for example with =M-x=.
+2. From a shell, run =emacsclient -n FILE=. =server-goto-toplevel= calls
+   =top-level= inside the server's process filter, which closes the minibuffer
+   and leaves the filter by a non-local exit.
+3. Evaluate the form below. It sets the match data, lets one process that does
+   nothing finish, and compares.
+
+#+begin_src emacs-lisp
+(progn
+  (string-match "\\(a\\)\\(b\\)" "ab")
+  (let ((before (match-data))
+        (process (make-process :name "idle" :command '("true")
+                               :filter #'ignore :sentinel #'ignore)))
+    (while (process-live-p process)
+      (accept-process-output process 0.1))
+    (accept-process-output nil 0.1)
+    (equal before (match-data))))
+#+end_src
+
+It returns nil, every time, for the rest of the session. In a session where
+step 2 never happened, and in a patched Emacs after step 2, it returns t.
+
+A command that keeps a match across a wait then fails whenever a process
+reports during the wait. =org-priority= matches the priority cookie, reads a
+key and replaces the cookie from that match, so it signals "replace-match
+subexpression does not exist".
+
+An error in any filter or sentinel while =debug-on-error= is non-nil has the
+same effect, because Emacs then installs no handler around it; so has any other
+throw past a filter or sentinel.

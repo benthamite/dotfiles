@@ -3345,7 +3345,8 @@ does when an =emacsclient= request to visit a file arrives while a minibuffer
 is open.  While the mark is stuck, every filter or sentinel that runs replaces
 the match data of the command that is waiting, and =org-priority= fails with
 "replace-match subexpression does not exist" (2026-11-28).  The fix belongs in
-Emacs's =src/process.c=.  Until the running Emacs carries it,
+Emacs's =src/process.c= and is kept as a tested patch, with its record, in
+[[file:patches/emacs/README.org][emacs/patches/emacs]].  Until the running Emacs carries it,
 =simple-extras-filter-flag-mode= clears a stuck mark before every command and
 every two seconds; its [[file:extras/doc/simple-extras.org::#h:stuck-process-filter-flag][manual section]] has the details.  Remove the call
 below, and the code behind it, once Emacs is fixed.

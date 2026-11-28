@@ -519,7 +519,7 @@ The configuration enables the mode only in the instance that starts the server.
 #+vindex: simple-extras-filter-flag-resets
 #+vindex: simple-extras-filter-flag-directory
 #+vindex: simple-extras-filter-flag-module-source
-The global minor mode ~simple-extras-filter-flag-mode~ repairs the damage of a bug in Emacs's C code until Emacs itself is fixed. It is not the fix: that belongs in =src/process.c=, and this section, its tests and its call in the configuration are to be deleted once the running Emacs carries it.
+The global minor mode ~simple-extras-filter-flag-mode~ repairs the damage of a bug in Emacs's C code until Emacs itself is fixed. It is not the fix: that belongs in =src/process.c=, and this section, its tests and its call in the configuration are to be deleted once the running Emacs carries it. The fix exists as a tested patch, =emacs/patches/emacs/process-filter-nonlocal-exit.patch= in the dotfiles; the =README.org= beside it records how it was tested and that no installed Emacs carries it yet.
 
 Emacs sets a C flag, =running_asynch_code=, while a process filter or sentinel runs, and clears it only when that function returns normally. A filter left by a non-local exit leaves the flag set for the rest of the session. Emacs does this to itself: when an =emacsclient= request to visit a file arrives while a minibuffer is open, ~server-goto-toplevel~ calls ~top-level~ from inside the server's filter. An error in any filter or sentinel while ~debug-on-error~ is set has the same effect, because Emacs then installs no handler around it.
 

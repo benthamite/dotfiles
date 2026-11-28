@@ -1,0 +1,202 @@
+From c309a13809f35828f2cdd5598ea7aff4eef69fe9 Mon Sep 17 00:00:00 2001
+From: Pablo Stafforini <pablo@stafforini.com>
+Date: Sat, 28 Nov 2026 20:09:27 -0300
+Subject: [PATCH] Restore running_asynch_code when a filter or sentinel exits
+ non-locally
+
+A process filter or sentinel can be left by a non-local exit: a
+throw past it, as when 'server-goto-toplevel' calls 'top-level'
+from the server's filter, or an error while 'debug-on-error' is
+set, when no handler is installed around it.  'running_asynch_code'
+was restored on normal return only, so it then stayed set for the
+rest of the session, and every later filter and sentinel replaced
+the match data of the code that was waiting for it with a stale
+saved copy.
+
+* src/process.c (restore_running_asynch_code): New function.
+(read_and_dispose_of_process_output, exec_sentinel): Use it as an
+unwind form, instead of restoring only on normal return.
+* test/src/process-tests.el (process-tests--leave-by-throw)
+(process-tests--match-data-after-sentinel): New functions.
+(process-tests/nonlocal-exit-from-filter-keeps-match-data)
+(process-tests/nonlocal-exit-from-sentinel-keeps-match-data)
+(process-tests/error-in-filter-under-debugger-keeps-match-data):
+New tests.
+---
+ src/process.c             | 35 +++++++++++-----
+ test/src/process-tests.el | 86 +++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 111 insertions(+), 10 deletions(-)
+
+diff --git a/src/process.c b/src/process.c
+index 383e56d..5c8b37a 100644
+--- a/src/process.c
++++ b/src/process.c
+@@ -6515,6 +6515,23 @@ read_and_insert_process_output (struct Lisp_Process *p, char *buf,
+ 				    before, before_byte, opoint, opoint_byte);
+ }
+ 
++/* Leave the asynchronous code of a filter or a sentinel: restore the
++   match data it saved in the nonrecursive fashion, and set
++   `running_asynch_code' back to OUTER, its value on entry.  This is an
++   unwind form because a filter or a sentinel can be left by a non-local
++   exit: a throw past it, or an error while `debug-on-error' is set, when
++   no handler is installed around it.  If `running_asynch_code' stayed
++   set after that, every later filter and sentinel would take the code
++   that waits for it for asynchronous code, and replace its match data
++   with a stale copy.  */
++
++static void
++restore_running_asynch_code (int outer)
++{
++  restore_search_regs ();
++  running_asynch_code = outer;
++}
++
+ static void
+ read_and_dispose_of_process_output (struct Lisp_Process *p, char *chars,
+ 				    ssize_t nbytes,
+@@ -6551,7 +6568,10 @@ read_and_dispose_of_process_output (struct Lisp_Process *p, char *chars,
+     }
+ 
+   /* For speed, if a search happens within this code,
+-     save the match data in a special nonrecursive fashion.  */
++     save the match data in a special nonrecursive fashion.
++     Our caller unbinds this, however the filter is left.  */
++  record_unwind_protect_int (restore_running_asynch_code,
++			     outer_running_asynch_code);
+   running_asynch_code = 1;
+ 
+   if (fast_read_process_output
+@@ -6575,10 +6595,6 @@ read_and_dispose_of_process_output (struct Lisp_Process *p, char *chars,
+ 
+     }
+ 
+-  /* If we saved the match data nonrecursively, restore it now.  */
+-  restore_search_regs ();
+-  running_asynch_code = outer_running_asynch_code;
+-
+   /* Restore waiting_for_user_input_p as it was
+      when we were called, in case the filter clobbered it.  */
+   waiting_for_user_input_p = waiting;
+@@ -7839,7 +7855,10 @@ exec_sentinel (Lisp_Object proc, Lisp_Object reason)
+     }
+ 
+   /* For speed, if a search happens within this code,
+-     save the match data in a special nonrecursive fashion.  */
++     save the match data in a special nonrecursive fashion.
++     This is unbound below, or when the sentinel is left otherwise.  */
++  record_unwind_protect_int (restore_running_asynch_code,
++			     outer_running_asynch_code);
+   running_asynch_code = 1;
+ 
+   internal_condition_case_1 (read_process_output_call,
+@@ -7847,10 +7866,6 @@ exec_sentinel (Lisp_Object proc, Lisp_Object reason)
+ 			     !NILP (Vdebug_on_error) ? Qnil : Qerror,
+ 			     exec_sentinel_error_handler);
+ 
+-  /* If we saved the match data nonrecursively, restore it now.  */
+-  restore_search_regs ();
+-  running_asynch_code = outer_running_asynch_code;
+-
+   Vdeactivate_mark = odeactivate;
+ 
+   /* Restore waiting_for_user_input_p as it was
+diff --git a/test/src/process-tests.el b/test/src/process-tests.el
+index 025fba9..f06f742 100644
+--- a/test/src/process-tests.el
++++ b/test/src/process-tests.el
+@@ -1064,5 +1064,91 @@ process-test-make-pipe-process-no-buffer
+   (should     (process-buffer (make-pipe-process :name "test" :buffer "test")))
+   (should-not (process-buffer (make-pipe-process :name "test" :buffer nil))))
+ 
++(defun process-tests--leave-by-throw (handler)
++  "Run a process and leave its HANDLER by a throw.
++HANDLER is `:filter' or `:sentinel'."
++  (let ((proc nil))
++    (catch 'process-tests--leave
++      (setq proc (make-process
++                  :name "leave-by-throw"
++                  :command (list (expand-file-name invocation-name
++                                                   invocation-directory)
++                                 "-Q" "--batch" "--eval" "(princ 1)")
++                  :connection-type 'pipe
++                  :filter (if (eq handler :filter)
++                              (lambda (&rest _)
++                                (throw 'process-tests--leave nil))
++                            #'ignore)
++                  :sentinel (if (eq handler :sentinel)
++                                (lambda (&rest _)
++                                  (throw 'process-tests--leave nil))
++                              #'ignore)))
++      (while (accept-process-output proc)))
++    (while (process-live-p proc)
++      (accept-process-output nil 0.1))))
++
++(defun process-tests--match-data-after-sentinel ()
++  "Set the match data, let a sentinel that does nothing run, and return both.
++The value is a cons of the match data before and after."
++  (string-match "\\(m\\)\\(a\\)\\(t\\)\\(c\\)\\(h\\)" "--match")
++  (let* ((before (match-data))
++         (ran nil)
++         (proc (make-process
++                :name "idle"
++                :command (list (expand-file-name invocation-name
++                                                 invocation-directory)
++                               "-Q" "--batch")
++                :connection-type 'pipe
++                :filter #'ignore
++                :sentinel (lambda (&rest _) (setq ran t)))))
++    (while (not ran)
++      (accept-process-output proc 0.1 nil t))
++    (cons before (match-data))))
++
++(ert-deftest process-tests/nonlocal-exit-from-filter-keeps-match-data ()
++  "Leaving a filter by a throw does not expose later match data.
++Emacs used to keep treating the code that follows as asynchronous,
++so each filter or sentinel that ran afterwards replaced the match
++data of whatever was waiting for it."
++  (with-timeout (60 (ert-fail "Test timed out"))
++    (string-match "x" "x")
++    (process-tests--leave-by-throw :filter)
++    (let ((data (process-tests--match-data-after-sentinel)))
++      (should (equal (car data) (cdr data))))))
++
++(ert-deftest process-tests/nonlocal-exit-from-sentinel-keeps-match-data ()
++  "Leaving a sentinel by a throw does not expose later match data."
++  (with-timeout (60 (ert-fail "Test timed out"))
++    (string-match "x" "x")
++    (process-tests--leave-by-throw :sentinel)
++    (let ((data (process-tests--match-data-after-sentinel)))
++      (should (equal (car data) (cdr data))))))
++
++(ert-deftest process-tests/error-in-filter-under-debugger-keeps-match-data ()
++  "An error in a filter with `debug-on-error' set does not expose match data.
++Emacs installs no handler around a filter in that case, so the
++error leaves the filter by a non-local exit."
++  (with-timeout (60 (ert-fail "Test timed out"))
++    (string-match "x" "x")
++    (let ((proc nil)
++          (debug-on-error t)
++          (debugger #'ignore))
++      (condition-case nil
++          (progn
++            (setq proc (make-process
++                        :name "error-in-filter"
++                        :command (list (expand-file-name invocation-name
++                                                         invocation-directory)
++                                       "-Q" "--batch" "--eval" "(princ 1)")
++                        :connection-type 'pipe
++                        :sentinel #'ignore
++                        :filter (lambda (&rest _) (error "Filter failed"))))
++            (while (accept-process-output proc)))
++        (error nil))
++      (while (process-live-p proc)
++        (accept-process-output nil 0.1)))
++    (let ((data (process-tests--match-data-after-sentinel)))
++      (should (equal (car data) (cdr data))))))
++
+ (provide 'process-tests)
+ ;;; process-tests.el ends here
+-- 
+2.56.1
+

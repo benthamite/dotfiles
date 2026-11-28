@@ -44,6 +44,11 @@ Before writing, make sure what you are recording is grounded:
   evidence (check `git log -p` and the dates of linked material), leave it and
   put your finding in the log entry.
 
+Do not open the session log in Emacs. This is an exception to the general
+rule to open files written for the user: closeout logs are written for later
+sessions, and every closeout route below, Epoch and Forethought included,
+follows it.
+
 ## Epoch sessions
 
 The Epoch workspace owns its closeout procedure; this skill holds none of its

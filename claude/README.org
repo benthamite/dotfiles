@@ -929,7 +929,9 @@ maintainers use without these dotfiles. Likewise, a Forethought sprint session
 (=~/repos/forethought/ph-ps/skills/closeout/=), which Peter Hartree also uses.
 Entries carry the session ID and the closeout steps done, so a retry resumes only
 the rest; agents read the transcript after compaction and re-read each touched
-map or brief as a newcomer before the receipt.
+map or brief as a newcomer before the receipt. The log is not opened in Emacs:
+it is written for later sessions, so it is exempt from the global rule to open
+files written for the user.
 
 Ignore rules do not make tracked or Drive-synced content private. Post-update-log
 hooks refresh the brief before its map is derived, within the caller's authority;

@@ -481,8 +481,8 @@ def annas_secret_key() -> str:
     if not key:
         try:
             out = subprocess.run(
-                ["op-automations", "@tlon", "item", "get", ANNAS_ITEM, "--vault", "Automation",
-                 "--fields", "label=password", "--reveal"],
+                ["op-automations", "@personal", "item", "get", ANNAS_ITEM, "--vault", "Automation",
+                 "--fields", "label=credential", "--reveal"],
                 capture_output=True, text=True, timeout=30)
         except (OSError, subprocess.SubprocessError):
             out = None

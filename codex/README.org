@@ -853,6 +853,10 @@ Codex CLI's Playwright MCP =browser_*= tools, or the Codex desktop app's
 The tool's LibGen route works where the ISP's resolver blocks LibGen (it falls
 back to DNS-over-HTTPS) and downloads LibGen's md5s from LibGen's own mirror
 before spending Anna's fast-download quota.
+Its statuses tell a spent quota (=quota=), a passing failure (=transient=) and a
+lapsed membership or bad key (=blocked=) apart from a genuine =unavailable=;
+fast downloads are counted in a ledger shared by every process, and jobs given
+=--budget-group= cannot overspend their allowance (=paper-fetch quota=).
 Anna's Archive's only API is the member fast-download endpoint, which takes an
 md5; it has no search API, so its book search runs in Chrome and
 =paper-fetch book-candidates --annas-search-html= consumes the saved page, while

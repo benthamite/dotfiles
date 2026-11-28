@@ -254,10 +254,12 @@ operation's provenance and verify the installed document through that workflow.
 | 0 | `ok` | A reviewed eligible file was selected |
 | 1 | `error` | Configuration, input or local operation failure |
 | 2 | `needs-browser` | Existing downloader needs its browser route, or discovery found nothing and Anna's search needs the browser |
-| 3 | `not-member` | Existing downloader reports lapsed membership |
+| 3 | `blocked` | Existing downloader reports a lapsed membership or a missing or invalid key (`reason`) |
 | 4 | `unavailable` | Recognized searches/routes produced no candidate |
 | 5 | `needs-review` | Normal discovery, registration, staging or inspection; or no eligible reviewed file |
 | 6 | `unknown` | Search was incomplete and produced no candidates |
+| 7 | `quota` | `book-stage`: Anna's fast downloads, or the `--budget-group`'s allowance, are spent; retry later |
+| 8 | `transient` | `book-stage`: a network failure, rate limit or server error stopped a route; retry later |
 
 All book commands print JSON. `get`, `collect` and their article API remain
 unchanged. The website has no separate book-discovery command: its legacy

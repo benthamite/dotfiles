@@ -45,9 +45,17 @@ session for hosts that only answer a real browser. Shared logic:
    |---|---|---|
    | `ok` (exit 0) | file staged and its text matched the requested title or DOI | use `file`; hand to `add-bib-entry` for attachment when wanted |
    | `needs-browser` (2) | the only remaining copies sit behind a bot challenge (PhilPapers, PhilArchive, Anna's HTML) | run the browser job below, then `paper-fetch collect JOB` |
-   | `not-member` (3) | Anna's Archive answered "Not a member": the paid membership lapsed | tell Pablo; only he can renew. The md5 is in the message, so rerun with `--md5` after renewal |
-   | `unavailable` (4) | every route failed | read `attempts`; a failed route is not proof the work is unavailable everywhere. Try `--author`, a DOI instead of a title, or a version (preprint vs published) |
-   | `error` (1) | configuration problem (invalid key, quota, missing curl_cffi) | fix the cause named in `message` |
+   | `blocked` (3) | `reason` `not-member` (the paid membership lapsed), `invalid-key` or `no-key` | tell Pablo; only he can renew or replace the key. The md5 is in the message, so rerun with `--md5` afterwards |
+   | `quota` (7) | `reason` `annas-quota` (Anna's fast downloads for the rolling 18 hours are spent) or `group-allowance` (the `--budget-group`'s share is spent) | retry later (`paper-fetch quota` shows the state), or run the attached browser job, which fetches the slow partner copy without spending a fast download |
+   | `transient` (8) | a network failure, timeout, rate limit or server error stopped a route | retry later; never report the paper as unavailable on this status |
+   | `needs-person` (9) | a step only a person can take (reserved for the browser step; `get` does not report it yet) | ask Pablo for that step |
+   | `unavailable` (4) | every route answered and none produced the work | read `attempts`; this is not proof the work is unavailable everywhere. Try `--author`, a DOI instead of a title, or a version (preprint vs published) |
+   | `error` (1) | the tool failed: a bug in a route, a configuration problem, missing curl_cffi | fix the cause named in `message` |
+
+   The JSON's `quota` field gives Anna's last-known fast downloads left and, with a
+   budget group, the group's use. Jobs that share the account pass
+   `--budget-group NAME`; allowances are in `~/.config/paper-fetch/budgets.json`
+   (see `service-access.md`, "Paper PDFs").
 
    A `verification.verdict` of `unverified-no-text` means a scanned PDF without a
    text layer: inspect the first page yourself before trusting it. `mismatch`

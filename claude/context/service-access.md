@@ -85,8 +85,29 @@ Anna's Archive HTML). It verifies that the file's text matches the requested
 title or DOI before reporting `ok`. The `download-paper` skill drives it,
 including the browser fallback; `add-bib-entry` uses it for attachments. Shared
 logic lives in `lib/python/paper_fetch.py`; do not add another Anna's Archive
-client. The tool reads the Anna's Archive key itself (see `secrets.md`) and
-needs an active membership: `status: not-member` means the membership lapsed.
+client. The tool reads the Anna's Archive key itself, once per process and
+only into memory (see `secrets.md`), and needs an active membership.
+
+Its statuses (exit codes in `paper-fetch --help`): `ok`; `quota` (Anna's fast
+downloads for the rolling 18 hours, or the budget group's allowance, are spent;
+retry later, or run the attached browser job for the slow copy); `transient`
+(network, rate limit or server error; retry later); `blocked` (membership lapsed
+or key missing or invalid; only Pablo can fix it, so a scheduled run fails);
+`needs-browser`; `needs-person`; `unavailable`; `error` (the tool failed). A
+caller may record a work as unobtainable only on `unavailable`, which means every
+route answered and none has it.
+
+Every fast download is counted in `~/.local/state/paper-fetch/ledger.json`,
+under a lock shared by every `paper-fetch` process on the Mac. A scheduled job
+passes `--budget-group NAME` (or sets `PAPER_FETCH_BUDGET_GROUP`), and the tool
+refuses a fast download with `quota` once that group's allowance for the window
+is spent, or while Anna's last said none are left. Allowances live in
+`~/.config/paper-fetch/budgets.json`, as
+`{"window_hours": 18, "groups": {"personal": N, "corpus": M}}`; the account's
+capacity falls from 225 to 25 per 18 hours after 1 Dec 2026, so change the
+numbers there, not in code. Without a group nothing is refused. `paper-fetch
+quota` prints each group's use and Anna's last-known remaining count without
+spending a download.
 
 Book acquisition uses the same implementation. Its command and review-manifest
 contract is in [book-acquisition.md](../../docs/book-acquisition.md); edition,

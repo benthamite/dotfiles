@@ -1,3 +1,6 @@
 # Additional fast-track Homebrew packages. Defaults already include:
 # codex
 # Claude Code uses its native updater instead of Homebrew.
+# yt-dlp breaks when YouTube changes its player (n-challenge) and only a new release fixes it;
+# under the 7-day delay its dependencies kept deferring it (stuck at 2026.08.19 until 28 Nov 2026).
+yt-dlp

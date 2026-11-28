@@ -275,5 +275,5 @@ unchanged. The website has no separate book-discovery command: its legacy
 `download-missing-pdfs-batch.py` to run agent review up to a staged, reviewed
 copy, without Emacs; Emacs attaches staged copies through the explicit Ebib
 operation (`ebib-extras-pdf-queue-drain`, ledger lock `bin/pdf-queue-lock`). Its
-`missing_pdf_inventory.py` only lists `old.bib` books whose PDF is missing. These checks do not require human approval of every
+`missing_pdf_inventory.py` only lists bibliography entries whose PDF is missing; papers go through `get` and `browse` with no agent. These checks do not require human approval of every
 file or prohibit unattended acquisition.

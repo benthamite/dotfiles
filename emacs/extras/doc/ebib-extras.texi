@@ -668,7 +668,7 @@ Programmatic @code{ebib-extras-set-pdf-metadata} callers may supply KEY and DB e
 @findex ebib-extras-pdf-queue-mode
 @findex ebib-extras-pdf-queue-status
 @findex ebib-extras-pdf-queue-clear
-The scheduled book-PDF batch (stafforini.com @samp{scripts/download-missing-pdfs-batch.py}) runs without Emacs. Its workers acquire and review a PDF for an existing @samp{old.bib} entry and stop at @samp{staged}: the attempt directory holds the review@comma{} @samp{selection.json} (with the entry identity the PDF was reviewed against and its verified language) and a byte-identical copy of the selected PDF@. Attachment happens here@comma{} so the job never depends on a running Emacs: Emacs pulls the work.
+The scheduled book-PDF batch (stafforini.com @samp{scripts/download-missing-pdfs-batch.py}) runs without Emacs. It acquires a PDF for an existing bibliography entry (a reviewed one for a book@comma{} a verified one for a paper) and stops at @samp{staged}: the attempt directory holds the review@comma{} @samp{selection.json} (with the entry identity the PDF was reviewed against and its verified language) and a byte-identical copy of the selected PDF@. Attachment happens here@comma{} so the job never depends on a running Emacs: Emacs pulls the work.
 
 The command @code{ebib-extras-pdf-queue-drain} attaches every staged attempt@comma{} one at a time. For each it:
 

@@ -1459,6 +1459,41 @@ save the file field, as the real operation does, without OCR or network."
                       "english"))
        (should-not ebib-extras--pdf-queue-current)))))
 
+;; An operation that finished with ERRORS, as a failed step leaves it.
+(defun ebib-extras-test--pdf-queue-drain-with-errors (errors)
+  "Drain once with the attachment operation reporting ERRORS and `blocked'."
+  (let ((real (symbol-function 'ebib-extras-operation-status-for-id)))
+    (cl-letf (((symbol-function 'ebib-extras-operation-status-for-id)
+               (lambda (id)
+                 (let ((status (copy-sequence (funcall real id))))
+                   (setq status (plist-put status :status 'blocked))
+                   (plist-put status :errors errors)))))
+      (ebib-extras-pdf-queue-drain))))
+
+(ert-deftest ebib-extras-test-pdf-queue-failed-abstract-lookup-still-attaches ()
+  "A PDF that is installed and linked is attached even if no abstract was set."
+  (ebib-extras-test--with-pdf-queue
+   (lambda (fixture)
+     (ebib-extras-test--pdf-queue-drain-with-errors
+      '("Abstract metadata lookup failed (error)"))
+     (let ((record (ebib-extras-test--pdf-queue-record (plist-get fixture :queue)))
+           (result (ebib-extras-test--pdf-queue-json
+                    (expand-file-name "attach-result.json" (plist-get fixture :attempt)))))
+       (should (equal (alist-get 'status record) "attached"))
+       (should (string-match-p "no abstract was set" (alist-get 'reason record)))
+       (should (equal (alist-get 'abstract_error result)
+                      "Abstract metadata lookup failed (error)"))))))
+
+(ert-deftest ebib-extras-test-pdf-queue-other-operation-error-needs-review ()
+  "Any error besides an abstract failure still makes the attempt attach-error."
+  (ebib-extras-test--with-pdf-queue
+   (lambda (fixture)
+     (ebib-extras-test--pdf-queue-drain-with-errors
+      '("Abstract metadata lookup failed (error)" "No OCR language code configured"))
+     (should (equal (alist-get 'status (ebib-extras-test--pdf-queue-record
+                                        (plist-get fixture :queue)))
+                    "attach-error")))))
+
 (ert-deftest ebib-extras-test-pdf-queue-changed-identity-is-not-attached ()
   "An entry edited since review becomes attach-error without an operation."
   (ebib-extras-test--with-pdf-queue

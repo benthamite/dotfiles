@@ -2327,8 +2327,10 @@ the drain with a warning; the claim is reconciled on the next drain."
         (let ((verified (ebib-extras--pdf-queue-verify current)))
           (ebib-extras--pdf-queue-finish
            key attempt "attached"
-           (format "Attached %s through %s; read back from Ebib and disk"
-                   (alist-get 'file verified) (alist-get 'operation_id verified))
+           (concat (format "Attached %s through %s; read back from Ebib and disk"
+                           (alist-get 'file verified) (alist-get 'operation_id verified))
+                   (when-let* ((failure (alist-get 'abstract_error verified)))
+                     (format "; no abstract was set (%s)" failure)))
            verified))
       (error (ebib-extras--pdf-queue-finish
               key attempt "attach-error" (error-message-string err))))))
@@ -2336,22 +2338,31 @@ the drain with a warning; the claim is reconciled on the next drain."
 (defun ebib-extras--pdf-queue-verify (current)
   "Return the verified installation of CURRENT's attempt as an alist.
 Require a complete operation for the exact entry and bibliography, a saved
-database, and a nonempty PDF that both Ebib and the file on disk attach."
+database, and a nonempty PDF that both Ebib and the file on disk attach.
+An operation whose only errors are abstract failures still counts: the
+result then carries `abstract_error'."
   (let* ((key (plist-get current :key))
          (db (plist-get current :db))
          (operation (plist-get current :operation))
          (id (ebib-extras-operation-id operation))
          (status (ebib-extras-operation-status-for-id id))
          (dest (plist-get current :dest))
-         (bibfile (ebib-db-get-filename db)))
+         (bibfile (ebib-db-get-filename db))
+         ;; A failed abstract lookup (often a network failure) says nothing
+         ;; about the PDF: the checks below still decide whether it is attached.
+         (abstract-only (and (plist-get status :errors)
+                             (seq-every-p (lambda (message)
+                                            (string-prefix-p "Abstract " message))
+                                          (plist-get status :errors)))))
     (when (> (plist-get status :pending) 0)
       (error "Operation %s still pending after %d seconds"
              id ebib-extras-pdf-queue-operation-timeout))
     (unless (and (equal (plist-get status :key) key)
                  (equal (file-truename (plist-get status :bibfile)) (file-truename bibfile))
-                 (eq (plist-get status :status) 'complete)
                  (zerop (plist-get status :pending))
-                 (null (plist-get status :errors)))
+                 (or abstract-only
+                     (and (eq (plist-get status :status) 'complete)
+                          (null (plist-get status :errors)))))
       (error "Operation %s did not complete cleanly: %S" id status))
     (unless dest
       (error "Operation %s installed no file" id))
@@ -2371,7 +2382,9 @@ database, and a nonempty PDF that both Ebib and the file on disk attach."
         (staged_sha256 . ,(plist-get current :staged-sha256))
         (bytes_changed_by_processing
          . ,(if (equal sha256 (plist-get current :staged-sha256)) "no" "yes"))
-        (bibliography . ,bibfile)))))
+        (bibliography . ,bibfile)
+        ,@(when abstract-only
+            `((abstract_error . ,(string-join (plist-get status :errors) "; "))))))))
 
 (defun ebib-extras--pdf-queue-files (raw)
   "Return the expanded file names in RAW, a file field value."

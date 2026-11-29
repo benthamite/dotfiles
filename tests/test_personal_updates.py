@@ -735,7 +735,8 @@ class PersonalUpdatesStateTest(unittest.TestCase):
                  patch.object(self.mod, "observe_artifacts", return_value=observed), \
                  patch.object(self.mod, "plan_earlier_releases", return_value=plans), \
                  patch.object(self.mod, "install_earlier",
-                              side_effect=lambda e, g: order.append(("earlier", [i["name"] for i in e]))), \
+                              side_effect=lambda e, g, report: [report(i, None) for i in e] and
+                              order.append(("earlier", [i["name"] for i in e])) or []), \
                  patch.object(self.mod, "upgrade_brew", side_effect=lambda e, g: order.append(("upgrade", e))), \
                  patch.object(self.mod, "command_scan"), patch.object(sys, "stderr"):
                 self.mod.command_delayed(args, now=self.now)
@@ -757,6 +758,55 @@ class PersonalUpdatesStateTest(unittest.TestCase):
             self.assertIn("already at or past", self.mod.earlier_cask_problem(
                 {"bundle_short_version": "7.0.0", "bundle_version": "7.0.0"}, self.cask_plan()))
             self.assertIn("unavailable", self.mod.earlier_cask_problem({}, self.cask_plan()))
+
+    def test_one_failed_earlier_release_does_not_stop_the_others(self):
+        items = [{"kind": "brew_cask", "name": name, "commit": "k", "available": "2", "published": "p"}
+                 for name in ("brave-browser", "chatgpt", "claude")]
+        calls, reports = [], []
+        def helper(mode, request):
+            calls.append((mode, [item["name"] for item in request["items"]]))
+            if request["items"][0]["name"] == "brave-browser":
+                raise RuntimeError("Homebrew install-aged failed (exit 1); no unguarded retry was attempted")
+        with patch.object(self.mod, "brew_helper", side_effect=helper), patch.object(self.mod, "prune_recipes"):
+            failures = self.mod.install_earlier(items, {}, lambda item, error: reports.append((item["name"], bool(error))))
+        self.assertEqual(calls, [("install-aged", [name]) for name in ("brave-browser", "chatgpt", "claude")])
+        # Reported one by one, as each finishes.
+        self.assertEqual(reports, [("brave-browser", True), ("chatgpt", False), ("claude", False)])
+        self.assertEqual(len(failures), 1)
+        self.assertIn("brew_cask/brave-browser 2: Homebrew install-aged failed", failures[0])
+
+    def test_delayed_finishes_the_run_then_fails_when_an_earlier_release_failed(self):
+        observations, plans, _allowed = self.awscli_case()
+        with tempfile.TemporaryDirectory() as directory:
+            base = pathlib.Path(directory)
+            args = Namespace(state_file=base / "state.json", log_dir=base / "logs", hold_file=base / "holds",
+                             excluded_casks_file=base / "excluded", min_age_days=7, dry_run=False)
+            names = ("awscli", "aws-c-mqtt", "aws-c-auth")
+            args.state_file.write_text(json.dumps({
+                "brew_formula": {name: {"installed": "0", "available": "1", "first_seen": "2026-05-01T00:00:00+00:00"}
+                                 for name in names},
+                "observations": observations}))
+            updates = {"brew_formula": [{"name": name, "installed": "0", "available": "1"} for name in names]}
+            observed = {kind: {name: {k: v for k, v in entry.items() if k != "first_seen"}
+                               for name, entry in entries.items()} for kind, entries in observations.items()}
+            def helper(mode, request):
+                if request["items"][0]["name"] == "aws-c-mqtt":
+                    raise RuntimeError("Homebrew install-aged failed (exit 1); no unguarded retry was attempted")
+            with patch.object(self.mod, "brew_outdated", return_value=updates), \
+                 patch.object(self.mod, "observe_artifacts", return_value=observed), \
+                 patch.object(self.mod, "plan_earlier_releases", return_value=plans), \
+                 patch.object(self.mod, "brew_helper", side_effect=helper), \
+                 patch.object(self.mod, "prune_recipes"), \
+                 patch.object(self.mod, "upgrade_brew") as upgrade, \
+                 patch.object(self.mod, "command_scan") as scan, patch.object(sys, "stderr"):
+                with self.assertRaisesRegex(RuntimeError, "earlier releases failed to install: brew_formula/aws-c-mqtt"):
+                    self.mod.command_delayed(args, now=self.now)
+            log = "".join(path.read_text() for path in args.log_dir.iterdir())
+        upgrade.assert_called_once()
+        scan.assert_called_once()
+        self.assertIn("delayed failed to install earlier release brew_formula/aws-c-mqtt", log)
+        self.assertIn("delayed installed earlier release brew_formula/awscli 2.42.1", log)
+        self.assertIn("delayed upgraded 2 updates", log)
 
     def test_earlier_cask_needs_its_download_still_served(self):
         with patch.object(self.mod, "download_served", return_value=False):

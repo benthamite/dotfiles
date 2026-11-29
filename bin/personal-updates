@@ -640,12 +640,28 @@ def prune_recipes(now, keep_days=30):
             shutil.rmtree(entry)
 
 
-def install_earlier(earlier, guard):
+def install_earlier(earlier, guard, report):
+    """Install the planned earlier releases in order, each in its own guarded helper run.
+
+    One item's failure does not stop the rest (2026-11-29: Homebrew declined
+    brave-browser, the first cask, and the casks after it and every normal
+    upgrade were skipped). REPORT(item, error) is called as each item finishes,
+    with error None on success, so the log is written as installs happen.
+    Returns the failures, "KIND/NAME VERSION: reason"; the caller must end the
+    run with an error when there are any. A dependent of a failed item is still
+    attempted: the guard refuses it if it would pull an unplanned release."""
     prune_recipes(now_utc())
-    if earlier:
-        brew_helper("install-aged", {"allowed": guard, "recipe_dir": str(RECIPE_DIR),
-                                     "items": [{key: item[key] for key in ("kind", "name", "commit")}
-                                               for item in earlier]})
+    failures = []
+    for item in earlier:
+        try:
+            brew_helper("install-aged", {"allowed": guard, "recipe_dir": str(RECIPE_DIR),
+                                         "items": [{key: item[key] for key in ("kind", "name", "commit")}]})
+        except RuntimeError as error:
+            failures.append(f"{item['kind']}/{item['name']} {item['available']}: {error}")
+            report(item, error)
+            continue
+        report(item, None)
+    return failures
 
 
 def upgraded_formulae(kind, name, observations):
@@ -1955,18 +1971,25 @@ def command_delayed(args, now=None, lulu_held=frozenset()):
         return
     # Earlier releases first: a dependent installed afterwards then finds the
     # dependency it needs and does not pull its newest release.
-    install_earlier(earlier, guard)
-    for item in earlier:
-        append_log(args.log_dir, f"delayed installed earlier release {item['kind']}/{item['name']} "
-                                 f"{item['available']} (published {item['published']})")
+    def report(item, error):
+        release = f"{item['kind']}/{item['name']} {item['available']} (published {item['published']})"
+        if error:
+            append_log(args.log_dir, f"delayed failed to install earlier release {release}: {error}")
+            print(f"Delayed update failed: earlier release {release}: {error}", file=sys.stderr)
+        else:
+            append_log(args.log_dir, f"delayed installed earlier release {release}")
+    failures = install_earlier(earlier, guard, report)
     if eligible:
         upgrade_brew(eligible, guard)
     for name in early_installs:
         text = security_alert_text(name, fixes[name])
         append_log(args.log_dir, f"delayed {text}")
         send_alert(text)
-    append_log(args.log_dir, f"delayed upgraded {sum(len(v) for v in eligible.values()) + len(earlier)} updates")
+    append_log(args.log_dir, f"delayed upgraded "
+                             f"{sum(len(v) for v in eligible.values()) + len(earlier) - len(failures)} updates")
     command_scan(args)
+    if failures:
+        raise RuntimeError("earlier releases failed to install: " + "; ".join(failures))
 
 
 def command_fast(args):
@@ -2031,12 +2054,19 @@ def command_fast_brew(args, now=None, lulu_held=frozenset()):
     for reason in deferred:
         append_log(args.log_dir, f"fast brew deferred {reason}")
         print(f"Fast-track update deferred: {reason}", file=sys.stderr)
-    install_earlier(earlier, guard)
-    for item in earlier:
-        append_log(args.log_dir, f"fast brew installed earlier release {item['kind']}/{item['name']} {item['available']}")
+    def report(item, error):
+        release = f"{item['kind']}/{item['name']} {item['available']}"
+        if error:
+            append_log(args.log_dir, f"fast brew failed to install earlier release {release}: {error}")
+            print(f"Fast-track update failed: earlier release {release}: {error}", file=sys.stderr)
+        else:
+            append_log(args.log_dir, f"fast brew installed earlier release {release}")
+    failures = install_earlier(earlier, guard, report)
     if eligible:
         upgrade_brew(eligible, guard)
         append_log(args.log_dir, f"fast brew upgraded {', '.join(n for names in eligible.values() for n in names)}")
+    if failures:
+        raise RuntimeError("earlier releases failed to install: " + "; ".join(failures))
 
 
 def build_parser():

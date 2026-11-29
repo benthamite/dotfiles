@@ -27,7 +27,12 @@ vendor, not Homebrew, hosts it) and, for a cask that updates itself, the
 installed application is older than it, so an earlier release never replaces a
 newer self-updated app. A cask upgrade quits the running application, as any
 Homebrew cask upgrade does. Formulae from other taps still wait for their newest
-release. Each install is logged as `installed earlier release KIND/NAME VERSION`.
+release. Each earlier release installs in its own guarded Homebrew run and is
+logged as it finishes, `installed earlier release KIND/NAME VERSION` or `failed
+to install earlier release KIND/NAME VERSION: reason`. One failure does not stop
+the others or the normal upgrades that follow; the run then ends with an error
+naming every failure (29 Nov 2026: Homebrew declined brave-browser, the first
+cask planned, and the casks after it and every normal upgrade were skipped).
 
 Discovery includes self-updating casks and reads their installed application
 bundle versions. Homebrew receipts can lag an application's own updater, and

@@ -338,6 +338,23 @@ class PersonalUpdatesStateTest(unittest.TestCase):
         self.assertNotIn("sdk", updates)
         self.assertEqual(updates["gone"]["version_check_error"], "installed application bundle version is unavailable")
 
+    def test_tailscale_version_is_read_from_its_application(self):
+        # tailscale-app installs a pkg, so Homebrew reports no bundle version;
+        # it was deferred as "bundle version is unavailable" from 13 Nov 2026.
+        import plistlib
+        self.assertEqual(self.mod.INSTALLED_VERSION_SOURCES["tailscale-app"],
+                         pathlib.Path("/Applications/Tailscale.app"))
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = pathlib.Path(directory) / "Tailscale.app"
+            (bundle / "Contents").mkdir(parents=True)
+            (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(
+                {"CFBundleShortVersionString": "1.102.4", "CFBundleVersion": "1.102.4"}))
+            item = {"token": "tailscale-app", "version": "1.104.7", "installed": "1.102.4", "auto_updates": True}
+            with patch.object(self.mod, "INSTALLED_VERSION_SOURCES", {"tailscale-app": bundle}):
+                update, = self.mod.cask_updates([], [item])
+        self.assertEqual(update["installed"], "1.102.4")
+        self.assertNotIn("version_check_error", update)
+
     def test_delayed_defers_unchecked_bundle_even_when_artifact_is_age_qualified(self):
         with tempfile.TemporaryDirectory() as directory:
             base = pathlib.Path(directory)

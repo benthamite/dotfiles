@@ -51,6 +51,7 @@ INSTALLED_VERSION_SOURCES = {
     "karabiner-elements": Path("/Applications/Karabiner-Elements.app"),
     "macfuse": Path("/Library/Filesystems/macfuse.fs"),
     "mullvad-vpn": Path("/Applications/Mullvad VPN.app"),
+    "tailscale-app": Path("/Applications/Tailscale.app"),
 }
 # wa-archive's WhatsApp library has no releases, only commits on main, and
 # WhatsApp rejects clients that fall too far behind. Its lane records each new

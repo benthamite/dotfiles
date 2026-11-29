@@ -51,6 +51,25 @@ are deferred by the delayed lane; an old receipt is not permission to overwrite
 an unverified self-updated application. These checks do not shorten the waiting
 period or exempt checksum-free artifacts.
 
+Homebrew makes its own comparison of a self-updating application's bundle
+version before it upgrades a named cask, and it can disagree with the scan's.
+From 25 Nov 2026 it applies that comparison to `--greedy` upgrades too, and it
+reads Brave's bundle 157.1.99.57 (release 1.99.57) as newer than cask
+1.100.58.0. It then declines with only a warning ("Not upgrading brave-browser,
+no newer app version was detected"): the earlier-release install failed the job
+on 29 Nov 2026, and `brew upgrade` exits 0, so the normal lane would have logged
+an upgrade that never happened. Both lanes therefore ask Homebrew first. The
+helper records, for each installed cask and for each planned earlier cask
+release, whether Homebrew considers the installation outdated against that exact
+release (`homebrew_outdated`). A cask Homebrew would decline is deferred with
+`Homebrew does not consider the installed application (VERSION) older than
+RELEASE and would not install it`, reported on every run because waiting does
+not resolve it; it clears when the application updates itself or Homebrew's
+comparison changes. Homebrew's verdict is never overridden with a forced
+install. A refusal the plan did not predict still fails the job: the helper
+aborts when Homebrew returns without upgrading a cask it was asked to, in the
+earlier-release install and after `brew upgrade --cask`.
+
 The delayed lane also checks implicit dependencies. Each scan records, per
 package, the dependencies Homebrew would install or upgrade with it, the way
 Homebrew's installer decides: a runtime formula dependency anywhere in the

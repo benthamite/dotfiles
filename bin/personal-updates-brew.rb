@@ -114,6 +114,17 @@ module PersonalUpdatePolicy
     pending
   end
 
+  # Whether Homebrew itself would upgrade the installed cask to CASK: the test
+  # Cask::Upgrade applies to a named cask before it does anything. For a cask
+  # that updates itself Homebrew compares the installed application's bundle
+  # version in its own way, which can disagree with bin/personal-updates
+  # (2026-11-29: Brave's bundle is 157.1.99.57 for release 1.99.57; Homebrew
+  # read it as newer than cask 1.100.58.0 and refused, failing the job). The
+  # lanes ask first and defer such a cask instead of attempting it.
+  def self.homebrew_outdated?(cask)
+    !cask.outdated_version(greedy: true).nil?
+  end
+
   def self.observe(request)
     result = {"brew_formula" => {}, "brew_cask" => {}}
     visit = lambda do |kind, item|
@@ -121,6 +132,7 @@ module PersonalUpdatePolicy
       return if result.fetch(kind).key?(name)
 
       entry = result.fetch(kind)[name] = describe(kind, item)
+      entry["homebrew_outdated"] = homebrew_outdated?(item) if kind == "brew_cask" && item.installed?
       dependencies = pending_dependencies(kind, item)
       pending = dependencies.reject { |_, _, satisfied| satisfied }
       entry["pending_deps"] = pending.map { |dep_kind, dep, _| "#{dep_kind}/#{dep.full_name}" }.sort
@@ -273,6 +285,7 @@ module PersonalUpdatePolicy
     describe("brew_cask", cask).merge(
       "commit" => commit, "published" => time.utc.iso8601, "url" => cask.url.to_s,
       "auto_updates" => cask.auto_updates ? true : false,
+      "homebrew_outdated" => homebrew_outdated?(cask),
       "pending_deps" => pending.map { |dep_kind, dep, _| "#{dep_kind}/#{dep.full_name}" }.sort,
       "pending_minimums" => {}, "satisfies" => {}
     )
@@ -357,8 +370,21 @@ module PersonalUpdatePolicy
     when "upgrade"
       configure(request.fetch("allowed"))
       install_guards
-      Homebrew::Cmd::UpgradeCmd.new(request.fetch("upgrade_args")).run
-      exit(Homebrew.failed? ? 1 : 0)
+      upgrade_args = request.fetch("upgrade_args")
+      Homebrew::Cmd::UpgradeCmd.new(upgrade_args).run
+      exit(1) if Homebrew.failed?
+      # Homebrew only warns, and exits 0, when it declines to upgrade a named
+      # cask ("no newer app version was detected"). The lanes defer a cask
+      # Homebrew says it would decline, so a cask still behind here is a
+      # refusal the plan did not predict: fail rather than report an upgrade
+      # that did not happen.
+      if upgrade_args.include?("--cask")
+        cask = Cask::CaskLoader.load(upgrade_args.last)
+        if cask.installed_version.to_s != cask.version.to_s
+          abort "Homebrew did not upgrade #{cask.token} to #{cask.version}; its messages above say why"
+        end
+      end
+      exit(0)
     else
       abort "Unknown personal-updates Homebrew operation"
     end

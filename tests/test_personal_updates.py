@@ -759,6 +759,67 @@ class PersonalUpdatesStateTest(unittest.TestCase):
                 {"bundle_short_version": "7.0.0", "bundle_version": "7.0.0"}, self.cask_plan()))
             self.assertIn("unavailable", self.mod.earlier_cask_problem({}, self.cask_plan()))
 
+    def delayed_brave(self, directory, observation_first_seen, plans):
+        """Run command_delayed for Brave as on 2026-11-29: bundle 157.1.99.57, cask 1.100.59.0."""
+        base = pathlib.Path(directory)
+        args = Namespace(state_file=base / "state.json", log_dir=base / "logs", hold_file=base / "holds",
+                         excluded_casks_file=base / "excluded", min_age_days=7, dry_run=False)
+        update = {"name": "brave-browser", "installed": "157.1.99.57", "available": "1.100.59.0,200.59",
+                  "installed_receipt": "1.99.57.0", "bundle_short_version": "157.1.99.57", "bundle_version": "199.57"}
+        observation = {"name": "brave-browser", "available": "1.100.59.0,200.59", "artifact": "new",
+                       "pending_deps": [], "homebrew_outdated": False}
+        args.state_file.write_text(json.dumps({
+            "brew_cask": {"brave-browser": {**update, "first_seen": observation_first_seen}},
+            "observations": {"brew_cask": {"brave-browser": {**observation, "first_seen": observation_first_seen}}}}))
+        with patch.object(self.mod, "brew_outdated", return_value={"brew_cask": [update]}), \
+             patch.object(self.mod, "observe_artifacts", return_value={"brew_cask": {"brave-browser": observation}}), \
+             patch.object(self.mod, "plan_earlier_casks", return_value=plans), \
+             patch.object(self.mod, "download_served", return_value=True), \
+             patch.object(self.mod, "install_earlier") as earlier, \
+             patch.object(self.mod, "upgrade_brew") as upgrade, \
+             patch.object(self.mod, "command_scan"), patch.object(sys, "stderr"):
+            self.mod.command_delayed(args, now=self.now)
+        earlier.assert_not_called()
+        upgrade.assert_not_called()
+        return "".join(path.read_text() for path in args.log_dir.iterdir())
+
+    def test_delayed_defers_an_earlier_cask_homebrew_would_decline(self):
+        # 2026-11-29: this script reads Brave's bundle 157.1.99.57 as release
+        # 1.99.57, older than the aged cask 1.100.58.0; Homebrew compares the
+        # raw 157.1.99.57, calls it newer and declines. The install was
+        # attempted, Homebrew refused and the job exited 1 before anything else.
+        plan = self.cask_plan(name="brave-browser", available="1.100.58.0,200.58", homebrew_outdated=False)
+        with tempfile.TemporaryDirectory() as directory:
+            # Reported although the entry has not been pending for the whole period.
+            log = self.delayed_brave(directory, self.now.isoformat(), {"brave-browser": plan})
+        self.assertIn("delayed deferred brew_cask/brave-browser: Homebrew does not consider the installed "
+                      "application (157.1.99.57) older than 1.100.58.0,200.58 and would not install it", log)
+
+    def test_delayed_defers_an_aged_newest_cask_homebrew_would_decline(self):
+        # The same disagreement in the normal lane, where `brew upgrade' only
+        # warned and exited 0, so an upgrade that did not happen was logged.
+        with tempfile.TemporaryDirectory() as directory:
+            log = self.delayed_brave(directory, "2026-05-01T00:00:00+00:00", {})
+        self.assertIn("delayed deferred brew_cask/brave-browser: Homebrew does not consider the installed "
+                      "application (157.1.99.57) older than 1.100.59.0,200.59 and would not install it", log)
+        self.assertNotIn("delayed upgraded", log)
+
+    def test_homebrew_refusal_only_for_a_cask_homebrew_says_it_would_decline(self):
+        refusal = self.mod.homebrew_refusal
+        self.assertIsNone(refusal("brew_cask", "claude", "5.11", self.cask_plan(homebrew_outdated=True)))
+        # Nothing recorded: a formula, or a cask that is not installed.
+        self.assertIsNone(refusal("brew_cask", "claude", "5.11", self.cask_plan()))
+        self.assertIsNone(refusal("brew_formula", "tool", "1", {"available": "2", "homebrew_outdated": False}))
+
+    def test_fast_lane_defers_a_cask_homebrew_would_decline(self):
+        observed = {"name": "codex", "available": "2", "artifact": "a", "pending_deps": [], "homebrew_outdated": False}
+        eligible, earlier, _guard, deferred = self.mod.fast_lane_selection(
+            {"codex"}, {"brew_cask": [{"name": "codex", "installed": "1", "available": "2"}]},
+            {"brew_cask": {"codex": observed}, "brew_formula": {}}, {"brew_formula": {}, "brew_cask": {}},
+            {}, {}, lambda name: frozenset())
+        self.assertEqual((eligible, earlier), ({}, []))
+        self.assertIn("Homebrew does not consider the installed application (1) older than 2", deferred[0])
+
     def test_one_failed_earlier_release_does_not_stop_the_others(self):
         items = [{"kind": "brew_cask", "name": name, "commit": "k", "available": "2", "published": "p"}
                  for name in ("brave-browser", "chatgpt", "claude")]
@@ -983,6 +1044,16 @@ class Item
   def latest_version_installed? = !%w[dep deep].include?(@name) || ENV["DEP_INSTALLED"] == "1"
   def sha256 = @checksum
   def url = "https://example.invalid/fixture"
+  # Cask side. HOMEBREW_DECLINES models Homebrew judging the installed
+  # application not older than the cask (Brave, 2026-11-29).
+  def token = @name
+  def installed? = true
+  def depends_on = Struct.new(:formula, :cask).new([], [])
+  def outdated_version(greedy: false) = ENV["HOMEBREW_DECLINES"] == "1" ? nil : "1.0"
+  def installed_version
+    marker = ENV["INSTALLED_MARKER"]
+    marker && File.exist?(marker) ? File.read(marker) : "1.0"
+  end
 end
 module Dependable
   PRUNE = :prune
@@ -1037,7 +1108,19 @@ module Cask
       end
     end
   end
+  module CaskLoader
+    def self.load(name) = Item.new(name, ENV.fetch("CANDIDATE_VERSION", "1.1"), ENV.fetch("CHECKSUM", "a" * 64))
+  end
   class Upgrade
+    # Mirrors Cask::Upgrade.upgrade_casks!: a declined cask is a warning and false.
+    def self.upgrade_casks!(cask, **_kwargs)
+      unless cask.outdated_version(greedy: true)
+        warn "Warning: Not upgrading #{cask.token}, no newer app version was detected"
+        return false
+      end
+      upgrade_cask(Item.new(cask.token, "1.0"), cask)
+      true
+    end
     def self.upgrade_cask(old_cask, new_cask, **_kwargs)
       File.write(ENV.fetch("UNINSTALLED_MARKER"), old_cask.version)
       begin
@@ -1051,13 +1134,16 @@ module Cask
 end
 module Homebrew
   def self.failed? = false
+  module CLI
+    class Args; end
+  end
   module Cmd
     class UpgradeCmd
       def initialize(args) = @args = args
       def run
         item = Item.new("tool", ENV.fetch("CANDIDATE_VERSION", "1.1"), ENV.fetch("CHECKSUM", "a" * 64))
         if @args.include?("--cask")
-          Cask::Upgrade.upgrade_cask(Item.new("tool", "1.0"), item)
+          Cask::Upgrade.upgrade_casks!(item)
         else
           installer = FormulaInstaller.new(item)
           item.version = ENV["AFTER_SELECTION_VERSION"] if ENV["AFTER_SELECTION_VERSION"]
@@ -1095,6 +1181,74 @@ end
                                      "upgrade", str(policy)],
                                     env=env, capture_output=True, text=True, timeout=20)
             return result, installed.read_text() if installed.exists() else None, uninstalled.exists()
+
+    # The earlier cask comes from homebrew-cask's git history; here it is a fixture.
+    AGED_WRAPPER = r'''
+load ARGV.shift
+module PersonalUpdatePolicy
+  def self.core_cask_path(token) = token
+  def self.cask_at(token, _path, _commit) = Item.new(token, "1.1")
+end
+PersonalUpdatePolicy.main(ARGV[0], JSON.parse(File.read(ARGV[1])))
+'''
+
+    def run_helper(self, mode, request, **scenario):
+        """Run MODE of the adapter on REQUEST against the stand-in Homebrew; its result and the installed version."""
+        if not pathlib.Path(self.RUBY).exists():
+            self.skipTest("Homebrew's Ruby runtime is not available")
+        with tempfile.TemporaryDirectory() as directory:
+            base = pathlib.Path(directory)
+            (base / "cmd").mkdir()
+            (base / "cask").mkdir()
+            (base / "cmd" / "upgrade.rb").write_text(self.STUB)
+            (base / "formulary.rb").write_text("")
+            (base / "cask" / "cask_loader.rb").write_text("")
+            (base / "wrapper.rb").write_text(self.AGED_WRAPPER)
+            (base / "request.json").write_text(json.dumps(request))
+            installed = base / "installed"
+            env = {"PATH": "/usr/bin:/bin", "INSTALLED_MARKER": str(installed),
+                   "UNINSTALLED_MARKER": str(base / "uninstalled"), **scenario}
+            result = subprocess.run([self.RUBY, "-I", str(base), str(base / "wrapper.rb"),
+                                     str(ROOT / "bin" / "personal-updates-brew.rb"), mode, str(base / "request.json")],
+                                    env=env, capture_output=True, text=True, timeout=20)
+            return result, installed.read_text() if installed.exists() else None
+
+    def aged_cask_request(self):
+        artifact = ["1.1", "a" * 64, "https://example.invalid/fixture"]
+        digest = hashlib.sha256(json.dumps(artifact, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        return {"allowed": {"brew_cask": {"tool": {"available": "1.1", "artifact": digest}}}, "recipe_dir": "/nonexistent",
+                "items": [{"kind": "brew_cask", "name": "tool", "commit": "k1"}]}
+
+    def test_install_aged_installs_the_planned_cask(self):
+        result, installed = self.run_helper("install-aged", self.aged_cask_request())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(installed, "1.1")
+
+    def test_install_aged_fails_when_homebrew_declines_a_planned_cask(self):
+        # The plan defers a cask Homebrew says it would decline, so a refusal
+        # here is one the plan did not predict and must stay a failure.
+        result, installed = self.run_helper("install-aged", self.aged_cask_request(), HOMEBREW_DECLINES="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no newer app version was detected", result.stderr)
+        self.assertIn("Homebrew did not upgrade tool to 1.1", result.stderr)
+        self.assertIsNone(installed)
+
+    def test_upgrade_fails_when_homebrew_declines_the_cask_with_only_a_warning(self):
+        # `brew upgrade --cask NAME' exits 0 after "Not upgrading"; the lane
+        # then logged an upgrade that had not happened.
+        result, installed, uninstalled = self.run_boundary("brew_cask", HOMEBREW_DECLINES="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Homebrew did not upgrade tool to 1.1", result.stderr)
+        self.assertIsNone(installed)
+        self.assertFalse(uninstalled)
+
+    def test_observe_records_whether_homebrew_would_upgrade_an_installed_cask(self):
+        request = {"brew_formula": [], "brew_cask": [{"name": "tool"}]}
+        for scenario, expected in (({}, True), ({"HOMEBREW_DECLINES": "1"}, False)):
+            with self.subTest(scenario=scenario):
+                result, _ = self.run_helper("observe", request, **scenario)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIs(json.loads(result.stdout)["brew_cask"]["tool"]["homebrew_outdated"], expected)
 
     def run_observe(self, whole=False, **scenario):
         if not pathlib.Path(self.RUBY).exists():

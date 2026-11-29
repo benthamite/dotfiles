@@ -664,6 +664,22 @@ def install_earlier(earlier, guard, report):
     return failures
 
 
+def homebrew_refusal(kind, name, installed, candidate):
+    """Why Homebrew itself would not install CANDIDATE (an observation or an earlier-release plan), or None.
+
+    The helper records, per installed cask, whether Homebrew considers it
+    outdated against that exact release (`homebrew_outdated'). Homebrew judges
+    a self-updating application by its bundle version in its own way, and when
+    it disagrees with `cask_bundle_comparison' it declines the upgrade with
+    only a warning. Such a cask is deferred, always visibly: waiting does not
+    resolve the disagreement. Absent (a formula, or a cask that is not
+    installed) means there is nothing to ask."""
+    if kind == "brew_cask" and candidate.get("homebrew_outdated") is False:
+        return (f"{kind}/{name}: Homebrew does not consider the installed application ({installed}) "
+                f"older than {candidate['available']} and would not install it")
+    return None
+
+
 def upgraded_formulae(kind, name, observations):
     """Short names of the formulae an item's upgrade installs: itself and its upgrade closure."""
     entry = observations.get(kind, {}).get(name, {})
@@ -1939,10 +1955,13 @@ def command_delayed(args, now=None, lulu_held=frozenset()):
             plan = plans.get(short_name(observed.get("name", name)), {}) if kind == "brew_formula" \
                 else cask_plans.get(name, {})
             problem = earlier_cask_problem(entry, plan) if kind == "brew_cask" and "artifact" in plan else None
-            if observed.get("name") in allowed[kind]:
-                items[(kind, name)] = observed
-            elif "artifact" in plan and not problem:
-                items[(kind, name)] = plan
+            chosen = observed if observed.get("name") in allowed[kind] else \
+                plan if "artifact" in plan and not problem else None
+            refusal = homebrew_refusal(kind, name, entry.get("installed"), chosen) if chosen else None
+            if refusal:
+                deferred.append(refusal)
+            elif chosen:
+                items[(kind, name)] = chosen
             elif problem:
                 if overdue:
                     deferred.append(f"{kind}/{name}: artifact has not completed the waiting period; "
@@ -2015,6 +2034,10 @@ def fast_lane_selection(packages, updates, observations, allowed, plans, links, 
             observed = observations.get(kind, {}).get(name, {})
             if not observed.get("artifact"):
                 deferred.append(f"{kind}/{name}: artifact is unchecked")
+                continue
+            refusal = homebrew_refusal(kind, name, update.get("installed"), observed)
+            if refusal:
+                deferred.append(refusal)
                 continue
             items[(kind, name)] = observed
             allowed.setdefault(kind, {})[observed["name"]] = observed

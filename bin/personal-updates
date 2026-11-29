@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import zipfile
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -60,6 +61,16 @@ DEFAULT_WHATSMEOW_STATE_FILE = DEFAULT_STATE_FILE.with_name("whatsmeow.json")
 # Tap lag: a third-party tap can stop following its upstream, and `brew
 # outdated' then reports its formula current forever (wuzapi, 2026-11).
 DEFAULT_TAP_LAG_STATE_FILE = DEFAULT_STATE_FILE.with_name("tap-lag.json")
+DEFAULT_CODEX_MODEL_STATE_FILE = DEFAULT_STATE_FILE.with_name("codex-model.json")
+CODEX = Path("/opt/homebrew/bin/codex")
+GMAIL = Path(__file__).resolve().parent.parent / "claude/bin/gmail.py"
+# A catalog read that fails this many scans in a row is reported.
+CODEX_MODEL_FAILURE_STREAK = 3
+# A model list Codex read longer ago than this is not treated as live.
+CODEX_CATALOG_MAX_AGE = timedelta(days=1)
+# Codex has no setting that follows its best model, and its catalog has no
+# field for capability, so the model is recognised by OpenAI's own wording.
+CODEX_BEST_MODEL_PHRASE = "most capable"
 DEFAULT_TAP_LAG_EXEMPT_FILE = DEFAULT_POLICY_DIR / "tap-lag-exempt.txt"
 OFFICIAL_TAPS = ("homebrew/core", "homebrew/cask")
 GITHUB_API = "https://api.github.com"
@@ -1372,6 +1383,154 @@ def command_tap_lag(args, now=None, get=None):
     return state
 
 
+def codex_homes(home=None):
+    """Return the default Codex home and every account home that has a config."""
+    home = home or Path.home()
+    return [path for path in [home / ".codex", *sorted(home.glob(".codex-*"))]
+            if (path / "config.toml").is_file()]
+
+
+def codex_pinned_model(codex_home):
+    """Return the model a Codex home's config pins, or None when it pins none."""
+    with (codex_home / "config.toml").open("rb") as handle:
+        return tomllib.load(handle).get("model")
+
+
+def codex_catalog(codex_home, now=None):
+    """Return the models Codex offers the account of CODEX_HOME, read live.
+
+    `codex debug models' prints its built-in list, with exit 0 and no
+    message, when the home is signed out or offline. Only the cache it writes
+    after a real read proves the list is live, so that is what is read.
+    """
+    now = now or now_utc()
+    result = subprocess.run([str(CODEX), "debug", "models"], text=True, capture_output=True,
+                            timeout=120, env={**os.environ, "CODEX_HOME": str(codex_home)})
+    if result.returncode != 0:
+        raise RuntimeError(f"codex debug models exited {result.returncode}: {result.stderr.strip()[-300:]}")
+    cache = json.loads((codex_home / "models_cache.json").read_text())
+    fetched = datetime.fromisoformat(cache["fetched_at"])
+    if now - fetched > CODEX_CATALOG_MAX_AGE:
+        raise RuntimeError(f"Codex last read this home's model list on {fetched.date().isoformat()}; "
+                           "it may be signed out")
+    return cache["models"]
+
+
+def codex_best_model(models):
+    """Return the one listed model OpenAI describes as its most capable.
+
+    Raise ValueError when no model, or more than one, carries the phrase: the
+    wording has changed and the check can no longer tell.
+    """
+    best = [model["slug"] for model in models
+            if model.get("visibility") == "list"
+            and CODEX_BEST_MODEL_PHRASE in (model.get("description") or "").casefold()]
+    if len(best) != 1:
+        raise ValueError(f"{len(best)} listed models are described as \"{CODEX_BEST_MODEL_PHRASE}\""
+                         + (f" ({', '.join(sorted(best))})" if best else ""))
+    return best[0]
+
+
+def check_codex_models(homes, previous, catalog=codex_catalog):
+    """Compare each home's pinned model with the best model Codex offers.
+
+    A home whose own model list cannot be read live (signed out, offline) is
+    compared with the best model the other homes report, so an unused home
+    raises nothing by itself. Only when no home can be read is the failure
+    counted, and reported after CODEX_MODEL_FAILURE_STREAK scans.
+    """
+    results, unread = {}, {}
+    for home in homes:
+        name = home.name
+        try:
+            pinned = codex_pinned_model(home)
+        except (OSError, ValueError) as error:
+            results[name] = {"status": "uncheckable", "reason": f"config.toml: {error}", "failures": 0}
+            continue
+        try:
+            models = catalog(home)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError, KeyError) as error:
+            unread[name] = (pinned, str(error))
+            continue
+        try:
+            best = codex_best_model(models)
+        except ValueError as error:
+            results[name] = {"status": "uncheckable", "pinned": pinned, "reason": str(error), "failures": 0}
+            continue
+        results[name] = {"status": "current" if pinned == best else "behind",
+                         "pinned": pinned, "best": best, "failures": 0}
+    seen = sorted({entry["best"] for entry in results.values() if "best" in entry})
+    for name, (pinned, reason) in unread.items():
+        if len(seen) == 1:
+            results[name] = {"status": "current" if pinned == seen[0] else "behind", "pinned": pinned,
+                             "best": seen[0], "best_from": "other homes", "unread": reason, "failures": 0}
+        else:
+            failures = previous.get("homes", {}).get(name, {}).get("failures", 0) + 1
+            results[name] = {"status": "failed", "pinned": pinned, "reason": reason, "failures": failures}
+    return results
+
+
+def codex_model_notice_text(homes):
+    """Return the notice for homes behind the best model or uncheckable, or None."""
+    behind = [f"{name} pins {entry['pinned'] or 'no model'}, best is {entry['best']}"
+              for name, entry in sorted(homes.items()) if entry["status"] == "behind"]
+    unchecked = [f"{name}: {entry['reason']}" for name, entry in sorted(homes.items())
+                 if entry["status"] == "uncheckable"
+                 or (entry["status"] == "failed" and entry["failures"] >= CODEX_MODEL_FAILURE_STREAK)]
+    parts = []
+    if behind:
+        parts.append("Codex offers a more capable model than the one pinned: " + "; ".join(behind)
+                     + ". Change `model` in each home's config.toml (the default home's is "
+                     "codex/config.toml in dotfiles).")
+    if unchecked:
+        parts.append("Cannot tell which Codex model is the most capable: " + "; ".join(unchecked)
+                     + ". See codex_best_model in bin/personal-updates.")
+    return "\n\n".join(parts) or None
+
+
+def send_notice_email(subject, text):
+    """Email TEXT to Pablo's own personal address through the dotfiles Gmail tool."""
+    command = [sys.executable, str(GMAIL), "--account", "personal"]
+    address = subprocess.run([*command, "whoami"], text=True, capture_output=True, timeout=60)
+    if address.returncode != 0 or "@" not in address.stdout:
+        raise RuntimeError(f"notice not delivered: cannot read the address: {address.stderr.strip()[-300:]}")
+    result = subprocess.run([*command, "send", "--to", address.stdout.strip(), "--subject", subject,
+                             "--body", text, "--markdown", "--programmatic"],
+                            text=True, capture_output=True, timeout=60)
+    if result.returncode != 0:
+        raise RuntimeError(f"notice not delivered: {result.stderr.strip()[-300:]}")
+
+
+def command_codex_model(args, catalog=codex_catalog, homes=None):
+    """Email Pablo when a Codex home pins a model that is no longer the most capable.
+
+    News, not a failure, so it goes by email (Pablo, 2026-11-29) and is sent
+    once per finding: again only when the text changes.
+    """
+    previous = load_json(args.codex_model_state_file, {})
+    results = check_codex_models(codex_homes() if homes is None else homes, previous, catalog)
+    text = codex_model_notice_text(results)
+    state = {"checked": now_utc().isoformat(), "homes": results, "notified": previous.get("notified")}
+    if getattr(args, "dry_run", False):
+        print(json.dumps({"codex_model": state, "notice": text}, indent=2, sort_keys=True))
+        return state
+    # Saved before the email, so a failed delivery keeps the failure streaks.
+    save_json(args.codex_model_state_file, state)
+    for name, entry in sorted(results.items()):
+        if entry["status"] != "current":
+            append_log(args.log_dir, f"codex model {name}: {entry['status']} "
+                       f"{entry.get('reason') or entry.get('best')}")
+        if entry.get("unread"):
+            append_log(args.log_dir, f"codex model {name}: own model list not read: {entry['unread']}")
+    append_log(args.log_dir, f"codex model checked {len(results)} homes")
+    if text != state["notified"]:
+        if text:
+            send_notice_email("Notice: Codex model", text)
+        state["notified"] = text
+        save_json(args.codex_model_state_file, state)
+    return state
+
+
 # --- Security fixes -----------------------------------------------------------
 
 class AdvisoryError(Exception):
@@ -1890,6 +2049,7 @@ def build_parser():
     parser.add_argument("--wa-archive", type=Path, default=DEFAULT_WA_ARCHIVE)
     parser.add_argument("--tap-lag-state-file", type=Path, default=DEFAULT_TAP_LAG_STATE_FILE)
     parser.add_argument("--tap-lag-exempt-file", type=Path, default=DEFAULT_TAP_LAG_EXEMPT_FILE)
+    parser.add_argument("--codex-model-state-file", type=Path, default=DEFAULT_CODEX_MODEL_STATE_FILE)
     parser.add_argument("--advisory-dir", type=Path, default=DEFAULT_ADVISORY_DIR)
     parser.add_argument("--advisory-repositories-file", type=Path, default=DEFAULT_ADVISORY_REPOSITORIES_FILE)
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -1899,6 +2059,10 @@ def build_parser():
     tap_lag = subparsers.add_parser(
         "tap-lag", help="alert when a third-party Homebrew tap lags its GitHub upstream (also run by scan)")
     tap_lag.add_argument("--dry-run", action="store_true")
+
+    codex_model = subparsers.add_parser(
+        "codex-model", help="email when a Codex home pins a model that is no longer the most capable (also run by scan)")
+    codex_model.add_argument("--dry-run", action="store_true")
 
     delayed = subparsers.add_parser("delayed")
     delayed.add_argument("--min-age-days", type=int, default=DEFAULT_MIN_AGE_DAYS)
@@ -1937,14 +2101,27 @@ def main(argv=None):
                 whatsmeow_error = error
                 append_log(args.log_dir, f"error: whatsmeow scan: {error}")
                 print(f"whatsmeow scan: {error}", file=sys.stderr)
+            # Unrelated to Homebrew, so it runs before the brew scans and its
+            # failure stops neither.
+            codex_model_error = None
+            try:
+                command_codex_model(args)
+            except Exception as error:
+                codex_model_error = error
+                append_log(args.log_dir, f"error: codex model check: {error}")
+                print(f"codex model check: {error}", file=sys.stderr)
             command_scan(args)
             # Detection only, after the brew update the scan ran; it changes
             # nothing the other lanes install.
             command_tap_lag(args)
             if whatsmeow_error:
                 raise RuntimeError(f"whatsmeow scan: {whatsmeow_error}")
+            if codex_model_error:
+                raise RuntimeError(f"codex model check: {codex_model_error}")
         elif args.command == "tap-lag":
             command_tap_lag(args)
+        elif args.command == "codex-model":
+            command_codex_model(args)
         elif args.command == "whatsmeow":
             report = run_whatsmeow_lane(args, waive_age=args.waive_age)
             return 0 if report["status"] in ("current", "waiting", "eligible", "updated") else 1

@@ -186,6 +186,30 @@ token, about one per package a day.
 installs Homebrew's developer gems from rubygems.org, unaged, and for these
 taps it would read the same GitHub data.
 
+## Codex model
+
+Codex has no setting that follows its most capable model: `model` in each
+home's `config.toml` names one version, and with no `model` Codex picks its
+everyday model. Each `scan` therefore runs `personal-updates codex-model`,
+which compares the model pinned in `~/.codex` and every `~/.codex-*` home with
+the one listed model whose description in that account's catalog says "most
+capable" (the catalog has no field for capability). A home pinned to another
+model is reported by email to Pablo's personal address, through
+`claude/bin/gmail.py`, not through the `personal-updates` monitor: it is news,
+not a failure (Pablo, 2026-11-29). The email is sent once per finding and
+again only when its text changes. It is detection only: the pins are changed
+by hand, in every home.
+
+The catalog is read live: `codex debug models` refreshes
+`models_cache.json`, and a cache older than a day is not trusted, because that
+command prints Codex's built-in list without any error when a home is signed
+out. A home whose own catalog cannot be read is compared with the best model
+the other homes report. When no home can be read for three scans in a row, or
+when no model or more than one carries the phrase, the email says the check
+cannot tell. A failed email fails the scan after its Homebrew steps have run.
+State lives in `~/.local/state/personal-updates/codex-model.json`.
+`codex-model --dry-run` prints the findings without saving or emailing.
+
 Claude Code uses its native installer and updater, outside Homebrew.
 The fast lane for Codex, additional entries in `fast-brew.txt`,
 the macOS update lane, and the existing hold/exclusion files retain their roles.

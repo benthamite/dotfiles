@@ -1583,14 +1583,24 @@ class PersonalUpdatesWhatsmeowTest(unittest.TestCase):
     def test_failed_whatsmeow_scan_still_runs_homebrew_scan_and_fails_the_job(self):
         with patch.object(self.mod, "command_whatsmeow_scan", side_effect=RuntimeError("proxy down")), \
              patch.object(self.mod, "command_scan") as scan, \
+             patch.object(self.mod, "command_tap_lag"), \
+             patch.object(self.mod, "command_codex_model") as codex_model, \
              contextlib.redirect_stderr(io.StringIO()):
             status = self.mod.main(["--log-dir", str(self.base / "logs"), "scan"])
         self.assertEqual(status, 1)
         scan.assert_called_once()
+        codex_model.assert_called_once()
 
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_failed_codex_model_check_still_runs_homebrew_scan_and_fails_the_job(self):
+        with patch.object(self.mod, "command_whatsmeow_scan"), \
+             patch.object(self.mod, "command_codex_model", side_effect=RuntimeError("notice not delivered")), \
+             patch.object(self.mod, "command_scan") as scan, \
+             patch.object(self.mod, "command_tap_lag") as tap_lag, \
+             contextlib.redirect_stderr(io.StringIO()):
+            status = self.mod.main(["--log-dir", str(self.base / "logs"), "scan"])
+        self.assertEqual(status, 1)
+        scan.assert_called_once()
+        tap_lag.assert_called_once()
 
 
 class TapLagTest(unittest.TestCase):
@@ -1960,3 +1970,129 @@ class SecurityFixesTest(unittest.TestCase):
             self.assertEqual(fixes, {})
             self.assertEqual(alerts, ["personal-updates: security advisories could not be updated (down); "
                                       "using the data synced 2026-06-06T05:00:00+00:00."])
+
+
+class CodexModelTest(unittest.TestCase):
+    """Each Codex home's pinned model compared with the best model it is offered."""
+
+    CATALOG = [
+        {"slug": "gpt-6.2-sol", "visibility": "list", "description": "Fast, go-to model."},
+        {"slug": "gpt-6.2-astra", "visibility": "list", "description": "Our most capable model for complex work."},
+        {"slug": "gpt-secret", "visibility": "hide", "description": "Our most capable hidden model."},
+    ]
+
+    def setUp(self):
+        self.mod = load_module()
+        self.temp = tempfile.TemporaryDirectory()
+        self.base = pathlib.Path(self.temp.name)
+        self.args = Namespace(codex_model_state_file=self.base / "codex-model.json",
+                              log_dir=self.base / "logs", dry_run=False)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def home(self, name, model):
+        home = self.base / name
+        home.mkdir()
+        (home / "config.toml").write_text(f'model = "{model}"\n[features]\nhooks = true\n')
+        return home
+
+    def run_check(self, homes, catalog=None):
+        with patch.object(self.mod, "send_notice_email") as email:
+            state = self.mod.command_codex_model(self.args, catalog=catalog or (lambda home: self.CATALOG),
+                                                 homes=homes)
+        return state, email
+
+    def test_homes_are_the_default_and_account_homes_with_a_config(self):
+        self.home(".codex", "a")
+        self.home(".codex-tlon", "a")
+        (self.base / ".codex-current-account").write_text("tlon")
+        (self.base / ".codex-empty").mkdir()
+        self.assertEqual([path.name for path in self.mod.codex_homes(self.base)], [".codex", ".codex-tlon"])
+
+    def test_pin_on_the_best_model_sends_nothing(self):
+        state, email = self.run_check([self.home(".codex", "gpt-6.2-astra")])
+        self.assertEqual(state["homes"][".codex"]["status"], "current")
+        email.assert_not_called()
+
+    def test_pin_behind_the_best_model_is_emailed_once(self):
+        homes = [self.home(".codex", "gpt-6-astra"), self.home(".codex-tlon", "gpt-6.2-astra")]
+        state, email = self.run_check(homes)
+        self.assertEqual(state["homes"][".codex"]["status"], "behind")
+        subject, text = email.call_args.args
+        self.assertEqual(subject, "Notice: Codex model")
+        self.assertIn(".codex pins gpt-6-astra, best is gpt-6.2-astra", text)
+        self.assertNotIn(".codex-tlon", text)
+        _, again = self.run_check(homes)
+        again.assert_not_called()
+
+    def test_a_changed_finding_is_emailed_again_and_a_cleared_one_resets(self):
+        home = self.home(".codex", "gpt-6-astra")
+        self.run_check([home])
+        newer = [*self.CATALOG[:1], {"slug": "gpt-7", "visibility": "list", "description": "Most capable yet."}]
+        _, email = self.run_check([home], catalog=lambda _home: newer)
+        self.assertIn("best is gpt-7", email.call_args.args[1])
+        (home / "config.toml").write_text('model = "gpt-7"\n')
+        state, email = self.run_check([home], catalog=lambda _home: newer)
+        email.assert_not_called()
+        self.assertIsNone(state["notified"])
+
+    def test_failed_delivery_is_raised_and_retried(self):
+        home = self.home(".codex", "gpt-6-astra")
+        with patch.object(self.mod, "send_notice_email", side_effect=RuntimeError("notice not delivered")):
+            with self.assertRaises(RuntimeError):
+                self.mod.command_codex_model(self.args, catalog=lambda _home: self.CATALOG, homes=[home])
+        _, email = self.run_check([home])
+        email.assert_called_once()
+
+    def test_changed_wording_is_reported_not_treated_as_current(self):
+        vague = [{"slug": "gpt-9", "visibility": "list", "description": "A fine model."}]
+        state, email = self.run_check([self.home(".codex", "gpt-9")], catalog=lambda _home: vague)
+        self.assertEqual(state["homes"][".codex"]["status"], "uncheckable")
+        self.assertIn("Cannot tell which Codex model is the most capable", email.call_args.args[1])
+
+    def test_unreadable_home_is_compared_with_the_other_homes(self):
+        def catalog(home):
+            if home.name == ".codex":
+                raise RuntimeError("it may be signed out")
+            return self.CATALOG
+        state, email = self.run_check([self.home(".codex", "gpt-6-astra"),
+                                       self.home(".codex-tlon", "gpt-6.2-astra")], catalog=catalog)
+        self.assertEqual(state["homes"][".codex"]["best_from"], "other homes")
+        self.assertIn(".codex pins gpt-6-astra, best is gpt-6.2-astra", email.call_args.args[1])
+
+    def test_no_readable_home_is_reported_after_three_scans(self):
+        def catalog(_home):
+            raise RuntimeError("offline")
+        home = self.home(".codex", "gpt-6.2-astra")
+        for _ in range(2):
+            state, email = self.run_check([home], catalog=catalog)
+            email.assert_not_called()
+        state, email = self.run_check([home], catalog=catalog)
+        self.assertEqual(state["homes"][".codex"]["failures"], 3)
+        self.assertIn(".codex: offline", email.call_args.args[1])
+
+    def test_only_a_freshly_read_model_list_counts_as_live(self):
+        home = self.home(".codex", "gpt-6.2-astra")
+        now = datetime(2026, 11, 29, 2, 0, tzinfo=timezone.utc)
+        done = subprocess.CompletedProcess([], 0, stdout='{"models": []}', stderr="")
+        cache = {"fetched_at": "2026-09-09T13:17:28.866913Z", "models": self.CATALOG}
+        (home / "models_cache.json").write_text(json.dumps(cache))
+        with patch.object(self.mod.subprocess, "run", return_value=done):
+            with self.assertRaisesRegex(RuntimeError, "2026-09-09; it may be signed out"):
+                self.mod.codex_catalog(home, now)
+            cache["fetched_at"] = "2026-11-29T01:30:00Z"
+            (home / "models_cache.json").write_text(json.dumps(cache))
+            self.assertEqual(self.mod.codex_catalog(home, now), self.CATALOG)
+
+    def test_dry_run_saves_and_sends_nothing(self):
+        self.args.dry_run = True
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            _, email = self.run_check([self.home(".codex", "gpt-6-astra")])
+        email.assert_not_called()
+        self.assertFalse(self.args.codex_model_state_file.exists())
+        self.assertIn("best is gpt-6.2-astra", json.loads(out.getvalue())["notice"])
+
+
+if __name__ == "__main__":
+    unittest.main()

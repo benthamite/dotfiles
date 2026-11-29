@@ -55,6 +55,13 @@
     (should (equal global-mode-string
                    '("a" "b" wsp-indicator sgn-indicator)))))
 
+(ert-deftest tab-bar-extras-test-set-global-mode-string-drops-display-time ()
+  "Set-global-mode-string drops the entry `display-time-mode' adds."
+  (let ((tab-bar-extras-global-mode-string '("a"))
+        (global-mode-string '(display-time-string foreign)))
+    (tab-bar-extras-set-global-mode-string)
+    (should (equal global-mode-string '("a" foreign)))))
+
 (ert-deftest tab-bar-extras-test-set-global-mode-string-idempotent ()
   "Repeated resets do not duplicate elements."
   (let ((tab-bar-extras-global-mode-string '("a"))

@@ -170,15 +170,23 @@ non-nil, run only the essential reset functions."
   (interactive)
   (tab-bar-extras-reset t))
 
+(defconst tab-bar-extras--replaced-elements '(display-time-string)
+  "Elements of `global-mode-string' that the tab bar shows its own way.
+`display-time-mode' adds `display-time-string' whenever it starts,
+including when `tab-bar-extras-reset' restarts the clock, but the tab
+bar shows the time only through `tab-bar-extras-time-element'.")
+
 (defun tab-bar-extras-set-global-mode-string ()
   "Set `global-mode-string' to `tab-bar-extras-global-mode-string'.
 Keep, after those elements, any that other packages added, such as the
 unread indicators of sgn and wsp: those packages add theirs once, when
-they start, so a reset that dropped them would hide them for good."
+they start, so a reset that dropped them would hide them for good.
+Drop `tab-bar-extras--replaced-elements'."
   (setq global-mode-string
 	(append tab-bar-extras-global-mode-string
 		(seq-remove (lambda (element)
-			      (member element tab-bar-extras-global-mode-string))
+			      (or (member element tab-bar-extras-global-mode-string)
+				  (memq element tab-bar-extras--replaced-elements)))
 			    global-mode-string))))
 
 (declare-function org-clocking-p "org-clock")

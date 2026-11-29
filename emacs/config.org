@@ -13527,13 +13527,17 @@ functions after it."
 
 wa-archive (=~/repos/wa-archive=) holds the WhatsApp connection and the history; wsp reads its store and acts through its local API, as sgn does with signal-cli. Both repositories are public.
 
+The unread count shows in the tab bar once ~wsp-indicator-mode~ is on, which startup turns on.
+
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-package wsp
   :ensure (:host github
            :repo "benthamite/wsp")
   :defer t
   :custom
-  (wsp-notify nil))
+  (wsp-notify nil)
+  :init
+  (add-hook 'elpaca-after-init-hook #'wsp-indicator-mode 90))
 #+end_src
 
 ** =ement=

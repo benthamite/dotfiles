@@ -50,6 +50,8 @@ The "Do the work yourself" rule in =AGENTS.md= gained a hand-off clause on 2026-
 
 Two operating rules added on 2026-10-27 (mirrored from =claude/CLAUDE.md=): an agent must name and get approval for any edit that reverses an agreed rule or decision in a governing document, and a rule that leaves a whole category unable to qualify is raised, not used to prune. Origin: this setup's Codex session replaced the per-platform noise thresholds with one 2% value without telling Pablo.
 
+Two operating rules gained a clause each on 2026-11-29 (mirrored from =claude/CLAUDE.md=): a proposed fix names any earlier fix of the same symptom and says why it did not hold, and an option that an earlier decision of Pablo's rules out is listed with that decision in the decision list, never dropped silently. The origin is in =claude/README.org=.
+
 An operating rule added on 2026-11-26 (mirrored from =claude/CLAUDE.md=): when an agent writes or substantially changes a file for Pablo to read (a note, report, plan or draft), it opens the file in Emacs with =emacsclient -n= in the same turn.
 
 Unfamiliar code execution uses the shared =bin/untrusted-run= VM boundary;

@@ -1,8 +1,8 @@
 # Include notes workspaces without requiring a Git repository under Drive.
 project_root_markers = [".git", ".agent-workspace"]
-model = "gpt-6-astra"
+model = "gpt-6.2-astra"
 model_reasoning_effort = "medium"
-service_tier = "fast"
+service_tier = "default"
 approval_policy = "on-request"
 sandbox_mode = "danger-full-access"
 suppress_unstable_features_warning = true

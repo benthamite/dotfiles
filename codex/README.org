@@ -179,8 +179,14 @@ changed hook runs only in homes whose trust was updated. For each home, run
 =hooks/list= and then =config/batchWrite= with =CODEX_HOME= set to that home.
 Missing one home makes the hook silently absent in sessions that use it.
 
-The current default model is =gpt-6-astra=. Model, reasoning, and service-tier
-choices are Codex preferences, not cross-tool parity requirements.
+The current default model is =gpt-6.2-astra=, at medium reasoning effort and
+standard speed (=service_tier = "default"=; unset, an account whose catalog
+gives the model a faster default tier would use that). Codex has no setting
+that follows its most capable model, so the model is pinned in every home's
+=config.toml= and the nightly =personal-updates= scan emails Pablo when a home
+pins a model that is no longer the most capable
+(=macos/personal-updates/README.md=, "Codex model"). Model, reasoning, and
+service-tier choices are Codex preferences, not cross-tool parity requirements.
 
 =bin/skill-prune= owns managed =[[skills.config]]= disable entries and keeps
 them aligned with Claude's native skill overrides and

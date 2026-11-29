@@ -4324,6 +4324,9 @@ CLOCK: [2021-02-07 Sun 13:37]--[2021-02-07 Sun 13:54] =>  0:17
   (with-eval-after-load 'telega
     (bind-keys :map telega-root-mode-map
                ("q" . files-extras-bury-buffer-switch-to-other-window)))
+  (with-eval-after-load 'wsp-list
+    (bind-keys :map wsp-list-mode-map
+               ("q" . files-extras-bury-buffer-switch-to-other-window)))
   (with-eval-after-load 'tetris
     (bind-keys :map tetris-mode-map
                ("q" . files-extras-kill-this-buffer)))
@@ -4983,6 +4986,9 @@ CLOCK: [2022-07-21 Thu 21:24]--[2022-07-21 Thu 22:45] =>  1:21
   (with-eval-after-load 'telega
     (bind-keys :map 'telega-root-mode-map
                ("H-q" . bury-buffer)))
+  (with-eval-after-load 'wsp-list
+    (bind-keys :map wsp-list-mode-map
+               ("H-q" . bury-buffer)))
   (with-eval-after-load 'elfeed
     (bind-keys :map elfeed-show-mode-map
                ("y" . scroll-down-command)
@@ -4997,6 +5003,10 @@ CLOCK: [2022-07-21 Thu 21:24]--[2022-07-21 Thu 22:45] =>  1:21
                ("h" . scroll-up-command)))
   (with-eval-after-load 'telega
     (bind-keys :map telega-msg-button-map
+               ("y" . scroll-down-command)
+               ("h" . scroll-up-command)))
+  (with-eval-after-load 'wsp-chat
+    (bind-keys :map wsp-chat-message-map
                ("y" . scroll-down-command)
                ("h" . scroll-up-command)))
 
@@ -13537,7 +13547,22 @@ The unread count shows in the tab bar once ~wsp-indicator-mode~ is on, which sta
   :custom
   (wsp-notify nil)
   :init
-  (add-hook 'elpaca-after-init-hook #'wsp-indicator-mode 90))
+  (add-hook 'elpaca-after-init-hook #'wsp-indicator-mode 90)
+  ;; Keys mirror my telega bindings in the =telega= section.
+  :bind
+  (:map wsp-list-mode-map
+        ("SPC" . wsp-list-next-unread)
+        ("." . wsp-chat)
+        :map wsp-chat-mode-map
+        ("A-C-s-f" . wsp-chat-next-message)
+        ("A-C-s-r" . wsp-chat-previous-message)
+        ("s-a" . wsp-chat-attach-file)
+        ("s-r" . wsp-chat-react)
+        ("s-s" . wsp-search-chat)
+        :map wsp-chat-message-map
+        ("D" . wsp-chat-delete)
+        ("s" . wsp-search-chat)
+        ("w" . wsp-chat-open-at-point)))
 #+end_src
 
 ** =ement=

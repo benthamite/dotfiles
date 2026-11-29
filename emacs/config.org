@@ -3171,6 +3171,10 @@ CLOCK: [2021-05-22 Sat 17:22]--[2021-05-22 Sat 17:35] =>  0:13
     (bind-keys :map wsp-chat-message-map
                ("k" . previous-line)
                ("l" . next-line)))
+  (with-eval-after-load 'sgn-chat
+    (bind-keys :map sgn-chat-message-map
+               ("k" . previous-line)
+               ("l" . next-line)))
 
   :bind
   (("A-C-s-m" . move-beginning-of-line)
@@ -4327,6 +4331,9 @@ CLOCK: [2021-02-07 Sun 13:37]--[2021-02-07 Sun 13:54] =>  0:17
   (with-eval-after-load 'wsp-list
     (bind-keys :map wsp-list-mode-map
                ("q" . files-extras-bury-buffer-switch-to-other-window)))
+  (with-eval-after-load 'sgn-dashboard
+    (bind-keys :map sgn-dashboard-mode-map
+               ("q" . files-extras-bury-buffer-switch-to-other-window)))
   (with-eval-after-load 'tetris
     (bind-keys :map tetris-mode-map
                ("q" . files-extras-kill-this-buffer)))
@@ -4989,6 +4996,9 @@ CLOCK: [2022-07-21 Thu 21:24]--[2022-07-21 Thu 22:45] =>  1:21
   (with-eval-after-load 'wsp-list
     (bind-keys :map wsp-list-mode-map
                ("H-q" . bury-buffer)))
+  (with-eval-after-load 'sgn-dashboard
+    (bind-keys :map sgn-dashboard-mode-map
+               ("H-q" . bury-buffer)))
   (with-eval-after-load 'elfeed
     (bind-keys :map elfeed-show-mode-map
                ("y" . scroll-down-command)
@@ -5007,6 +5017,10 @@ CLOCK: [2022-07-21 Thu 21:24]--[2022-07-21 Thu 22:45] =>  1:21
                ("h" . scroll-up-command)))
   (with-eval-after-load 'wsp-chat
     (bind-keys :map wsp-chat-message-map
+               ("y" . scroll-down-command)
+               ("h" . scroll-up-command)))
+  (with-eval-after-load 'sgn-chat
+    (bind-keys :map sgn-chat-message-map
                ("y" . scroll-down-command)
                ("h" . scroll-up-command)))
 
@@ -13525,7 +13539,24 @@ functions after it."
         (sgn-start)
       (error (message "sgn: Signal did not start: %s"
                       (error-message-string err)))))
-  (add-hook 'elpaca-after-init-hook #'init-sgn-start 90))
+  (add-hook 'elpaca-after-init-hook #'init-sgn-start 90)
+  ;; Keys mirror my telega bindings in the =telega= section.
+  :bind
+  (:map sgn-dashboard-mode-map
+        ("SPC" . sgn-dashboard-next-unread)
+        ("." . sgn-chat)
+        ("m" . sgn-dashboard-toggle-mute)
+        :map sgn-chat-mode-map
+        ("A-C-s-f" . sgn-chat-next-message)
+        ("A-C-s-r" . sgn-chat-previous-message)
+        ("s-a" . sgn-attach-file)
+        ("s-r" . sgn-react)
+        ("s-s" . sgn-search-in-chat)
+        :map sgn-chat-message-map
+        ("D" . sgn-delete)
+        ("F" . sgn-forward)
+        ("s" . sgn-search-in-chat)
+        ("w" . sgn-open-at-point)))
 #+end_src
 
 ** =wsp=

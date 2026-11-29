@@ -27,6 +27,8 @@
 
 ;;; Code:
 
+(require 'seq)
+
 ;;;; User options
 
 (defgroup tab-bar-extras ()
@@ -169,9 +171,15 @@ non-nil, run only the essential reset functions."
   (tab-bar-extras-reset t))
 
 (defun tab-bar-extras-set-global-mode-string ()
-  "Set `global-mode-string' to `tab-bar-extras-global-mode-string'."
-  (let ((inhibit-message t))
-    (setq global-mode-string tab-bar-extras-global-mode-string)))
+  "Set `global-mode-string' to `tab-bar-extras-global-mode-string'.
+Keep, after those elements, any that other packages added, such as the
+unread indicators of sgn and wsp: those packages add theirs once, when
+they start, so a reset that dropped them would hide them for good."
+  (setq global-mode-string
+	(append tab-bar-extras-global-mode-string
+		(seq-remove (lambda (element)
+			      (member element tab-bar-extras-global-mode-string))
+			    global-mode-string))))
 
 (declare-function org-clocking-p "org-clock")
 (defun tab-bar-extras-reset-unless-clock ()

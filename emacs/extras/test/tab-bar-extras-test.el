@@ -47,12 +47,21 @@
     (tab-bar-extras-set-global-mode-string)
     (should (equal global-mode-string '("test-element")))))
 
-(ert-deftest tab-bar-extras-test-set-global-mode-string-nil ()
-  "Set-global-mode-string sets nil when custom value is nil."
-  (let ((tab-bar-extras-global-mode-string nil)
-        (global-mode-string '("something")))
+(ert-deftest tab-bar-extras-test-set-global-mode-string-keeps-foreign ()
+  "Set-global-mode-string keeps elements other packages added, after its own."
+  (let ((tab-bar-extras-global-mode-string '("a" "b"))
+        (global-mode-string '("b" wsp-indicator "a" sgn-indicator)))
     (tab-bar-extras-set-global-mode-string)
-    (should (null global-mode-string))))
+    (should (equal global-mode-string
+                   '("a" "b" wsp-indicator sgn-indicator)))))
+
+(ert-deftest tab-bar-extras-test-set-global-mode-string-idempotent ()
+  "Repeated resets do not duplicate elements."
+  (let ((tab-bar-extras-global-mode-string '("a"))
+        (global-mode-string '(foreign)))
+    (tab-bar-extras-set-global-mode-string)
+    (tab-bar-extras-set-global-mode-string)
+    (should (equal global-mode-string '("a" foreign)))))
 
 ;;;; Toggle individual notifications
 

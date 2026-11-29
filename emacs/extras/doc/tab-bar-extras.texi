@@ -96,7 +96,7 @@ The main capabilities are:
 @section @code{tab-bar-extras-global-mode-string}
 
 @vindex tab-bar-extras-global-mode-string
-The user option @code{tab-bar-extras-global-mode-string} defines the list of elements displayed in the tab bar's global area. It should be set to a list containing the desired element constants and @code{:eval} forms from the tab bar elements section (@ref{Tab bar elements, , Tab bar elements}). The @code{tab-bar-extras-reset} command (@ref{Resetting the tab bar, , Resetting the tab bar}) applies this value to @code{global-mode-string}.
+The user option @code{tab-bar-extras-global-mode-string} defines the list of elements displayed in the tab bar's global area. It should be set to a list containing the desired element constants and @code{:eval} forms from the tab bar elements section (@ref{Tab bar elements, , Tab bar elements}). The @code{tab-bar-extras-reset} command (@ref{Resetting the tab bar, , Resetting the tab bar}) applies this value to @code{global-mode-string}@comma{} keeping any elements other packages added.
 
 The default value is @code{nil}. The type is an alist.
 
@@ -177,7 +177,7 @@ Over time@comma{} the tab bar display can become stale---the clock might freeze@
 @item
 It restarts the clock with @code{display-time}.
 @item
-It reapplies @code{tab-bar-extras-global-mode-string} to @code{global-mode-string}. It then shows the clocked task again if @code{org-clocking-p} says a clock is running@comma{} so a task whose buffer was killed stops being displayed.
+It reapplies @code{tab-bar-extras-global-mode-string} to @code{global-mode-string}@comma{} keeping after those elements any that other packages added@comma{} such as the unread indicators of @samp{sgn} and @samp{wsp}@comma{} which those packages add only once@comma{} when they start. It then shows the clocked task again if @code{org-clocking-p} says a clock is running@comma{} so a task whose buffer was killed stops being displayed.
 @item
 Unless the QUICK argument is non-nil@comma{} it updates geolocation via @code{calendar-extras-set-geolocation} (if @samp{calendar-extras} is loaded and @code{calendar-extras-use-geolocation} is set) and sets the weather location accordingly.
 @item

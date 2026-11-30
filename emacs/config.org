@@ -8782,7 +8782,8 @@ There is an abundance of Emacs GPT packages. See [[https://news.ycombinator.com/
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-package copilot
   :ensure (:host github
-                 :repo "copilot-emacs/copilot.el"
+                 :repo "benthamite/copilot.el"
+                 :branch "fix/indirect-clone-change-tracker" ; awaiting PR merge: https://github.com/copilot-emacs/copilot.el/pull/558
                  :files ("dist" "*.el")
                  :build (:not elpaca-check-version))
   :after (jsonrpc track-changes)

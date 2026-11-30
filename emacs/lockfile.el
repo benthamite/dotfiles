@@ -616,11 +616,13 @@
 			      :inherit t :depth treeless :ref
 			      "89e39887c87e25d18861216a4d72e5d174f13751"))
  (copilot :source "elpaca-menu-lock-file" :recipe
-	  (:package "copilot" :fetcher github :repo "copilot-emacs/copilot.el"
+	  (:package "copilot" :fetcher github :repo "benthamite/copilot.el"
 		    :files ("dist" "*.el") :source "elpaca-menu-lock-file" :id
-		    copilot :host github :build (:not elpaca-check-version)
-		    :type git :protocol https :inherit t :depth treeless :ref
-		    "90f429b100418d897b673d6c36c2817364b28e3e"))
+		    copilot :host github :branch
+		    "fix/indirect-clone-change-tracker" :build
+		    (:not elpaca-check-version) :type git :protocol https
+		    :inherit t :depth treeless :ref
+		    "0213eaebb8f793814493da2973c5c44abc68b4cc"))
  (copilot-extras :source "elpaca-menu-lock-file" :recipe
 		 (:host github :repo "benthamite/dotfiles" :files
 			("emacs/extras/copilot-extras.el"

@@ -572,8 +572,17 @@ def run_search(browser: Browser, host: str, query: str, out_dir: Path) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / pf.annas_search_save_name(query)
     target.write_text(body)
+    try:
+        results = len(pf.parse_annas_book_results(body))
+    except pf.PaperFetchError as exc:
+        # The tab showed the search, but the page fetched again is neither a
+        # result list nor "no files found" (an error or rate-limit page, a
+        # changed layout). That is this search's outcome, not a browser that
+        # cannot run: report it and keep the page for whoever looks into it.
+        return {"status": "transient", "result": "unrecognized-page", "page": str(target),
+                "message": str(exc)}
     return {"status": "ok", "file": str(target), "rerun_with": f"--annas-search-html {target}",
-            "results": len(pf.parse_annas_book_results(body)), "incomplete": pf.annas_page_incomplete(body)}
+            "results": results, "incomplete": pf.annas_page_incomplete(body)}
 
 
 @contextlib.contextmanager

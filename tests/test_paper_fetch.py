@@ -1542,6 +1542,31 @@ class BrowseDecisionTests(unittest.TestCase):
                     with browse.profile_lock(0):
                         pass
 
+    def test_search_page_that_is_not_a_result_list_is_that_searchs_outcome(self):
+        class Page:
+            def __init__(self, body):
+                self.body = body
+
+            def evaluate(self, _script):
+                return self.body
+
+            def close(self):
+                pass
+
+        def searcher(body):
+            return mock.Mock(context=mock.Mock(new_page=lambda: Page(body)), open=lambda *a, **k: "clear")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            odd = browse.run_search(searcher("<html><body>Too many requests</body></html>"),
+                                    "annas-archive.pk", "9780813334349", out)
+            self.assertEqual((odd["status"], odd["result"]), ("transient", "unrecognized-page"))
+            self.assertIn("Too many requests", Path(odd["page"]).read_text())
+            self.assertNotIn("file", odd)
+            empty = browse.run_search(searcher("<html><body>No files found.</body></html>"),
+                                      "annas-archive.pk", "9780813334349", out)
+            self.assertEqual((empty["status"], empty["results"]), ("ok", 0))
+
     def test_module_loads_without_playwright(self):
         self.assertNotIn("playwright", sys.modules.get("paper_fetch_browse").__dict__)
 

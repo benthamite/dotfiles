@@ -157,7 +157,9 @@ So Anna's search runs in a browser, and the CLI consumes the saved page:
    Chrome), waits for DDoS-Guard to clear, and saves the server HTML as
    `DIR/<save name>`; the JSON gives the file and the `--annas-search-html`
    argument. A CAPTCHA makes it report `needs-person` instead; it never solves
-   one. It needs no TTY, so scheduled jobs can run it.
+   one. A saved page that is neither a result list nor "no files found" makes
+   the search `transient` with `result: unrecognized-page` and the saved `page`;
+   the command still exits 0. It needs no TTY, so scheduled jobs can run it.
 3. Rerun `book-candidates` with the same target, a new `--out`, and
    `--annas-search-html FILE`. The page must be for the same query; its
    results join the inventory as `annas-archive` observations.

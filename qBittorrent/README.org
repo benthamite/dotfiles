@@ -1,6 +1,13 @@
 #+title: qBittorrent preference state
 #+author: Pablo Stafforini
 
+* Status
+
+Retired. Pablo no longer uses qBittorrent; Transmission is the current
+torrent client (noted 2026-11-29). Nothing reads these files. They are kept
+as a record of the old setup, and the paths in them say nothing about where
+downloads go today.
+
 * Purpose
 
 [[file:categories.json][categories.json]] records category-to-download-directory mappings, while

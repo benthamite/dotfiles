@@ -61,7 +61,6 @@ against the tracked top-level tree.
 | =moonlander=             | [[file:moonlander/][Moonlander keyboard firmware source]]                    |
 | =mpv=                    | [[file:mpv/][mpv configuration]]                                      |
 | =pantalaimon=            | [[file:pantalaimon/][Pantalaimon configuration]]                              |
-| =qBittorrent=            | [[file:qBittorrent/][Retired qBittorrent preference files]]                   |
 | =rectangle=              | [[file:rectangle/][Rectangle settings export]]                              |
 | =shell=                  | [[file:shell/][zsh startup files, shims, and history filtering]]        |
 | =tests=                  | [[file:tests/][Repository test suite]]                                  |

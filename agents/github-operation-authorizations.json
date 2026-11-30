@@ -16,22 +16,6 @@
       "created_at": "2026-10-06T21:20:16.747614+00:00",
       "expires_at": "2026-10-07T01:20:16.747614+00:00",
       "body_sha256": "bb766418e5995d6b2ab7edac54a379f18331818e905c17f5cba5cb0f5c390348"
-    },
-    {
-      "command": "gh repo fork copilot-emacs/copilot.el --clone=false",
-      "account": "benthamite",
-      "authorization": "Pablo in Claude session fa8af353 on 2026-11-30: '1 do' to 'Open an upstream PR to copilot-emacs/copilot.el and pin the recipe to a fork branch until it merges'",
-      "created_at": "2026-11-30T16:16:41.011054+00:00",
-      "expires_at": "2026-11-30T20:16:41.011054+00:00",
-      "body_sha256": null
-    },
-    {
-      "command": "gh pr create --repo copilot-emacs/copilot.el --base main --head benthamite:fix/indirect-clone-change-tracker --title \"Give cloned indirect buffers their own change tracker\" --body-file /Users/pablostafforini/.local/state/gh-grant.KQoDVW/body.md",
-      "account": "benthamite",
-      "authorization": "Pablo in Claude session fa8af353 on 2026-11-30: '1 do' to 'Open an upstream PR to copilot-emacs/copilot.el and pin the recipe to a fork branch until it merges'",
-      "created_at": "2026-11-30T16:16:41.261445+00:00",
-      "expires_at": "2026-11-30T20:16:41.261445+00:00",
-      "body_sha256": "d0369038e5af1b396c63d4dd846d88363537ce4e4977b441ec1ae0ed1f100b31"
     }
   ]
 }

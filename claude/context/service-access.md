@@ -210,9 +210,12 @@ an old one is truly needed, draft a request to its sender in the project's Prote
 ## Slack
 
 Send with `slack.py -w WORKSPACE send --permalink URL | --channel ID
-[--thread-ts TS] --text "..." | --stdin` (since 2026-10-28; `slack.py send
+(--thread-ts TS | --top-level) --text "..." | --stdin` (since 2026-10-28; `slack.py send
 --help`): it posts as Pablo, `--permalink` replying in that message's thread,
-and prints a receipt with the new message's permalink. Send only what Pablo
+and prints a receipt with the new message's permalink. `--channel` alone sends
+nothing (since 2026-12-01): a reply goes in the thread of the message it
+answers (`slack.py replies CHANNEL TS` shows its `thread_ts`), and
+`--top-level` is only for a message that starts a new conversation. Send only what Pablo
 approved: his confirmation of the exact text and recipients (as in a
 session he starts on a Protean task), or his explicit OK in chat. Exit 3 means Slack gave no response, so the message may have gone out:
 check `slack.py replies` or `history` before retrying, never resend blindly. A

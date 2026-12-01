@@ -65,7 +65,7 @@ Usage:
       saved.update, mark=uncompleted and todo_state=to_do), unless the message is listed among
       the open saved items already. Prints {"status": restored|listed|
       not-todo}; exit 0 means settled, nonzero means retry.
-  slack.py send (--permalink <url> | --channel <id> [--thread-ts <ts>]) (--text <text> | --stdin) [--rich]
+  slack.py send (--permalink <url> | --channel <id> (--thread-ts <ts> | --top-level)) (--text <text> | --stdin) [--rich]
       Post a message Pablo approved, as him (chat.postMessage). --permalink
       replies in that message's thread; --channel posts at top level unless
       --thread-ts is given. Prints a receipt with the new message's permalink.
@@ -1112,6 +1112,18 @@ def cmd_unsave(args):
     print(json.dumps(out, indent=2))
 
 
+# A reply posted at the top of a channel instead of in its thread reads as a new, unrelated
+# message (a DM on 2026-11-02, #ops-fias on 2026-12-01). The rule that a reply goes where the
+# message was written was prose in service-access.md and did not hold, so the place is now a
+# choice the caller has to make: `send --channel` with neither a thread nor --top-level sends
+# nothing.
+TOP_LEVEL_REFUSAL = (
+    "Not sent: --channel alone would start a new top-level message. A reply goes where the "
+    "message it answers was written: pass that message's --permalink, or --thread-ts with its "
+    "thread (`slack.py replies CHANNEL TS` shows a message's thread_ts). Pass --top-level only "
+    "for a message meant to start a new conversation.")
+
+
 def cmd_send(args):
     """Post a message Pablo approved, as him, and print its receipt.
 
@@ -1127,6 +1139,8 @@ def cmd_send(args):
     if args.permalink:
         if args.thread_ts:
             _fail("--thread-ts goes with --channel; a permalink already names its thread", 2)
+        if args.top_level:
+            _fail("--top-level goes with --channel; a permalink replies in its message's thread", 2)
         try:
             info = parse_permalink(args.permalink)
         except ValueError as error:
@@ -1139,6 +1153,10 @@ def cmd_send(args):
             _fail("Send requires an exact channel ID", 2)
         if thread_ts is not None and not re.fullmatch(r"[0-9]+\.[0-9]{6}", thread_ts):
             _fail("Invalid Slack thread timestamp", 2)
+        if thread_ts is not None and args.top_level:
+            _fail("--top-level and --thread-ts contradict each other", 2)
+        if thread_ts is None and not args.top_level:
+            _fail(TOP_LEVEL_REFUSAL, 2)
     try:
         out = call("chat.postMessage", channel=channel, text=text, thread_ts=thread_ts,
                    **_rich_params(text, args.rich))
@@ -1407,8 +1425,10 @@ def main():
     se = sub.add_parser("send", help="post a message Pablo approved, as him")
     target = se.add_mutually_exclusive_group(required=True)
     target.add_argument("--permalink", help="reply in the thread of the message at this URL")
-    target.add_argument("--channel", help="channel ID for a top-level post")
+    target.add_argument("--channel", help="channel ID; needs --thread-ts or --top-level")
     se.add_argument("--thread-ts", help="with --channel: reply in this thread")
+    se.add_argument("--top-level", action="store_true",
+                    help="with --channel: start a new top-level message instead of replying in a thread")
     body = se.add_mutually_exclusive_group(required=True)
     body.add_argument("--text")
     body.add_argument("--stdin", action="store_true", help="read the text from stdin")

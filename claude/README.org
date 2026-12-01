@@ -1546,8 +1546,11 @@ Emacs side asks for when a task made from a Slack to-do is closed or reopened;
 Protean itself never writes to Slack.
 
 =slack.py send= (2026-10-28) posts a message Pablo approved, as him, with
-=chat.postMessage=: =--permalink= replies in that message's thread, =--channel=
-posts at top level. Until then agents had no Slack send path and left every
+=chat.postMessage=: =--permalink= replies in that message's thread, and
+=--channel= takes =--thread-ts= or, for a message that starts a new
+conversation, =--top-level=. =--channel= alone sends nothing (2026-12-01): a
+reply had been posted at the top of a channel instead of in its thread, as on
+2026-11-02, and the prose rule added then had not held. Until then agents had no Slack send path and left every
 approved reply in the Emacs composer for Pablo to send himself, a step he
 rejected; WhatsApp had gained =wa-send= the day before. A request that gets no
 usable response raises =_NoResponse= (still exit 1 for the other commands),

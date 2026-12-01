@@ -621,7 +621,9 @@ the text only after staging it, as the global rule requires.
 The =personalize= skill keeps private voice examples out of public artifacts
 and separates voice matching from factual or personal claims. Missing samples
 are explicit; concision preserves required answers, and prose preferences do
-not alter quotations, code or links. Drafting does not authorize sending; a
+not alter quotations, code or links. A request for someone who reads the
+conversation is put to them in the message itself, never announced to another
+reader (2026-12-01). Drafting does not authorize sending; a
 Slack draft is staged in its composer in the same turn, through the workspace's
 Slack drafting skill, and once Pablo approves it the agent sends it with
 =slack.py send=.

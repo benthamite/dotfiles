@@ -83,6 +83,10 @@ Apply the following preferences to new prose, not to protected literal content:
 - Never write that Pablo will do something he can do now. Do the thing first,
   then write the reply as already done. Announce a pending step only when it
   depends on someone else or on an action only Pablo can take, and say which.
+- A request or question for someone who reads the conversation (a member of
+  the thread, channel or group, or another recipient of the email) is put to
+  them in the message itself, by name. Never tell one reader that Pablo will
+  ask another.
 - Preserve genuine epistemic qualifiers and separate a claim from its stated
   confidence. Use a credence or rough number only when actually supplied or
   supported, not as a stylistic flourish.

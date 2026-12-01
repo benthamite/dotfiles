@@ -204,6 +204,14 @@ The JSON result includes `file`, `md5`, `sha256`, `size_bytes`, `target`,
 PDF-signature/hash check, not a decision about the document. It has no minimum
 book-size heuristic. Existing remote route statuses retain their normal meaning.
 
+A member download reads the Anna's Archive key through `op-automations cache
+read`. Reading an expired cache entry writes the cache directory, which a
+sandboxed caller cannot do; its stage then reports `transient` with "member key
+read failed". Whoever starts a sandboxed worker first runs
+`paper-fetch annas-key --cached-for SECONDS` outside the sandbox: it refreshes an
+entry that would expire within SECONDS and prints a status, never the key. The
+nightly PDF batch does this before each book worker.
+
 `paper-fetch book-inspect PDF --out NEW-INSPECTION-DIR [--pages 1,2,3,last]`
 
 Inspection requires `pdfinfo`, `pdftotext` and `pdftoppm`. It writes metadata,

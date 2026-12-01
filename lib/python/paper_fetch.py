@@ -505,6 +505,32 @@ def annas_secret_key() -> str:
     return key
 
 
+BROKER_CACHE_SECONDS = 86400  # how long `op-automations cache read` serves an entry by default
+
+
+def keep_annas_key_cached(seconds: int) -> None:
+    """Make the broker's cached member key outlast the next SECONDS.
+
+    A cached read whose entry has expired writes the cache directory, which a
+    sandboxed caller (a nightly book worker) cannot do: on 1 Dec 2026 such a read
+    failed with "mkstemp ... Operation not permitted" and failed the run. The
+    unsandboxed driver calls this first, so that every read in the next SECONDS is
+    served from the entry without a write. It spends a fresh request only when the
+    entry is too old to last, and never returns or prints the key."""
+    if os.environ.get("ANNAS_SECRET_KEY", "").strip():
+        return
+    if not 0 < seconds < BROKER_CACHE_SECONDS:
+        raise ValueError(f"seconds must be between 1 and {BROKER_CACHE_SECONDS - 1}")
+    try:
+        out = subprocess.run(["op-automations", "@personal", "cache", "read", "--ttl",
+                              str(BROKER_CACHE_SECONDS - seconds), ANNAS_KEY_REF],
+                             capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise AnnasKeyUnavailable(type(exc).__name__) from None
+    if out.returncode or not out.stdout.strip():
+        raise AnnasKeyUnavailable((out.stderr or f"exit {out.returncode}").strip()[-200:])
+
+
 def forget_annas_key() -> None:
     """Drop a key Anna's rejected, so the next process reads the current one."""
     _ANNAS_KEY_CACHE.clear()

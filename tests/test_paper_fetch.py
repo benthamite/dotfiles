@@ -1217,6 +1217,23 @@ class AnnasKeyTests(unittest.TestCase):
                 pf.annas_secret_key()
             self.assertEqual(pf.annas_secret_key(), "secret-value")
 
+    def test_keeping_the_key_cached_asks_the_broker_for_an_entry_that_lasts(self):
+        reply = subprocess.CompletedProcess([], 0, stdout="secret-value\n", stderr="")
+        with mock.patch.dict(os.environ, {"ANNAS_SECRET_KEY": ""}), \
+             mock.patch.object(pf.subprocess, "run", return_value=reply) as run:
+            self.assertIsNone(pf.keep_annas_key_cached(3 * 3600))
+        self.assertEqual(run.call_args.args[0],
+                         ["op-automations", "@personal", "cache", "read", "--ttl", str(21 * 3600), pf.ANNAS_KEY_REF])
+
+    def test_keeping_the_key_cached_reports_a_failed_read(self):
+        failed = subprocess.CompletedProcess([], 1, stdout="", stderr="rate limit exceeded")
+        with mock.patch.dict(os.environ, {"ANNAS_SECRET_KEY": ""}), \
+             mock.patch.object(pf.subprocess, "run", return_value=failed):
+            with self.assertRaisesRegex(pf.AnnasKeyUnavailable, "rate limit"):
+                pf.keep_annas_key_cached(3600)
+            with self.assertRaises(ValueError):
+                pf.keep_annas_key_cached(pf.BROKER_CACHE_SECONDS)
+
 
 class ZlibIndexTests(unittest.TestCase):
     def build(self, tmp, records, name=DUMP_NAME):

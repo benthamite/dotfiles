@@ -13,6 +13,7 @@
     paper-fetch zlib-build DUMP.jsonl.seekable.zst [--out INDEX.sqlite]
     paper-fetch zlib-status
     paper-fetch quota
+    paper-fetch annas-key --cached-for SECONDS
     paper-fetch hosts
 
 `get` tries every route that works from a shell (open access, LibGen JSON ->
@@ -53,7 +54,10 @@ With no group, nothing is refused. `quota` prints per-group use and Anna's
 last-known remaining count without spending a download.
 The Anna's Archive key comes from ANNAS_SECRET_KEY or the annas-archive item in
 the Tlon 1Password Automation vault, read once per process and kept in memory
-only; it is never printed. Shared logic lives in lib/python/paper_fetch.py.
+only; it is never printed. A caller in a sandbox that cannot write the broker's
+cache can only read an unexpired entry, so whoever starts it first runs
+`annas-key --cached-for SECONDS` unsandboxed, which refreshes an entry that would
+expire within SECONDS (status ok, or transient when the read fails). Shared logic lives in lib/python/paper_fetch.py.
 """
 
 from __future__ import annotations
@@ -207,6 +211,16 @@ def cmd_quota(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_annas_key(args: argparse.Namespace) -> int:
+    try:
+        pf.keep_annas_key_cached(args.cached_for)
+    except pf.AnnasKeyUnavailable as exc:
+        print(json.dumps({"status": "transient", "reason": f"member key read failed ({exc})"}, indent=2))
+        return EXIT_CODES["transient"]
+    print(json.dumps({"status": "ok", "cached_for": args.cached_for}, indent=2))
+    return 0
+
+
 def cmd_hosts(args: argparse.Namespace) -> int:
     hosts = pf.resolve_annas_hosts(pf.Http(), args.annas_host or "")
     print("\n".join(hosts))
@@ -355,6 +369,12 @@ def main(argv: list[str] | None = None) -> int:
 
     quota = sub.add_parser("quota", help="print fast downloads used per budget group and Anna's last-known count")
     quota.set_defaults(func=cmd_quota)
+
+    annas_key = sub.add_parser("annas-key", help="keep the cached member key readable without a cache write "
+                                                 "(for sandboxed callers); never prints the key")
+    annas_key.add_argument("--cached-for", type=int, required=True, metavar="SECONDS",
+                           help="refresh the broker's cache entry unless it will last this long")
+    annas_key.set_defaults(func=cmd_annas_key)
 
     hosts = sub.add_parser("hosts", help="print the resolved Anna's Archive host order")
     hosts.set_defaults(func=cmd_hosts)

@@ -5612,8 +5612,8 @@ I use it for the Autumn Sprint's board, where projects' milestones show as =MILE
       :layout in-place
       :teams ("PAB")
       :directories (,paths-dir-notes ,paths-dir-android)
-      :exclude-files ("/anki\\.org\\'" "/checklists\\.org\\'" "/calendar\\.org\\'"
-                      "/notes/\\(?:gptel\\|chatgpt\\|chatgpt-sync\\|claude-sync\\|public\\)/")
+      :exclude-files ("/calendar\\.org\\'"
+                      "/notes/\\(?:gptel\\|chatgpt\\|chatgpt-sync\\|claude-sync\\)/")
       :project-keywords ("PROJECT")
       :milestone-keywords ("MILESTONE")
       :project-files-directory ,(file-name-concat paths-dir-notes "projects/")

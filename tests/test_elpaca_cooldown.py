@@ -182,6 +182,64 @@ class ObservationTest(unittest.TestCase):
         self.assertIsNone(self.mod.aged_tip([], self.now, 7))
 
 
+class UnreadTest(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_module()
+        self.now = datetime(2026, 12, 1, 5, 30, tzinfo=timezone.utc)
+        self.remotes = {"a#HEAD": ("a", None), "b#HEAD": ("b", None)}
+
+    def update(self, unread_since, tips):
+        return self.mod.update_unread(unread_since, self.remotes, tips, self.now)
+
+    def test_a_first_failure_is_stamped_and_not_overdue(self):
+        current, overdue = self.update({}, {"a#HEAD": "1"})
+        self.assertEqual(current, {"b#HEAD": self.now.isoformat()})
+        self.assertEqual(overdue, [])
+
+    def test_a_remote_unread_for_three_days_is_overdue(self):
+        since = (self.now - timedelta(days=3)).isoformat()
+        current, overdue = self.update({"b#HEAD": since}, {"a#HEAD": "1"})
+        self.assertEqual(current, {"b#HEAD": since})
+        self.assertEqual(overdue, ["b#HEAD"])
+
+    def test_a_remote_unread_for_two_days_is_not_overdue(self):
+        since = (self.now - timedelta(days=2)).isoformat()
+        self.assertEqual(self.update({"b#HEAD": since}, {"a#HEAD": "1"})[1], [])
+
+    def test_a_read_or_dropped_remote_leaves_the_record(self):
+        old = (self.now - timedelta(days=9)).isoformat()
+        current, overdue = self.update(
+            {"b#HEAD": old, "gone#HEAD": old}, {"a#HEAD": "1", "b#HEAD": "2"})
+        self.assertEqual((current, overdue), ({}, []))
+
+    def observe(self, directory, errors):
+        state = pathlib.Path(directory) / "observations.json"
+        tips = {key: "1" for key in self.remotes if key not in errors}
+        args = Namespace(lockfile=None, policy_dir=None, state_file=state)
+        with patch.object(self.mod, "export_lockfile", return_value=[]), \
+             patch.object(self.mod, "load_exempt_owners", return_value=set()), \
+             patch.object(self.mod, "third_party_remotes", return_value=self.remotes), \
+             patch.object(self.mod, "fetch_tips", return_value=(tips, errors)), \
+             patch.object(self.mod, "now_utc", return_value=self.now), \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.mod.command_observe(args)
+        return state
+
+    def test_observe_records_and_succeeds_on_a_one_night_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = self.observe(directory, {"b#HEAD": "502"})
+            self.assertEqual(list(json.loads(state.read_text())), ["a#HEAD"])
+            unread = json.loads(state.with_name("unread-since.json").read_text())
+            self.assertEqual(unread, {"b#HEAD": self.now.isoformat()})
+
+    def test_observe_fails_once_a_remote_is_overdue(self):
+        with tempfile.TemporaryDirectory() as directory:
+            unread = pathlib.Path(directory) / "unread-since.json"
+            unread.write_text(json.dumps({"b#HEAD": (self.now - timedelta(days=4)).isoformat()}))
+            with self.assertRaisesRegex(RuntimeError, "b#HEAD"):
+                self.observe(directory, {"b#HEAD": "502"})
+
+
 class DecideTest(unittest.TestCase):
     def setUp(self):
         self.mod = load_module()

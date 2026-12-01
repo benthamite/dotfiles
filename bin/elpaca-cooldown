@@ -55,6 +55,11 @@ REVIEW_WORKERS = 6
 # seconds (an empty reply from GitHub, say) does not fail the whole run.
 # Losing the network is launchd-network-retry's business, not this one's.
 RETRY_DELAY_SECONDS = 30
+# `observe` fails only when a remote has gone unread for longer than this.  A
+# night's outage of one forge costs nothing (a new tip is first seen a day
+# later, so its cooldown only lengthens); a remote unread for days has moved
+# or is blocked, and `plan` would go on using its last aged tip.
+MAX_UNREAD_DAYS = 3
 
 
 def now_utc():
@@ -216,6 +221,26 @@ def aged_tip(history, now, min_age_days):
     return aged[-1] if aged else None
 
 
+def unread_since_path(state_file):
+    return state_file.with_name("unread-since.json")
+
+
+def update_unread(unread_since, remotes, tips, now, max_unread_days=MAX_UNREAD_DAYS):
+    """Return ({key: first failed read}, [keys unread too long]) for this run.
+
+    UNREAD_SINCE maps each remote that failed on the last run to the time of
+    its first failed read in a row.  A remote read now, or no longer among
+    REMOTES, drops out."""
+    current = {
+        key: unread_since.get(key, now.isoformat())
+        for key in remotes if key not in tips
+    }
+    cutoff = now - timedelta(days=max_unread_days)
+    overdue = sorted(key for key, since in current.items()
+                     if datetime.fromisoformat(since) <= cutoff)
+    return current, overdue
+
+
 def third_party_remotes(packages, exempt_owners):
     remotes = {}
     for package in packages:
@@ -264,11 +289,17 @@ def command_observe(args):
     for key, sha in tips.items():
         record_tip(observations, key, sha, now)
     save_observations(args.state_file, observations)
-    print(f"{now.isoformat()} observed {len(tips)} remotes, {len(errors)} failed")
+    unread_file = unread_since_path(args.state_file)
+    unread_since, overdue = update_unread(load_observations(unread_file), remotes, tips, now)
+    save_observations(unread_file, unread_since)
+    print(f"{now.isoformat()} observed {len(tips)} remotes, {len(errors)} failed, "
+          f"{len(overdue)} unread for over {MAX_UNREAD_DAYS} days")
     for key, error in sorted(errors.items()):
-        print(f"  {key}: {error}", file=sys.stderr)
-    if errors:
-        raise RuntimeError(f"{len(errors)} remotes could not be read")
+        print(f"{now.isoformat()}  {key} (unread since {unread_since[key]}): {error}",
+              file=sys.stderr)
+    if overdue:
+        raise RuntimeError(
+            f"{len(overdue)} remotes unread for over {MAX_UNREAD_DAYS} days: {', '.join(overdue)}")
 
 
 # Plan

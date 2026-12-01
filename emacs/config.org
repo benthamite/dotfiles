@@ -4,7 +4,6 @@
 :PROPERTIES:
 :TOC:      ignore
 :END:
-#+filetags: :project:
 * introduction
 :PROPERTIES:
 :ID:       66EACB4A-84D2-42AE-9F85-EF30DA714A17
@@ -372,6 +371,8 @@ The extras come with their own manuals and user options: everything is documente
   - [[#agent][agent]]
   - [[#agent-extras][agent-extras]]
   - [[#agent-log][agent-log]]
+  - [[#protean][protean]]
+  - [[#protean-extras][protean-extras]]
   - [[#monet][monet]]
   - [[#codex][codex]]
   - [[#mcp][mcp]]
@@ -11837,6 +11838,12 @@ I use this package to define a dynamic agenda, as explained and illustrated [[ht
   ;; its project briefs reach the agenda through a direct scan.
   (vulpea-extras-agenda-directories
    (list (file-name-concat paths-dir-epoch-workspace "projects/")))
+  ;; Pablo no longer works at Tlon (1 Dec 2026): its notes keep their tasks,
+  ;; which no longer reach the agenda.
+  (vulpea-extras-excluded-directories
+   (list paths-dir-google-drive-tlon-fede
+         paths-dir-google-drive-tlon-leo
+         paths-dir-tlon-todos))
   :hook
   ((find-file-hook before-save-hook) . vulpea-extras-project-update-tag))
 #+end_src
@@ -12128,11 +12135,6 @@ CLOCK: [2022-07-16 Sat 16:38]--[2022-07-16 Sat 16:44] =>  0:06
         ("A-C-s-r" . bibtex-previous-entry)
         ("A-C-s-f" . bibtex-next-entry)))
 #+end_src
-
-*** TODO [#6] Standardize author names in bibtex file
-:PROPERTIES:
-:ID:       8B243BA8-8CA1-4E6F-82CA-5CD950D8C498
-:END:
 
 ** =bibtex-completion=
 :PROPERTIES:

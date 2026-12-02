@@ -9,7 +9,7 @@ How it applies, the same way for every such skill:
 - The audit never edits the target. Pablo decides each proposal; approved changes go in afterwards as ordinary commits under the target repository's own rules (a shared repository's rules govern shared skills, such as Forethought's ph-ps).
 - State, lock and proposals are local machine state in `~/.local/state/exit-skill-audit/<target>/`.
 
-Design and the first audit's method: `~/repos/forethought/notes/2026-11-01--closeout-revision-plan.md`, "Self-maintenance".
+Design and the first audit's method: `~/repos/forethought/ph-ps/projects/operations/notes/2026-11-01--closeout-revision-plan.md`, "Self-maintenance".
 
 ## Instances
 

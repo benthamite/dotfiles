@@ -4,7 +4,7 @@ Target skill: `~/repos/forethought/ph-ps/skills/closeout/SKILL.md`, run by
 `update-log` for sessions under `~/repos/forethought`. Its rules on where each
 fact goes are in `~/repos/forethought/ph-ps/AGENTS.md`, "Where each fact
 lives". Method and baseline: the manual audit of 1 Nov 2026,
-`~/repos/forethought/notes/2026-11-01--closeout-revision-plan.md`, "Audit
+`~/repos/forethought/ph-ps/projects/operations/notes/2026-11-01--closeout-revision-plan.md`, "Audit
 findings". Compare this audit's numbers with that baseline and with the
 previous audit's proposals file, when there is one.
 

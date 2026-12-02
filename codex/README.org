@@ -497,7 +497,9 @@ skill's path, its checks and its test sessions. The audit runs in fresh-context
 subagents, writes proposals and holds the session for Pablo's decision; it never
 edits the target skill itself. Its script keeps due dates, a per-target lock and
 pending proposals under =~/.local/state/exit-skill-audit/=. The principle and the
-targets still to add are in [[file:../claude/context/skill-audits.md][claude/context/skill-audits.md]].
+targets still to add are in [[file:../claude/context/skill-audits.md][claude/context/skill-audits.md]]. The closeout target's
+baseline is the manual audit of 1 Nov 2026, in the Forethought joint repo:
+=~/repos/forethought/ph-ps/projects/operations/notes/2026-11-01--closeout-revision-plan.md=.
 
 For Epoch, a routing table sends project logs, briefs, TODOs and decisions to
 the shared workspace (=$EPOCH_WORKSPACE=) and the root session log, the

@@ -5621,12 +5621,12 @@ I use it for the Autumn Sprint's board, where projects' milestones show as =MILE
       :inbox-file ,paths-file-inbox-mobile
       :assign-new-issues t
       :conflict-winner org
-      :keyword-states (("SOMEDAY" . "Backlog") ("MAYBE" . "Backlog") ("LATER" . "Backlog")
+      :keyword-states (("TRIAGE" . "Triage") ("SOMEDAY" . "Backlog") ("MAYBE" . "Backlog") ("LATER" . "Backlog")
                        ("TODO" . "Todo") ("NEXT" . "Todo") ("IMPORTANT" . "Todo")
                        ("URGENT" . "Todo") ("DOING" . "In Progress")
                        ("WAITING" . "In Progress") ("DONE" . "Done")
                        ("CANCELLED" . "Canceled") ("DELEGATED" . "Canceled"))
-      :state-keywords (("Backlog" . "SOMEDAY") ("Todo" . "TODO") ("In Progress" . "DOING")
+      :state-keywords (("Triage" . "TRIAGE") ("Backlog" . "SOMEDAY") ("Todo" . "TODO") ("In Progress" . "DOING")
                        ("Done" . "DONE") ("Canceled" . "CANCELLED")
                        ("Duplicate" . "CANCELLED"))
       :start-date-label nil
@@ -9533,6 +9533,9 @@ does not exist."
   ;; Putting a task from a message in one of these states takes it off the
   ;; inbox, as accepting it with `a' does (Pablo, 20 Nov 2026).
   (protean-deferred-states '("WAITING" "SOMEDAY" "MAYBE" "LATER"))
+  ;; A task made from a message waits in Linear's triage, apart from my
+  ;; to-dos, until I review it (Pablo, 2 Dec 2026).
+  (protean-new-task-keyword "TRIAGE")
   ;; When Protean archives a mail it has dealt with, do what my own refile
   ;; does besides moving it: fix the Gmail labels and keep the read status.
   (protean-archive-before-refile-functions
@@ -10088,6 +10091,9 @@ fixed stale element-cache state after edits inside lists
   (org-directory paths-dir-org) ; set org directory
   (org-todo-keywords
    '((sequence "TODO(t)"
+               ;; A task made from a message starts here, as Linear's
+               ;; triage, until it is reviewed (Pablo, 2 Dec 2026).
+               "TRIAGE(r)"
                "DOING(g)"
                "IMPORTANT(i)"
                "URGENT(u)"

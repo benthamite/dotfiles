@@ -123,6 +123,7 @@ leaked secret has since been replaced is tracked in Pablo's private ledger
 | 11-22 | Home Wi-Fi WPA2 passphrase | a | an agent screenshot of the Tuya app's Wi-Fi screen captured the unmasked password field; screenshots of Wi-Fi entry screens need the same care as dumps |
 | 11-22 | Home Wi-Fi WPA2 passphrase | a | an ad-hoc `uiautomator dump | grep text=` bypassed the masking helper and printed a prefilled password field; use the masking helper for every screen read |
 | 12-01 | Private key of a GitHub App | a | an ad-hoc Python script, given the key in an environment variable, printed the key's "first line" to tell PKCS#1 from PKCS#8; the stored PEM was on one line, so that line was the whole key. A script must test a secret's shape (`in`, `startswith`) and never print any part of it |
+| 12-02 | Fireflies webhook signing secret (Pablo, old value; replaced the same day) | — | not an agent action: Pablo pasted a screenshot of the Fireflies webhook edit panel into the session to ask where a field was; the panel shows the secret in plain text. When asking the user to act on a page that shows a secret, say so and ask them not to screenshot it |
 
 Tally: page/screenshot 11, command output 14, file read 3, **typed literal 0**.
 

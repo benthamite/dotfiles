@@ -590,6 +590,9 @@ same name.
 The =org-note-conventions= skill applies only to personal notes. It distinguishes
 root-backed and rootless heading layouts, preserves established structure, and
 joins soft prose wrapping without removing intentional Org hard line breaks.
+When a task is filed under a project in another file, it leaves the note's
+identity heading and any =:public:= or =EXPORT_FILE_NAME= subtree in place,
+because stafforini.com exports those by the file they live in.
 
 The =overnight-todos= skill — disabled, see =skills-disabled.json= — requires an
 explicit personal-TODO run. Its default dry run classifies metadata without

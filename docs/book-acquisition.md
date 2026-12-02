@@ -210,7 +210,10 @@ sandboxed caller cannot do; its stage then reports `transient` with "member key
 read failed". Whoever starts a sandboxed worker first runs
 `paper-fetch annas-key --cached-for SECONDS` outside the sandbox: it refreshes an
 entry that would expire within SECONDS and prints a status, never the key. The
-nightly PDF batch does this before each book worker.
+nightly PDF batch does this before each book worker. paper-fetch runs the
+broker by its path in this checkout, since launchd's PATH lacks the dotfiles
+bin; `paper-fetch annas-key --preflight` checks that path without reading the
+key.
 
 `paper-fetch book-inspect PDF --out NEW-INSPECTION-DIR [--pages 1,2,3,last]`
 

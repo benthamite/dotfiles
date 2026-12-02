@@ -13,7 +13,7 @@
     paper-fetch zlib-build DUMP.jsonl.seekable.zst [--out INDEX.sqlite]
     paper-fetch zlib-status
     paper-fetch quota
-    paper-fetch annas-key --cached-for SECONDS
+    paper-fetch annas-key (--cached-for SECONDS | --preflight)
     paper-fetch hosts
 
 `get` tries every route that works from a shell (open access, LibGen JSON ->
@@ -212,6 +212,10 @@ def cmd_quota(args: argparse.Namespace) -> int:
 
 
 def cmd_annas_key(args: argparse.Namespace) -> int:
+    if args.preflight:
+        problems = pf.annas_key_preflight()
+        print(json.dumps({"status": "error" if problems else "ok", "problems": problems}, indent=2))
+        return 1 if problems else 0
     try:
         pf.keep_annas_key_cached(args.cached_for)
     except pf.AnnasKeyUnavailable as exc:
@@ -372,8 +376,11 @@ def main(argv: list[str] | None = None) -> int:
 
     annas_key = sub.add_parser("annas-key", help="keep the cached member key readable without a cache write "
                                                  "(for sandboxed callers); never prints the key")
-    annas_key.add_argument("--cached-for", type=int, required=True, metavar="SECONDS",
-                           help="refresh the broker's cache entry unless it will last this long")
+    annas_key_mode = annas_key.add_mutually_exclusive_group(required=True)
+    annas_key_mode.add_argument("--cached-for", type=int, metavar="SECONDS",
+                                help="refresh the broker's cache entry unless it will last this long")
+    annas_key_mode.add_argument("--preflight", action="store_true",
+                                help="check that the broker can be run here; reads no credential")
     annas_key.set_defaults(func=cmd_annas_key)
 
     hosts = sub.add_parser("hosts", help="print the resolved Anna's Archive host order")

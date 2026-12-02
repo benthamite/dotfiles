@@ -1205,7 +1205,7 @@ class AnnasKeyTests(unittest.TestCase):
             self.assertEqual(pf.annas_secret_key(), "secret-value")
             self.assertEqual(pf.annas_secret_key(), "secret-value")
         self.assertEqual(run.call_count, 1)
-        self.assertEqual(run.call_args.args[0][:4], ["op-automations", "@personal", "cache", "read"])
+        self.assertEqual(run.call_args.args[0][:4], [pf.BROKER, "@personal", "cache", "read"])
 
     def test_failed_read_is_unavailable_not_empty_and_not_remembered(self):
         failed = subprocess.CompletedProcess([], 1, stdout="", stderr="rate limit exceeded")
@@ -1223,7 +1223,7 @@ class AnnasKeyTests(unittest.TestCase):
              mock.patch.object(pf.subprocess, "run", return_value=reply) as run:
             self.assertIsNone(pf.keep_annas_key_cached(3 * 3600))
         self.assertEqual(run.call_args.args[0],
-                         ["op-automations", "@personal", "cache", "read", "--ttl", str(21 * 3600), pf.ANNAS_KEY_REF])
+                         [pf.BROKER, "@personal", "cache", "read", "--ttl", str(21 * 3600), pf.ANNAS_KEY_REF])
 
     def test_keeping_the_key_cached_reports_a_failed_read(self):
         failed = subprocess.CompletedProcess([], 1, stdout="", stderr="rate limit exceeded")
@@ -1233,6 +1233,14 @@ class AnnasKeyTests(unittest.TestCase):
                 pf.keep_annas_key_cached(3600)
             with self.assertRaises(ValueError):
                 pf.keep_annas_key_cached(pf.BROKER_CACHE_SECONDS)
+
+    def test_broker_is_run_by_path_not_looked_up_on_path(self):
+        # launchd's PATH lacks the dotfiles bin (2 Dec 2026).
+        self.assertTrue(os.path.isabs(pf.BROKER))
+        with mock.patch.dict(os.environ, {"ANNAS_SECRET_KEY": "", "PATH": "/usr/bin:/bin"}):
+            self.assertEqual(pf.annas_key_preflight(), [])
+            with mock.patch.object(pf, "BROKER", "/nonexistent/broker"):
+                self.assertEqual(len(pf.annas_key_preflight()), 1)
 
 
 class ZlibIndexTests(unittest.TestCase):

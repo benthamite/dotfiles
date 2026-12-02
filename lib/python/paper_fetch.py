@@ -472,6 +472,11 @@ def resolve_annas_hosts(http: Http | None, override: str = "") -> list[str]:
 
 
 ANNAS_KEY_REF = f"op://Automation/{ANNAS_ITEM}/credential"
+# The nightly PDF job runs paper-fetch from launchd, whose PATH lacks the
+# dotfiles bin, so the broker is addressed by its location in this checkout, as
+# _gworkspace_auth.py does. Run by bare name, every read there failed with
+# FileNotFoundError (2 Dec 2026).
+BROKER = str(Path(__file__).resolve().parents[2] / "bin" / "op-automations")
 _ANNAS_KEY_CACHE: list[str] = []  # in memory only: one broker call per process
 
 
@@ -494,7 +499,7 @@ def annas_secret_key() -> str:
     key = os.environ.get("ANNAS_SECRET_KEY", "").strip()
     if not key:
         try:
-            out = subprocess.run(["op-automations", "@personal", "cache", "read", ANNAS_KEY_REF],
+            out = subprocess.run([BROKER, "@personal", "cache", "read", ANNAS_KEY_REF],
                                  capture_output=True, text=True, timeout=30)
         except (OSError, subprocess.SubprocessError) as exc:
             raise AnnasKeyUnavailable(type(exc).__name__) from None
@@ -522,7 +527,7 @@ def keep_annas_key_cached(seconds: int) -> None:
     if not 0 < seconds < BROKER_CACHE_SECONDS:
         raise ValueError(f"seconds must be between 1 and {BROKER_CACHE_SECONDS - 1}")
     try:
-        out = subprocess.run(["op-automations", "@personal", "cache", "read", "--ttl",
+        out = subprocess.run([BROKER, "@personal", "cache", "read", "--ttl",
                               str(BROKER_CACHE_SECONDS - seconds), ANNAS_KEY_REF],
                              capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -531,11 +536,18 @@ def keep_annas_key_cached(seconds: int) -> None:
         raise AnnasKeyUnavailable((out.stderr or f"exit {out.returncode}").strip()[-200:])
 
 
+def annas_key_preflight() -> list[str]:
+    """The problems that would stop a member-key read here; reads no credential."""
+    if os.environ.get("ANNAS_SECRET_KEY", "").strip() or os.access(BROKER, os.X_OK):
+        return []
+    return [f"credential broker not executable: {BROKER}"]
+
+
 def forget_annas_key() -> None:
     """Drop a key Anna's rejected, so the next process reads the current one."""
     _ANNAS_KEY_CACHE.clear()
     try:
-        subprocess.run(["op-automations", "@personal", "cache", "forget", ANNAS_KEY_REF],
+        subprocess.run([BROKER, "@personal", "cache", "forget", ANNAS_KEY_REF],
                        capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         pass  # the cache entry then expires within its 24-hour TTL

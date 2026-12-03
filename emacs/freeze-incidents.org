@@ -55,21 +55,33 @@ the "Already tried" list in place.
 
 * Open
 
-- Any question asked from background code still parks Emacs (2026-11-28
-  local variables, 2026-12-03 TLS): only those two kinds are guarded.
-  Proposed class guard: minibuffer reads with no running command and no
-  user-entered recursive edit signal an error instead of waiting. Pending
-  Pablo's decision (risk: background code that legitimately asks, such as
-  pinentry).
-- tlon fetches abstracts with =url-retrieve-synchronously= from sentinels
-  (2026-12-03), against the =elisp-conventions= network rule: a slow host
-  still blocks the main thread. Not changed.
-- eat fix =fix-wide-char-at-right-margin= (2026-12-03) is a local branch of
-  the fork, not pushed; the recipe still names the PR #266 branch, so a
-  package update would drop it. Pushing it and a PR to akib/emacs-eat need
-  Pablo's go-ahead.
-- org-linear's Forethought sync stalled twice on 2026-12-02 (10:02, 19:48)
-  after "asked Linear", each after a network error; cause not investigated.
+- Background questions are now abandoned after 60 s (=2181877c7=):
+  =minibuffer-setup-hook= starts a timer for any minibuffer opened with no
+  command running and aborts it with a warning. Tested in a hidden Emacs
+  only (y-or-n-p and read-string abandoned; a command's prompt kept). Risk
+  to watch: background code that legitimately asks, such as pinentry,
+  now has 60 s.
+- tlon's background abstract lookups (target path, batch driver, legacy
+  per-entry batch) now use async curl with =--max-time= (tlon =261fa7d8=,
+  not pushed). Left: the Zotra step still waits up to 5 s on the local
+  translation server; =tlon-db.el= and =tlon-images.el= still call
+  =url-retrieve-synchronously=, and =tlon-api=, =tlon-deepl=, =tlon-dub=
+  run blocking curl, not yet checked for timer callers; with
+  =tlon-abstract-overwrite= =ask=, a batch can still prompt from a timer
+  (now abandoned after 60 s).
+- eat fixes are on local branches of the fork
+  (=fix-dec-line-drawing-emacs-31=, =fix-wide-char-at-margin=, and
+  =combined-open-prs= with PR #266); the recipe still names the #266
+  branch, so a package update would drop them. The agent guard refuses
+  pushes to Codeberg (=github_write= fails closed), so Pablo pushes; then
+  the two PRs to akib/emacs-eat and the recipe repin.
+- Seven "Selecting deleted buffer" debuggers since 2026-11-28 reported as
+  =transient--exit-and-debug=: a timer firing inside a transient command
+  inherited transient's =debugger= binding. Timers now run with the global
+  =debugger= (=bb4484fba=), and the watchdog saves each new debugger's
+  backtrace (=b7b4fa1de=), so the next one names the timer. Unproven lead:
+  Protean's =protean--preview-redraw= (a timer logged the same error on
+  2026-11-24).
 
 - What damaged =sprint.org='s element cache before the 2026-11-23 07:45
   sync, and whether org-linear should check or reset the cache before it
@@ -121,7 +133,7 @@ the "Already tried" list in place.
 
 * Incidents
 
-** 2026-12-03 ~04:20 → 12:50: background certificate question, binary coding leak and an eat loop (fixed: dotfiles =d08bb82f3=; eat =2c76bb3=, =841b92e= on local branch =fix-wide-char-at-right-margin=)
+** 2026-12-03 ~04:20 → 12:50: background certificate question, binary coding leak and an eat loop (fixed: dotfiles =d08bb82f3=, =2181877c7=; eat =2c76bb3=, =841b92e= on local branch =combined-open-prs=; org-linear =2a646aa=; tlon =261fa7d8=)
 
 - =ebib-extras-pdf-queue-mode='s idle drain OCRed staged PDFs; from the OCR
   sentinel, =tlon-get-abstract-with-or-without-ai= fetched Crossref with
@@ -158,7 +170,15 @@ the "Already tried" list in place.
   pass the hook.
 - Same class as 2026-11-28 (background code waiting on a question): that fix
   covered local-variable questions in one wrapper; this one covers TLS
-  questions anywhere. Other questions from background code still wait.
+  questions anywhere, and =2181877c7= abandons any other background
+  question after 60 s.
+- org-linear's Forethought sync had stalled twice on 2026-12-02. At 19:48,
+  with =debug-on-error= t, another process's failing sentinel unwound
+  through org-linear's sentinel while it killed its buffers, before the
+  callback ran, so the sync stayed busy; fixed in org-linear =2a646aa= (the
+  callback now runs, and buffer cleanup cannot abort it). The 10:02 stall
+  was a false alarm: the Mac slept, and the stall timer counts wall-clock
+  time.
 
 ** 2026-11-28 morning: midnight org-roam sync waiting on a local-variables question (fixed in dotfiles =3062c3106=)
 

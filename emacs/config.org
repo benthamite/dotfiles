@@ -4404,6 +4404,14 @@ sentinel's gptel request failed in =json-serialize=.  So the minibuffer and
 recursive edits also run with both variables reset; when they return, the
 caller's binding is back in force.
 
+The same holds for =debugger=. While a transient menu is open, transient binds
+it to =transient--exit-and-debug= around each command it runs, so a timer that
+fails while that command waits (at a prompt, say) is reported as transient's
+error, and its handler closes the menu too. Seven such "Selecting deleted
+buffer" debuggers between 2026-11-28 and 2026-12-03 were all reported as
+transient's, and none kept the frame that named the failing timer. So every
+timer runs with the normal debugger.
+
 A repeating timer is marked as running before its function is called, and
 =timer-event-handler= clears that mark only when the function returns. If the
 run ends by a non-local exit instead (a =C-g=, or =q= or =top-level= from a
@@ -4466,6 +4474,15 @@ dynamic bindings; a caller inside `url-open-stream' would hand all of them
       (apply fn args)))
   (advice-add 'read-from-minibuffer :around #'timer-extras-wait-with-default-coding)
   (advice-add 'recursive-edit :around #'timer-extras-wait-with-default-coding)
+
+  (defun timer-extras-run-with-default-debugger (fn timer)
+    "Apply FN to TIMER with the global value of `debugger'.
+A timer fires inside whatever command is waiting and inherits its binding
+of `debugger', such as transient's, which would report the timer's error as
+its own and close the open menu."
+    (let ((debugger (default-toplevel-value 'debugger)))
+      (funcall fn timer)))
+  (advice-add 'timer-event-handler :around #'timer-extras-run-with-default-debugger)
 
   (defun timer-extras-unmark-after-abnormal-exit (fn timer)
     "Apply FN to TIMER, and unmark TIMER if the run exits non-locally.

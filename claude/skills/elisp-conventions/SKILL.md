@@ -149,7 +149,9 @@ covered. In agent sessions the global Git `pre-commit` hook
 (`claude/git-hooks`) rejects a commit whose Elisp contents no run covered and
 prints the runner command to use. The `post-commit` hook records a live check
 as owed for a production package, and the Stop hook keeps the turn from
-ending until `elisp-live-verify` covers that commit or a later one. Nothing
+ending until `elisp-live-verify` covers that commit, a later one, or one
+whose history carries the same patch (a fix split onto its own branch for an
+upstream pull request). Nothing
 blocks other commands in between, so a bug the live check finds can be fixed,
 tested, and committed normally.
 

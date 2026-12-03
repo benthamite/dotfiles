@@ -370,6 +370,20 @@ class ElispEvidenceTest(unittest.TestCase):
         self.evidence(repo, "record-live", str(repo), "pkg", "pkg", self.head(repo))
         self.assertIsNone(self.stop(repo))
 
+    def test_verifying_the_same_patch_on_another_branch_covers_it(self) -> None:
+        repo = self.make_repo("elpaca/sources/pkg", {"pkg.el": "(provide 'pkg)\n", "other.txt": "x\n"})
+        base = self.head(repo)
+        self.git(repo, "checkout", "-q", "-b", "pr")
+        self.write(repo, "pkg.el", "(provide 'pkg) ;; fix\n")
+        self.record_test(repo, "pkg")
+        self.git(repo, "commit", "-q", "-am", "fix")
+        self.git(repo, "checkout", "-q", "-b", "combined", base)
+        self.write(repo, "other.txt", "y\n")
+        self.git(repo, "commit", "-q", "-am", "other")
+        self.git(repo, "cherry-pick", "pr")
+        self.evidence(repo, "record-live", str(repo), "pkg", "pkg", self.head(repo))
+        self.assertIsNone(self.stop(repo))
+
     def test_amended_commit_supersedes_its_debt(self) -> None:
         repo = self.make_repo("elpaca/sources/pkg", {"pkg.el": "(provide 'pkg)\n"})
         self.write(repo, "pkg.el", "(provide 'pkg) ;; a\n")

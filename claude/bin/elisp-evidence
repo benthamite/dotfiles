@@ -547,11 +547,28 @@ def debt_satisfied(debt: dict) -> bool:
             return not missing_tests(root, {debt["label"]: requirement}, tree_map(root, commit))
         return any(
             debt["label"] in (record.get("label"), record.get("package"))
-            and is_ancestor(root, commit, record["commit"])
+            and live_check_covers(root, commit, record["commit"])
             for record in read_records(repo_dir(root) / "live.jsonl")
         )
     except GitError:
         return True
+
+
+def live_check_covers(root: Path, commit: str, verified: str) -> bool:
+    """Return non-nil when live evidence at VERIFIED also covers COMMIT.
+VERIFIED covers COMMIT when it descends from it, or when its history holds
+the same patch under another hash, as when a fix is split onto a branch of
+its own for an upstream pull request."""
+    return is_ancestor(root, commit, verified) or has_equivalent_patch(root, commit, verified)
+
+
+def has_equivalent_patch(root: Path, commit: str, verified: str) -> bool:
+    """Return non-nil when VERIFIED's history holds COMMIT's patch."""
+    result = subprocess.run(
+        ["git", "-C", str(root), "cherry", verified, commit, f"{commit}^"],
+        capture_output=True, text=True,
+    )
+    return result.returncode == 0 and result.stdout.startswith("-")
 
 
 def is_ancestor(root: Path, ancestor: str, descendant: str) -> bool:

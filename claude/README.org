@@ -1612,7 +1612,9 @@ package, plus a test as owed when the commit skipped =pre-commit= through
 the committing repository; the hook reads those links from disk rather than
 asking Emacs. The Stop hook =elisp-evidence stop-check= keeps the committing
 session's turn from ending until those debts are paid; live evidence for a
-later commit covers earlier ones, and an amended commit that no branch contains
+later commit covers earlier ones, as does live evidence for a commit whose
+history carries the same patch (a fix split onto its own branch for an upstream
+pull request), and an amended commit that no branch contains
 is dropped. After two consecutive blocks in one turn it lets the turn end and
 reports the unpaid debts to the user instead of looping. No other command is
 blocked meanwhile. Every hook in =claude/git-hooks= then runs the

@@ -1393,7 +1393,8 @@ fixtures: =pre-commit= rejects a commit whose staged Elisp no
 run covered, and =post-commit= records a live check as owed for a production
 package, plus a test as owed when the commit skipped =pre-commit= through
 =--no-verify=. The Stop hook =elisp-evidence stop-check --agent codex= keeps
-the committing thread's turn from ending until those debts are paid, releasing
+the committing thread's turn from ending until those debts are paid (live evidence for a later commit, or for one
+carrying the same patch on another branch, pays them), releasing
 after two consecutive blocks in one turn instead of looping. No other command
 is blocked meanwhile. Every hook in =claude/git-hooks= then runs the
 repository's own hook of the same name. =agent_guard.policies.hookspath= denies

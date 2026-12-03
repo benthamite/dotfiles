@@ -1294,15 +1294,28 @@ state exists to explain."
         :gc_cons_threshold gc-cons-threshold))
 
 (defun simple-extras--server-state-backtrace ()
-  "Return the first lines of an active debugger backtrace, or nil."
+  "Return the head of an active debugger backtrace, or nil.
+The head is its first 30 lines, each cut to 300 characters: the first
+two name the error and the handler that caught it, and the frames below
+name the timer or command that failed, which the watchdog keeps.  Text
+matching `simple-extras-secret-regexp' is redacted, since the debugger
+prints every argument."
   (when-let* (((> (recursion-depth) 0))
               (buffer (get-buffer "*Backtrace*"))
               ((> (buffer-size buffer) 0)))
     (with-current-buffer buffer
       (save-excursion
         (goto-char (point-min))
-        (forward-line 3)
-        (string-trim (buffer-substring-no-properties (point-min) (point)))))))
+        (forward-line 30)
+        (mapconcat (lambda (line)
+                     (truncate-string-to-width
+                      (replace-regexp-in-string simple-extras-secret-regexp
+                                                "[redacted]" line t t)
+                      300))
+                   (split-string (string-trim (buffer-substring-no-properties
+                                               (point-min) (point)))
+                                 "\n")
+                   "\n")))))
 
 ;;;;; Network reachability
 

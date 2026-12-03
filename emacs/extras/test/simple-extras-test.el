@@ -1108,8 +1108,27 @@ way back to the contents of one killed by accident."
             (should (equal (plist-get (simple-extras--server-state) :debugger)
                            (concat "Debugger entered--entering a function:\n"
                                    "* clear-minibuffer-message()\n"
-                                   "  shell-command(\"find\")"))))
+                                   "  shell-command(\"find\")\n"
+                                   "  org-roam-db-sync()"))))
           (should-not (simple-extras--server-state-backtrace)))
+      (kill-buffer buffer))))
+
+(ert-deftest simple-extras-test-server-state-backtrace-redacts-and-caps ()
+  "Keep 30 lines of the backtrace, each capped, with credentials redacted."
+  (let ((buffer (get-buffer-create "*Backtrace*")))
+    (unwind-protect
+        (progn
+          (with-current-buffer buffer
+            (insert "Debugger entered--Lisp error: (error \"Boom\")\n"
+                    "  gptel-request(\"sk-ant-" (make-string 30 ?a) "\")\n"
+                    "  " (make-string 400 ?x) "\n")
+            (dotimes (i 40) (insert (format "  frame-%d()\n" i))))
+          (cl-letf (((symbol-function 'recursion-depth) (lambda () 1)))
+            (let ((lines (split-string (simple-extras--server-state-backtrace) "\n")))
+              (should (= (length lines) 30))
+              (should (equal (nth 1 lines) "  gptel-request(\"[redacted]\")"))
+              (should (= (length (nth 2 lines)) 300))
+              (should-not (string-match-p "sk-ant-" (string-join lines "\n"))))))
       (kill-buffer buffer))))
 
 ;;;; Network reachability

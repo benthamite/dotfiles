@@ -195,6 +195,7 @@ class MainTest(unittest.TestCase):
                                        (43, 300, 400, "Emacs")]),
             mock.patch.object(watchdog, "swap_used_mb", lambda: 36000),
             mock.patch.object(watchdog, "capture_stack", self.fake_capture),
+            mock.patch.object(watchdog, "STACKS_DIR", self.dir / "stacks"),
         ]
         self.captures = []
         for patch in patches:
@@ -277,6 +278,16 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.logged[-1], "debugger left")
         self.run_at(1480.0, **debugger)
         self.assertEqual(self.notified, ["Emacs stuck in the debugger"])
+
+    def test_a_new_debugger_backtrace_is_saved_once(self):
+        backtrace = ("Debugger entered--Lisp error: (error \"Selecting deleted buffer\")\n"
+                     "  transient--exit-and-debug(error (error \"Selecting deleted buffer\"))\n"
+                     "  protean--preview-redraw()")
+        self.run_at(1000.0, recursion_depth=1, debugger=backtrace)
+        self.run_at(1060.0, recursion_depth=1, debugger=backtrace)
+        saved = list((self.dir / "stacks").glob("*-debugger.txt"))
+        self.assertEqual(len(saved), 1)
+        self.assertIn("protean--preview-redraw", saved[0].read_text())
 
     def test_a_short_debugger_visit_stays_silent(self):
         self.run_at(1000.0, recursion_depth=1, debugger="Debugger entered")

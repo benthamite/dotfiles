@@ -164,6 +164,8 @@ def watch_debugger(state: dict, watchdog: dict, now: float) -> dict:
         if watchdog.get("debugger_alerted"):
             log("debugger left")
         return {"debugger_since": None, "debugger_alerted": False}
+    if not watchdog.get("debugger_since"):
+        save_backtrace(state["debugger"], now)
     since = watchdog.get("debugger_since") or now
     alerted = watchdog.get("debugger_alerted", False)
     if now - since >= DEBUGGER_ALERT_AFTER and not alerted:
@@ -218,6 +220,22 @@ def capture_stack(pid: int, reason: str, now: float) -> str | None:
         log(f"stack capture failed: {shorten(str(err))}")
         return None
     return str(path)
+
+
+def save_backtrace(backtrace: str, now: float) -> None:
+    """Keep the head of a newly seen debugger's BACKTRACE in STACKS_DIR.
+
+    The alert quotes only its first two lines, which name the error and the
+    handler that caught it; the frames below name the timer or command that
+    failed (2026-12-03: seven "Selecting deleted buffer" debuggers caught by
+    transient's handler, and no frame of any survived).
+    """
+    STACKS_DIR.mkdir(parents=True, exist_ok=True)
+    STACKS_DIR.chmod(0o700)
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
+    path = STACKS_DIR / f"{stamp}-debugger.txt"
+    path.write_text(backtrace + "\n")
+    path.chmod(0o600)
 
 
 def trim_stacks(now: float) -> None:

@@ -50,7 +50,26 @@ the "Already tried" list in place.
   resumes or restarts it; after, run =org-element-cache-reset= in the Org
   buffers before any sync.
 
+- =C-g= against an eat output loop (2026-12-03): =eat--process-output-queue=
+  and timers bind =inhibit-quit=, so it is ignored; SIGUSR2 breaks it.
+
 * Open
+
+- Any question asked from background code still parks Emacs (2026-11-28
+  local variables, 2026-12-03 TLS): only those two kinds are guarded.
+  Proposed class guard: minibuffer reads with no running command and no
+  user-entered recursive edit signal an error instead of waiting. Pending
+  Pablo's decision (risk: background code that legitimately asks, such as
+  pinentry).
+- tlon fetches abstracts with =url-retrieve-synchronously= from sentinels
+  (2026-12-03), against the =elisp-conventions= network rule: a slow host
+  still blocks the main thread. Not changed.
+- eat fix =fix-wide-char-at-right-margin= (2026-12-03) is a local branch of
+  the fork, not pushed; the recipe still names the PR #266 branch, so a
+  package update would drop it. Pushing it and a PR to akib/emacs-eat need
+  Pablo's go-ahead.
+- org-linear's Forethought sync stalled twice on 2026-12-02 (10:02, 19:48)
+  after "asked Linear", each after a network error; cause not investigated.
 
 - What damaged =sprint.org='s element cache before the 2026-11-23 07:45
   sync, and whether org-linear should check or reset the cache before it
@@ -101,6 +120,45 @@ the "Already tried" list in place.
   file has loaded. Pending Pablo's decision.
 
 * Incidents
+
+** 2026-12-03 ~04:20 → 12:50: background certificate question, binary coding leak and an eat loop (fixed: dotfiles =d08bb82f3=; eat =2c76bb3=, =841b92e= on local branch =fix-wide-char-at-right-margin=)
+
+- =ebib-extras-pdf-queue-mode='s idle drain OCRed staged PDFs; from the OCR
+  sentinel, =tlon-get-abstract-with-or-without-ai= fetched Crossref with
+  =url-retrieve-synchronously=, and NSM asked a certificate question
+  (=nsm-query-user=, stack at 04:21). It waited until noon. The question's
+  host and reason are lost: Crossref passes =high= now.
+- The question waited inside =url-open-stream='s =coding-system-for-read=
+  =binary= binding, so everything run during it inherited binary coding: a
+  second sentinel's gptel request failed in =json-serialize= (debugger),
+  agent.el read five valid =.claude.json= files as invalid and the Keychain
+  token as missing, and the agent session Pablo started at 12:01 got a
+  =binary= process (buffer showing =\342\224\200=). The timer guard of
+  2026-09-02 (=f62c2f9d0=) covers timers only.
+- From ~12:02 eat looped at 100% CPU on that session's output, with
+  =inhibit-quit= t, so =C-g= did nothing. Cause: =eat--t-write= never makes
+  progress on a character wider than the columns left on the line (a raw
+  byte is 4 columns; a CJK character in the last column is enough), and
+  never wraps. Reproduced in batch; independent of the coding leak.
+- Recovery (Pablo authorized): SIGUSR2, then =top-level= via a timer; the
+  org-linear personal sync then ran 5+ minutes, a second SIGUSR2 and
+  =top-level= ended it and eat's loop (Org element caches reset after,
+  notes changes checked: legitimate). Session =78760='s coding set to
+  =utf-8-unix=; a gptel curl hung 6 h deleted; the Forethought org-linear
+  sync, stalled since 2026-12-02 19:48, ended with
+  =org-linear-end-stalled-sync=. =debug-on-quit= restored to nil.
+- Fixed: (1) =nsm-query= refuses, with a warning, when no command is running
+  (=this-command= is nil while Emacs waits for a command; checked in
+  keyboard.c), live-tested with a timer connecting to expired.badssl.com;
+  (2) =read-from-minibuffer= and =recursive-edit= run with both coding
+  variables reset; (3) eat wraps before, or drops, a character that cannot
+  fit, and DEC line drawing no longer fails under Emacs 31 (63/63 tests,
+  live-verified at =841b92e=); (4) =elisp-evidence= labels an Elpaca
+  checkout by its directory (=88e58bd61=), without which no eat commit could
+  pass the hook.
+- Same class as 2026-11-28 (background code waiting on a question): that fix
+  covered local-variable questions in one wrapper; this one covers TLS
+  questions anywhere. Other questions from background code still wait.
 
 ** 2026-11-28 morning: midnight org-roam sync waiting on a local-variables question (fixed in dotfiles =3062c3106=)
 

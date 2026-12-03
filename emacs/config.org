@@ -6992,7 +6992,10 @@ CLOCK: [2021-04-07 Wed 12:42]--[2021-04-07 Wed 13:09] =>  0:27
 (use-package eat
   :ensure (:host codeberg
                  :repo "benthamite/emacs-eat"
-                 :branch "fix-mouse-input-after-buffer-kill" ; awaiting PR merge: https://codeberg.org/akib/emacs-eat/pulls/266
+                 ;; PR #266 plus two fixes awaiting PRs to akib/emacs-eat:
+                 ;; fix-dec-line-drawing-emacs-31, fix-wide-char-at-margin
+                 ;; awaiting PR merge: https://codeberg.org/akib/emacs-eat/pulls/266
+                 :branch "combined-open-prs"
                  :files ("*.el" ("term" "term/*.el") "*.texi"
                          "*.ti" ("terminfo/e" "terminfo/e/*")
                          ("terminfo/65" "terminfo/65/*")

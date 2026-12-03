@@ -799,9 +799,9 @@
 		 ("integration" "integration/*")
 		 (:exclude ".dir-locals.el" "*-tests.el"))
 		:source "elpaca-menu-lock-file" :id eat :branch
-		"fix-mouse-input-after-buffer-kill" :type git :protocol https
+		"combined-open-prs" :type git :protocol https
 		:inherit t :depth treeless :ref
-		"d355673df4ba26c1232ecdd2558b62872afa4d69"))
+		"841b92e7a328a9c0d1d076b17afc763ad2412598"))
  (eat-extras :source "elpaca-menu-lock-file" :recipe
 	     (:host github :repo "benthamite/dotfiles" :files
 		    ("emacs/extras/eat-extras.el"

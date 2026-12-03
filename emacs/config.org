@@ -4394,6 +4394,16 @@ them later handed raw bytes to Copilot's =textDocument/didOpen=, which
 =json-serialize= rejected.  No timer legitimately depends on an inherited coding
 binding, so every timer runs with both variables reset.
 
+A prompt or a debugger opened inside such a binding passes it on too, for as
+long as it waits, to the sentinels and filters that run meanwhile and to every
+command I run from inside it.  On 2026-12-03 a certificate question asked
+inside =url-open-stream= waited for hours: an agent session started from
+inside it got a process with binary coding (its buffer showed raw UTF-8
+bytes), agent.el read five valid =.claude.json= files as invalid, and a
+sentinel's gptel request failed in =json-serialize=.  So the minibuffer and
+recursive edits also run with both variables reset; when they return, the
+caller's binding is back in force.
+
 A repeating timer is marked as running before its function is called, and
 =timer-event-handler= clears that mark only when the function returns. If the
 run ends by a non-local exit instead (a =C-g=, or =q= or =top-level= from a
@@ -4444,6 +4454,18 @@ arrive as raw bytes with a permanent `binary' explicit coding."
           (coding-system-for-write nil))
       (funcall fn timer)))
   (advice-add 'timer-event-handler :around #'timer-extras-run-with-default-coding)
+
+  (defun timer-extras-wait-with-default-coding (fn &rest args)
+    "Apply FN to ARGS with no inherited file coding bindings.
+FN reads from the minibuffer or runs a recursive edit, during which
+sentinels, filters, timers and my own commands run inside the caller's
+dynamic bindings; a caller inside `url-open-stream' would hand all of them
+`binary' coding."
+    (let ((coding-system-for-read nil)
+          (coding-system-for-write nil))
+      (apply fn args)))
+  (advice-add 'read-from-minibuffer :around #'timer-extras-wait-with-default-coding)
+  (advice-add 'recursive-edit :around #'timer-extras-wait-with-default-coding)
 
   (defun timer-extras-unmark-after-abnormal-exit (fn timer)
     "Apply FN to TIMER, and unmark TIMER if the run exits non-locally.
@@ -13896,11 +13918,37 @@ Emacs 31.1 resolves the host of a new TLS connection only when
 thread, which froze Emacs under a slow resolver (2026-10-25 in
 =emacs/freeze-incidents.org=); a patch here did what 31.1 now does.
 
+The question is asked even when no command is running, from a timer or a
+process sentinel, and it then waits in the minibuffer until someone answers,
+with the background code's dynamic bindings still in force.  On 2026-12-03 the
+PDF drain's abstract lookup, run from an OCR sentinel, asked about a Crossref
+certificate at about 04:20 and waited until noon: everything that ran meanwhile
+inherited =url-open-stream='s binary coding, and Emacs stayed parked under
+nested debuggers (incident in =emacs/freeze-incidents.org=).  Background code
+cannot ask, so when no command is running the connection is refused, as in
+batch Emacs, and a warning names the host and the problem.  A command I run
+still asks.
+
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-feature nsm
   :defer t
   :custom
-  (network-security-level 'high))
+  (network-security-level 'high)
+  :config
+  (defun nsm-extras-refuse-without-command (fn host port status what problems message)
+    "Call FN with HOST, PORT, STATUS, WHAT, PROBLEMS and MESSAGE if a command runs.
+FN is `nsm-query'.  With no command running (a timer, sentinel or filter
+fired while Emacs waited for input), nobody is there to answer, so refuse the
+connection and warn instead of asking."
+    (if this-command
+        (funcall fn host port status what problems message)
+      (display-warning
+       'nsm
+       (format "Refused TLS connection to %s:%s opened without a command: %s"
+               host port (string-trim (substring-no-properties message)))
+       :warning)
+      nil))
+  (advice-add 'nsm-query :around #'nsm-extras-refuse-without-command))
 #+end_src
 
 ** =url=

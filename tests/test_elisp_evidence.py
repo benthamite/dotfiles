@@ -239,6 +239,18 @@ class ElispEvidenceTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 self.assertIn(f";; {number}", self.git(repo, "show", "HEAD:pkg.el").stdout)
 
+    def test_elpaca_checkout_named_unlike_its_main_file(self) -> None:
+        # emacs-eat holds eat.el; batch-test.sh records the directory's label.
+        repo = self.make_repo("elpaca/sources/emacs-pkg", {"pkg.el": "(provide 'pkg)\n"})
+        self.write(repo, "pkg.el", "(provide 'pkg) ;; changed\n")
+        self.git(repo, "add", "pkg.el")
+        blocked = self.git(repo, "commit", "-q", "-m", "change", check=False)
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn("emacs-pkg", blocked.stderr)
+        self.assertNotIn("file:pkg.el", blocked.stderr)
+        self.record_test(repo, "emacs-pkg")
+        self.git(repo, "commit", "-q", "-m", "change")
+
     def test_evidence_for_other_contents_does_not_count(self) -> None:
         repo = self.make_repo("pkg", {"pkg.el": "(provide 'pkg)\n"})
         self.write(repo, "pkg.el", "(provide 'pkg) ;; tested\n")

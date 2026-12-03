@@ -191,6 +191,15 @@ def package_repo_name(root: Path) -> str | None:
     return None
 
 
+def checkout_package_label(root: Path) -> str | None:
+    """Return the package label of a standalone checkout ROOT, if it has one.
+    An Elpaca checkout is labelled by its directory, as `batch-test.sh' records
+    it, even when its main file has another name (emacs-eat holds eat.el)."""
+    if "/elpaca/sources/" in f"{root}/" or "/elpaca/repos/" in f"{root}/":
+        return package_repo_name(root) or root.name
+    return package_repo_name(root)
+
+
 def test_label(root: Path, path: str, deleted: bool) -> str | None:
     """Return the label whose test evidence must cover PATH, or nil if none.
     Machine-generated files need no test of their own."""
@@ -207,7 +216,7 @@ def test_label(root: Path, path: str, deleted: bool) -> str | None:
                 name = name.removesuffix(suffix)
             return name
         return f"file:{path}"
-    return package_repo_name(root) or f"file:{path}"
+    return checkout_package_label(root) or f"file:{path}"
 
 
 def required_tests(root: Path, changes: list[tuple[str, bool]]) -> dict[str, dict]:
@@ -223,7 +232,7 @@ def required_tests(root: Path, changes: list[tuple[str, bool]]) -> dict[str, dic
             continue
         entry = requirements.setdefault(
             label,
-            {"paths": [], "whole_repo": label == package_repo_name(root) and not is_dotfiles(root)},
+            {"paths": [], "whole_repo": label == checkout_package_label(root) and not is_dotfiles(root)},
         )
         entry["paths"].append([path, deleted])
     return requirements

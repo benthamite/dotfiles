@@ -109,3 +109,15 @@ a description of an employer's vault layout, its finance and vendor credential
 locations, and who owns each vault is an operational map of someone else's
 organization. The routing rules above are all an agent needs to pick the right
 wrapper; the placement rules belong to the workspace that owns them.
+
+## GitGuardian alerts on scraped third-party data
+
+Raw data copied from public third-party sites (for example tangodb's
+`backend/data/<source>/`) is never edited to remove strings that look like
+secrets, such as share keys inside scraped URLs. Instead, each such repository
+gets a GitGuardian filepath exclusion that covers only its scraped-data folder
+and applies only to that repository (Settings > Secrets detection > Filepath
+exclusions). Incidents already raised there are ignored with reason
+`low_risk`, after checking that the matched string is third-party public
+content and not ours. Real credentials never go in those folders. Current
+exclusions: tangodb `backend/data/**` (owner, 3 Dec 2026).

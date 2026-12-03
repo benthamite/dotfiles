@@ -25,10 +25,10 @@ codex/
 
 =rules/default.rules= allows generic recurring commands without a prompt, plus
 project commands Pablo approved, written with full paths so they match no other
-project. The only project rule allows the Idea Swipe app deploy (=web/deploy=,
-run through =op-automations @forethought= since 19 Nov 2026);
-the server deploy still prompts, because a prefix rule would also allow its
-card-loading, deletion and visibility subcommands.
+project. The only project rule allows the Idea Swipe deploy (=server/deploy --assets=,
+run through =op-automations @forethought=; one Worker serves the app and the
+server since 2 Dec 2026). The prefix ends at =--assets=, so =server/deploy='s
+card-loading, deletion and visibility subcommands still prompt.
 
 The live =~/.codex/AGENTS.md=, =~/.codex/config.toml=, and
 =~/.codex/hooks.json= paths are symlinks to the tracked files. The installer

@@ -4796,8 +4796,56 @@ CLOCK: [2021-04-06 Tue 22:25]--[2021-04-06 Tue 22:35] =>  0:10
 
 /[[https://github.com/emacs-mirror/emacs/blob/master/lisp/minibuffer.el][minibuffer]] provides minibuffer completion and input facilities./
 
+Code that runs without a command (a timer, a process sentinel or filter) can
+ask a question in the minibuffer, and Emacs then waits for an answer however
+long it takes: the background work behind it stops, and everything that runs
+meanwhile inherits the asking code's dynamic bindings. On 2026-11-28 the
+midnight org-roam sync waited on a local-variables question all morning, and
+on 2026-12-03 a certificate question from a sentinel waited eight hours
+(=emacs/freeze-incidents.org=). A question asked while no command is running
+(=this-command= is nil while Emacs waits for the next command) is therefore
+abandoned, with a warning that quotes its prompt, if it is still unanswered
+after =minibuffer-extras-background-question-seconds=; abandoning it is a
+quit, which the asking code sees as a refusal. It is a time limit rather than
+an outright refusal because questions that =emacsclient= starts, such as an
+org-protocol capture, also run with no command, and I answer those at once.
+
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-feature minibuffer
+  :config
+  (defvar minibuffer-extras-background-question-seconds 60
+    "Seconds a question asked with no command running waits for an answer.")
+
+  (defun minibuffer-extras-limit-background-question ()
+    "Abandon this minibuffer question later if no command asked it.
+Run from `minibuffer-setup-hook'.  The question is abandoned once it has
+waited `minibuffer-extras-background-question-seconds' unanswered."
+    (unless this-command
+      (let* ((seconds minibuffer-extras-background-question-seconds)
+             (timer (run-with-timer seconds nil #'minibuffer-extras--abandon-question
+                                    (current-buffer) (recursion-depth)
+                                    (minibuffer-prompt) seconds)))
+        (add-hook 'minibuffer-exit-hook (lambda () (cancel-timer timer)) nil t))))
+  (add-hook 'minibuffer-setup-hook #'minibuffer-extras-limit-background-question)
+
+  (defun minibuffer-extras--abandon-question (buffer depth prompt seconds)
+    "Abandon the question in minibuffer BUFFER at DEPTH, which asked PROMPT.
+SECONDS is how long it has been allowed to wait, for the warning.  If a
+deeper recursive edit is open above it, check again later instead, so that
+only the background question is abandoned."
+    (when-let* ((window (active-minibuffer-window))
+                ((buffer-live-p buffer))
+                ((eq (window-buffer window) buffer)))
+      (if (/= (recursion-depth) depth)
+          (run-with-timer 10 nil #'minibuffer-extras--abandon-question
+                          buffer depth prompt seconds)
+        (display-warning
+         'minibuffer
+         (format "Abandoned a question asked with no command running, unanswered after %d s: %s"
+                 seconds (string-trim prompt))
+         :warning)
+        (abort-recursive-edit))))
+
   :custom
   (enable-recursive-minibuffers t)
   (resize-mini-windows t)

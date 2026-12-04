@@ -299,7 +299,7 @@ findings. Do not change a setting or relaunch a browser during the audit.
 The Mac is not the only way in. A router, camera or home hub that no longer
 gets updates sits on the same network. Ask Pablo for an inventory of
 always-on devices: router and mesh points, NAS or backup target, cameras,
-smart-home hub, printers and the like. The second-factor phone belongs to
+smart-home hub, printers, smart TVs and the like. The second-factor phone belongs to
 [accounts](accounts.md). For each device, record:
 
 - make and model, and whether the vendor still ships security updates for it,

@@ -52,6 +52,11 @@ the wider advice as a gap.
 - **Pop-ups and browser warnings.** A page or notification that asks him to
   install, update, call a number or sign in is closed, and updates come from
   the app's own updater. A browser warning about a site is not clicked past.
+- **Lures built on the news.** An email or message that cites a current
+  breach or cryptography advisory to ask him to upgrade, re-enroll a passkey
+  or hardware key, or make an account "quantum-proof" is handled like a
+  pop-up: nothing is done from the message, and any change is made from the
+  vendor's own app or settings page.
 
 ## Calls
 

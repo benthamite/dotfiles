@@ -726,6 +726,14 @@ def _require_no_pending(state: dict[str, Any]) -> None:
 
 
 def _new_attempt(state, kind, phase, context, prompt, identity):
+    # A prompt sent while the anger lock is active is blocked by the actor's
+    # hook. Wait for the lock here, before the boundary is captured and the
+    # attempt recorded; one that would outlast the wait raises
+    # AngerLockBlocked and leaves the run unchanged.
+    waited = session.wait_for_anger_lock()
+    if waited >= 1:
+        print(f"waited {waited:.0f} s for the anger lock to expire before sending",
+              file=sys.stderr)
     receipt = "ORCHESTRATION ATTEMPT: " + uuid.uuid4().hex
     # A terminal composer records the prompt without trailing newlines, so the
     # acknowledgement hash must be taken over the text as it will be recorded.
@@ -766,12 +774,17 @@ def _deliver_pending(state, run_file, prompt):
     pending = state["pending_submission"]
     actor = state[pending["actor"]]
     _verify_boundary(pending)
-    resolved = session.submit_to_agent(
-        actor["buffer"], actor["backend"], prompt,
-        transcript=pending["transcript"], transcript_offset=pending["transcript_offset"],
-        delivery_marker=pending["receipt"],
-        expected_identity=dict(pending["identity"], state="awaiting-input"),
-        one_pass=pending["phase"] == "implementation")
+    try:
+        resolved = session.submit_to_agent(
+            actor["buffer"], actor["backend"], prompt,
+            transcript=pending["transcript"], transcript_offset=pending["transcript_offset"],
+            delivery_marker=pending["receipt"],
+            expected_identity=dict(pending["identity"], state="awaiting-input"),
+            one_pass=pending["phase"] == "implementation")
+    except session.AngerLockBlocked as error:
+        _withdraw_blocked_pending(state, sent=error.dispatched)
+        save_run(run_file, state)
+        raise
     if isinstance(resolved, str) and resolved:
         pending["transcript"] = str(Path(resolved).resolve())
         pending["identity"] = dict(pending["identity"], transcript=pending["transcript"])
@@ -782,6 +795,24 @@ def _deliver_pending(state, run_file, prompt):
         pending["boundary"] = _capture_boundary(pending["transcript"], pending["transcript_offset"])
     _finalize_pending(state)
     save_run(run_file, state)
+
+
+def _withdraw_blocked_pending(state: dict[str, Any], *, sent: bool) -> None:
+    """Undo a pending attempt the anger lock provably kept from its actor.
+
+    The session library raises AngerLockBlocked only when nothing was sent, or
+    on positive evidence that the actor's hook blocked the prompt; a missing
+    receipt never gets here. The run returns to where it stood before the
+    attempt. An attempt that was sent and blocked stays in the history as
+    unacknowledged; one never sent leaves no trace. Unlike an operator's
+    --not-delivered, nothing is frozen or counted against a limit, because
+    the non-delivery is proved, not asserted. Whether to send again is the
+    skill's rule, not this function's.
+    """
+    pending = state["pending_submission"]
+    if sent:
+        state.setdefault("attempts", []).append(dict(pending, acknowledged=False))
+    state["pending_submission"] = None
 
 
 def _finalize_pending(state: dict[str, Any], *, acknowledged=True) -> None:
@@ -1520,6 +1551,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         args.func(args)
+    except session.AngerLockBlocked as error:
+        # Not an ambiguous delivery: the actor provably received nothing.
+        parser.exit(1, f"{error}. " + (
+            "The blocked attempt was withdrawn: nothing is pending." if error.dispatched
+            else "The run is unchanged: repeat the command once the lock has expired.") + "\n")
     except EmacsClientError as error:
         parser.exit(1, f"{error}\n")
     return 0

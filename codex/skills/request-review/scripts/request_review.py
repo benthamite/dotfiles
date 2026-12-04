@@ -4,6 +4,12 @@
 Version 2 binds the exact prompt and terminal return to one initialized actor.
 Ambiguous delivery stays pending. Automatic restart and negative-receipt
 clearing are unsupported: these APIs cannot prove the original dispatch died.
+
+One non-delivery can be proved: a prompt the anger lock's hook blocked. The
+shared session library waits for an active lock before it sends, and
+recognizes a blocked prompt on positive evidence only (the lock's own log and
+the reviewer's transcript). Such a run ends "not-delivered" instead of
+staying pending; a missing receipt alone still proves nothing.
 """
 
 from __future__ import annotations
@@ -38,7 +44,9 @@ _LIB_SPEC.loader.exec_module(session)
 EmacsClientError = session.EmacsClientError
 
 REVIEW_VERSION = 2
-REVIEW_STATUSES = {"ready", "review-active", "review-returned", "review-incomplete"}
+REVIEW_STATUSES = {"ready", "review-active", "review-returned", "review-incomplete",
+                   "not-delivered"}
+TERMINAL_STATUSES = {"review-returned", "review-incomplete", "not-delivered"}
 IDENTITY_KEYS = {"buffer", "backend", "directory", "transcript", "session_id"}
 MAX_FILE_BYTES = 64 * 1024 * 1024
 
@@ -191,13 +199,24 @@ def validate_review(state: Any, *, allow_legacy=False) -> dict[str, Any]:
             or state.get("caller_backend") not in session.VALID_BACKENDS
             or actor["backend"] == state["caller_backend"]):
         raise SystemExit("invalid stable opposite-backend reviewer identity")
-    for record in (state.get("pending_submission"), state.get("submission")):
+    undelivered = state.get("non_delivery")
+    if undelivered is not None and (
+            not isinstance(undelivered, dict) or set(undelivered) != {"cause", "submission"}
+            or undelivered["cause"] != "anger-lock" or undelivered["submission"] is None):
+        raise SystemExit("invalid non-delivery record")
+    for record in (state.get("pending_submission"), state.get("submission"),
+                   undelivered["submission"] if undelivered else None):
         if record is None:
             continue
+        # `not_before' (a time no later than the dispatch) is absent from
+        # records written before the anger lock was handled.
         if (not isinstance(record, dict)
-                or set(record) != {"transcript_offset", "boundary", "prompt_sha256"}
+                or set(record) - {"not_before"} != {"transcript_offset", "boundary", "prompt_sha256"}
                 or type(record["transcript_offset"]) is not int or record["transcript_offset"] < 0
-                or not _hex(record["prompt_sha256"])):
+                or not _hex(record["prompt_sha256"])
+                or "not_before" in record and (
+                    type(record["not_before"]) not in (int, float)
+                    or not math.isfinite(record["not_before"]) or record["not_before"] <= 0)):
             raise SystemExit("invalid submission record")
         boundary = record["boundary"]
         if boundary is None:
@@ -217,13 +236,17 @@ def validate_review(state: Any, *, allow_legacy=False) -> dict[str, Any]:
             or evidence["kind"] not in {"marker", "markerless"}
             or not _hex(evidence["sha256"])):
         raise SystemExit("invalid return evidence")
-    coherent = (
-        status == "ready" and submitted is None and evidence is None
-        or status == "review-active" and pending is None and submitted is not None and evidence is None
-        or status in {"review-returned", "review-incomplete"} and pending is None
-        and submitted is not None and evidence is not None
-        and evidence["kind"] == ("marker" if status == "review-returned" else "markerless")
-    )
+    if status == "not-delivered":
+        coherent = (undelivered is not None and pending is None
+                    and submitted is None and evidence is None)
+    else:
+        coherent = undelivered is None and (
+            status == "ready" and submitted is None and evidence is None
+            or status == "review-active" and pending is None and submitted is not None and evidence is None
+            or status in {"review-returned", "review-incomplete"} and pending is None
+            and submitted is not None and evidence is not None
+            and evidence["kind"] == ("marker" if status == "review-returned" else "markerless")
+        )
     if not coherent:
         raise SystemExit("invalid review lifecycle")
     return state
@@ -752,34 +775,88 @@ def _activate(state):
     state["status"] = "review-active"
 
 
+def _close_undelivered(state):
+    """End the run: the anger lock provably kept its one prompt from the reviewer."""
+    state["non_delivery"] = {"cause": "anger-lock", "submission": state["pending_submission"]}
+    state["pending_submission"] = None
+    state["status"] = "not-delivered"
+
+
+def _lock_blocked(state, record):
+    """Return whether the anger lock provably blocked RECORD's prompt.
+
+    Positive evidence only (`session.anger_lock_blocked'): the lock's own log
+    since the recorded dispatch time and the reviewer's transcript past the
+    recorded boundary. A record without a dispatch time proves nothing.
+    """
+    live = _current(state)
+    path = state["reviewer"]["transcript"] or live.get("transcript")
+    if "not_before" not in record or path is None:
+        return False
+    boundary = record["boundary"]
+    if boundary is not None:
+        data, signature = _read_regular(Path(path))
+        if ((signature[0], signature[1]) != (boundary["dev"], boundary["ino"])
+                or len(data) < boundary["size"]
+                or _digest(data[:boundary["size"]]) != boundary["sha256"]):
+            raise SystemExit("transcript identity or recorded prefix changed; evidence refused")
+    blocked = session.anger_lock_blocked(
+        state["reviewer"]["session_id"], state["reviewer"]["backend"], path,
+        record["transcript_offset"], _review_marker(state), since=record["not_before"])
+    _current(state)
+    return blocked
+
+
 def submit_review(args):
     with review_lock(args.run_file):
         state = load_review(args.run_file)
         if state["pending_submission"] is not None:
             raise SystemExit("pending submission requires reconciliation; never retransmit")
+        if state["status"] == "not-delivered":
+            raise SystemExit("this run ended not-delivered: the anger lock blocked its prompt; "
+                             "never re-contact its reviewer")
         if state["status"] != "ready":
             raise SystemExit("the single review is active or terminal; never re-contact it")
         anchor = _resolve_plan_anchor(state["repo"], state["plan"]["path"], state["plan"]["commit"])
         if {key: anchor[key] for key in state["plan"]} != state["plan"]:
             raise SystemExit("committed plan anchor changed")
         context = _read_context(args)
+        # A prompt sent while the anger lock is active is blocked, so wait for
+        # it here, before anything is recorded. A lock that would outlast the
+        # wait raises AngerLockBlocked and leaves the run ready.
+        waited = session.wait_for_anger_lock()
+        if waited >= 1:
+            print(f"waited {waited:.0f} s for the anger lock to expire before sending",
+                  file=sys.stderr)
         live = _fresh(state)
         prompt = _review_prompt(state, context)
         boundary = _startup_boundary(live)
         state["pending_submission"] = {
             "transcript_offset": boundary["size"] if boundary else 0,
             "boundary": boundary, "prompt_sha256": _digest(prompt.encode("utf-8")),
+            # No later than the dispatch: bounds what the lock's log can say about it.
+            "not_before": math.floor(time.time() * 1000) / 1000,
         }
         save_review(args.run_file, state)  # Persist before any external submission.
         if _startup_boundary(live) != boundary:
             raise SystemExit("reviewer changed before dispatch; pending retained without sending")
-        actual_path = session.submit_to_agent(
-            live["buffer"], live["backend"], prompt, transcript=live["transcript"],
-            transcript_offset=state["pending_submission"]["transcript_offset"],
-            delivery_marker=_review_marker(state), one_pass=True,
-            expected_identity={**state["reviewer"], "state": "awaiting-input"},
-            preserve_windows=True,  # the reviewer stays out of Pablo's windows
-        )
+        try:
+            actual_path = session.submit_to_agent(
+                live["buffer"], live["backend"], prompt, transcript=live["transcript"],
+                transcript_offset=state["pending_submission"]["transcript_offset"],
+                delivery_marker=_review_marker(state), one_pass=True,
+                expected_identity={**state["reviewer"], "state": "awaiting-input"},
+                preserve_windows=True,  # the reviewer stays out of Pablo's windows
+            )
+        except session.AngerLockBlocked as error:
+            # Proven by the library, not inferred from a missing receipt. Sent
+            # and blocked: the run ends. Never sent: it is ready as before.
+            if error.dispatched:
+                _close_undelivered(state)
+            else:
+                state["pending_submission"] = None
+            save_review(args.run_file, state)
+            raise
         if state["reviewer"]["transcript"] is not None and actual_path != state["reviewer"]["transcript"]:
             raise SystemExit("delivery returned a different transcript; pending retained")
         if not _receipt(state, state["pending_submission"], args.run_file):
@@ -796,7 +873,12 @@ def reconcile_submission(args):
         if pending is None:
             raise SystemExit("no pending submission requires reconciliation")
         if not args.delivered:
-            raise SystemExit("receipt absence cannot prove non-delivery; pending retained, no retransmission")
+            if not _lock_blocked(state, pending):
+                raise SystemExit("receipt absence cannot prove non-delivery; pending retained, no retransmission")
+            _close_undelivered(state)
+            save_review(args.run_file, state)
+            print("reconciled outcome=not-delivered (" + session.ANGER_LOCK_BLOCKED_MESSAGE + ")")
+            return
         if not _receipt(state, pending, args.run_file):
             raise SystemExit("exact delivery receipt missing; pending retained")
         _activate(state)
@@ -892,6 +974,8 @@ def review_status(args):
     result = {"run": {"version": state["version"], "plan": state["plan"],
                       "status": state["status"],
                       "pending_reconciliation": state.get("pending_submission") is not None}}
+    if state.get("non_delivery") is not None:
+        result["run"]["non_delivery"] = state["non_delivery"]["cause"]
     if state["version"] == 1:
         result["reviewer"] = {"state": "unverified-legacy", "buffer": state.get("reviewer", {}).get("buffer")}
         return result
@@ -928,7 +1012,7 @@ def watch(args):
             print(rendered, flush=True)
             last = rendered
         run_status = current.get("run", {}).get("status")
-        if run_status in {"review-returned", "review-incomplete"}:
+        if run_status in TERMINAL_STATUSES:
             return
         reviewer_state = current.get("reviewer", {}).get("state")
         pending = current.get("run", {}).get("pending_reconciliation")
@@ -970,6 +1054,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         args.func(args)
+    except session.AngerLockBlocked as error:
+        # Not an uncertain delivery: the reviewer provably received nothing.
+        parser.exit(1, f"{error}. " + (
+            "The run is closed as not-delivered." if error.dispatched
+            else "The run is unchanged: repeat the command once the lock has expired.") + "\n")
     except EmacsClientError:
         parser.exit(1, "session operation failed or delivery is uncertain; inspect the retained run\n")
     return 0

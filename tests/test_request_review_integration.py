@@ -15,8 +15,10 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from contextlib import contextmanager, redirect_stdout
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -59,6 +61,10 @@ class NativeFixture:
         self.initial_state = "waiting"
         self.dispatch_override = {}
         self.bootstrap_override = {}
+        # The anger lock's files in the owned HOME: the fixture plays the hook.
+        self.lock_directory = self.home / ".local/state/anger-lock"
+        self.after_dispatch = None
+        self.lock_at_dispatch = None
         self.git("init", "--quiet")
         (self.repo / "plan.md").write_text("# Owned synthetic plan\n", encoding="utf-8")
         self.git("add", "plan.md")
@@ -150,7 +156,46 @@ class NativeFixture:
         if result.returncode:
             raise self.review.EmacsClientError(
                 "owned batch Emacs refused evaluation: " + result.stdout + result.stderr)
+        if dispatch:
+            self.lock_at_dispatch = self.review.session.anger_lock_remaining()
+            if self.after_dispatch:
+                self.after_dispatch()
         return result.stdout.strip()
+
+    def set_lock(self, seconds):
+        self.lock_directory.mkdir(parents=True, exist_ok=True)
+        path = self.lock_directory / "locked-until"
+        path.write_text(str(time.time() + seconds), encoding="utf-8")
+        return path
+
+    def hook_verdict(self, *, session=None, locked=True):
+        """Log the hook's verdict on a prompt submitted now, as the real hook does."""
+        at = time.time()
+        self.lock_directory.mkdir(parents=True, exist_ok=True)
+        with (self.lock_directory / "log.jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({
+                "t": at, "agent": "codex" if self.backend == "codex" else "claude",
+                "session": session or self.session_id, "angry": False, "seconds": 0.0,
+                "locked": locked}) + "\n")
+        return at
+
+    def blocked_records(self, at):
+        """Append what the CLI records for a prompt its hook blocked at AT."""
+        def stamp(moment):
+            return datetime.fromtimestamp(moment, timezone.utc).isoformat().replace("+00:00", "Z")
+        if self.backend == "codex":
+            self.append({"timestamp": stamp(at - 0.2), "type": "event_msg",
+                         "payload": {"type": "task_started", "turn_id": "blocked-turn"}},
+                        {"timestamp": stamp(at + 0.2), "type": "event_msg",
+                         "payload": {"type": "task_complete", "turn_id": "blocked-turn",
+                                     "last_agent_message": None}})
+        else:
+            self.append({"type": "system", "subtype": "informational", "timestamp": stamp(at + 0.5),
+                         "promptSubmitEnding": {"ending": {"kind": "blocked_by_hook"},
+                                                "promptKept": False}})
+
+    def hook_blocks(self, **verdict):
+        self.blocked_records(self.hook_verdict(**verdict))
 
     def call(self, operation, **kwargs):
         output = io.StringIO()
@@ -277,6 +322,82 @@ class RequestReviewNativeIntegrationTests(unittest.TestCase):
                 fixture.call("reconcile_submission", delivered=False)
             self.assertEqual(fixture.run_file.read_bytes(), pending)
             self.assertIsNotNone(fixture.state()["pending_submission"])
+            self.assertEqual([row["kind"] for row in fixture.dispatches()], ["submit"])
+
+    def test_active_anger_lock_is_waited_out_then_the_review_is_sent(self):
+        with self.fixture() as fixture:
+            fixture.init()
+            lock = fixture.set_lock(0.6)
+            before = lock.read_bytes()
+            fixture.submit()
+            self.assertEqual(fixture.lock_at_dispatch, 0.0)
+            self.assertEqual(lock.read_bytes(), before)  # waited out, never cleared
+            self.assertEqual(fixture.state()["status"], "review-active")
+            self.assertEqual([row["kind"] for row in fixture.dispatches()], ["submit"])
+
+    def test_anger_lock_outlasting_the_wait_sends_nothing_and_keeps_the_run_ready(self):
+        with self.fixture() as fixture:
+            fixture.init()
+            ready = fixture.run_file.read_bytes()
+            lock = fixture.set_lock(3600)
+            before = lock.read_bytes()
+            with self.assertRaises(fixture.review.session.AngerLockBlocked) as raised:
+                fixture.submit()
+            self.assertFalse(raised.exception.dispatched)
+            self.assertEqual(fixture.dispatches(), [])
+            self.assertEqual(fixture.run_file.read_bytes(), ready)
+            self.assertEqual(lock.read_bytes(), before)
+
+    def test_prompt_blocked_by_the_anger_lock_ends_not_delivered_without_resending(self):
+        for backend in ("codex", "claude-code"):
+            with self.subTest(backend=backend), self.fixture(backend) as fixture:
+                if backend == "claude-code":
+                    fixture.initial_state = "unknown"
+                fixture.receipt = False  # the CLI drops a blocked prompt unrecorded
+                fixture.after_dispatch = fixture.hook_blocks
+                fixture.init()
+                with self.assertRaises(fixture.review.session.AngerLockBlocked) as raised:
+                    fixture.submit()
+                self.assertTrue(raised.exception.dispatched)
+                self.assertEqual(str(raised.exception), "blocked by the anger lock; not delivered")
+                state = fixture.state()
+                self.assertEqual(state["status"], "not-delivered")
+                self.assertIsNone(state["pending_submission"])
+                self.assertEqual(state["non_delivery"]["cause"], "anger-lock")
+                with self.assertRaises(SystemExit):
+                    fixture.submit()
+                self.assertEqual([row["kind"] for row in fixture.dispatches()], ["submit"])
+
+    def test_missing_receipt_beside_unrelated_lock_activity_stays_pending(self):
+        other = "00000000-0000-4000-8000-0000000000ff"
+        for name, verdict in (("another session's prompt was blocked", {"session": other}),
+                              ("this session's prompt passed the hook", {"locked": False})):
+            with self.subTest(name), self.fixture() as fixture:
+                fixture.receipt = False
+                # The blocked-turn records are there either way; the verdict is not.
+                fixture.after_dispatch = lambda: fixture.blocked_records(fixture.hook_verdict(**verdict))
+                fixture.init()
+                with self.assertRaises(fixture.review.EmacsClientError):
+                    fixture.submit()
+                pending = fixture.run_file.read_bytes()
+                with self.assertRaises(SystemExit):
+                    fixture.call("reconcile_submission", delivered=False)
+                self.assertEqual(fixture.run_file.read_bytes(), pending)
+                self.assertIsNotNone(fixture.state()["pending_submission"])
+                self.assertEqual(fixture.state()["status"], "ready")
+
+    def test_pending_run_reconciles_not_delivered_once_the_block_is_proved(self):
+        with self.fixture() as fixture:
+            fixture.receipt = False
+            fixture.init()
+            with self.assertRaises(fixture.review.EmacsClientError):
+                fixture.submit()  # the evidence had not been written yet
+            with self.assertRaises(SystemExit):
+                fixture.call("reconcile_submission", delivered=False)
+            fixture.hook_blocks()
+            self.assertIn("outcome=not-delivered",
+                          fixture.call("reconcile_submission", delivered=False))
+            self.assertEqual(fixture.state()["status"], "not-delivered")
             self.assertEqual([row["kind"] for row in fixture.dispatches()], ["submit"])
 
     def test_commentary_is_not_final_and_markerless_final_is_incomplete(self):

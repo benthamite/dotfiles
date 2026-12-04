@@ -7,8 +7,10 @@ import os
 import shlex
 import subprocess
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout, redirect_stderr
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -125,8 +127,15 @@ class CrossReviewRunTests(unittest.TestCase):
         self.sent.append((buffer, backend, prompt, options))
         self.prompt = prompt
         self.assertIsNotNone(self.state()["pending_submission"])
+        self.lock_at_dispatch = reviewer.session.anger_lock_remaining()
         if self.delivery == "error":
             raise reviewer.EmacsClientError("synthetic ambiguous dispatch")
+        if self.delivery == "lock-blocked":
+            raise reviewer.session.AngerLockBlocked(
+                reviewer.session.ANGER_LOCK_BLOCKED_MESSAGE, dispatched=True)
+        if self.delivery == "lock-unsent":
+            raise reviewer.session.AngerLockBlocked(
+                "the anger lock is active for another 99 s; nothing was sent", dispatched=False)
         if self.actor["transcript"] is None:
             self.actor["transcript"] = str(self.transcript)
         if self.delivery == "receipt":
@@ -139,6 +148,187 @@ class CrossReviewRunTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.cli("submit-review")
         self.assertIsNotNone(self.state()["pending_submission"])
+
+    def refused(self, command, *arguments):
+        """Run a command that must fail; return its exit code and error text."""
+        errors = io.StringIO()
+        with redirect_stdout(io.StringIO()), redirect_stderr(errors), \
+                self.assertRaises(SystemExit) as raised:
+            reviewer.main([command, "--run-file", str(self.run_file), *arguments])
+        code = raised.exception.code
+        self.assertNotIn(code, (0, None))
+        return code, errors.getvalue() + (code if isinstance(code, str) else "")
+
+    # The anger lock's files, in the fixture home: the tests play the hook.
+    def lock_directory(self):
+        directory = Path(os.environ["HOME"]) / ".local/state/anger-lock"
+        directory.mkdir(parents=True, exist_ok=True)
+        return directory
+
+    def set_lock(self, seconds):
+        path = self.lock_directory() / "locked-until"
+        path.write_text(str(time.time() + seconds), encoding="utf-8")
+        return path
+
+    def hook_verdict(self, *, session=None, locked=True, agent="codex", at=None):
+        """Log the hook's verdict on one prompt, as the real hook does."""
+        at = time.time() if at is None else at
+        with (self.lock_directory() / "log.jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"t": at, "agent": agent, "angry": False, "seconds": 0.0,
+                                     "session": session or self.actor["session_id"],
+                                     "locked": locked}) + "\n")
+        return at
+
+    def blocked_turn(self, at):
+        """Record what Codex writes for a prompt its hook blocked at AT."""
+        def stamp(moment):
+            return datetime.fromtimestamp(moment, timezone.utc).isoformat().replace("+00:00", "Z")
+        self.append({"timestamp": stamp(at - 0.2), "type": "event_msg",
+                     "payload": {"type": "task_started", "turn_id": "blocked-turn"}})
+        self.append({"timestamp": stamp(at + 0.2), "type": "event_msg",
+                     "payload": {"type": "task_complete", "turn_id": "blocked-turn",
+                                 "last_agent_message": None}})
+
+    def test_prompt_blocked_by_the_anger_lock_closes_the_run_as_not_delivered(self):
+        self.create_run()
+        self.delivery = "lock-blocked"
+        code, message = self.refused("submit-review")
+        self.assertEqual(code, 1)
+        self.assertIn("blocked by the anger lock; not delivered", message)
+        self.assertIn("closed as not-delivered", message)
+        self.assertNotIn("delivery is uncertain", message)
+        state = self.state()
+        self.assertEqual(state["status"], "not-delivered")
+        self.assertIsNone(state["pending_submission"])
+        self.assertIsNone(state["submission"])
+        self.assertEqual(state["non_delivery"]["cause"], "anger-lock")
+        self.assertEqual(json.loads(self.cli("status", "--json"))["run"]["non_delivery"], "anger-lock")
+        # The run is over: nothing is sent again, reconciled or finished.
+        self.delivery = "receipt"
+        for command in (("submit-review",), ("finish-review",), ("retry-delivery",),
+                        ("reconcile-submission", "--delivered"),
+                        ("reconcile-submission", "--not-delivered")):
+            with self.subTest(command=command):
+                self.refused(*command)
+        self.assertIn("not-delivered", self.refused("submit-review")[1])
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.state()["status"], "not-delivered")
+        with mock.patch.object(reviewer.time, "sleep", side_effect=AssertionError("watch kept polling")):
+            self.assertIn('"status": "not-delivered"', self.cli("watch"))
+
+    def test_active_anger_lock_is_waited_out_before_the_prompt_is_sent(self):
+        self.create_run()
+        lock = self.set_lock(0.4)
+        before = lock.read_bytes()
+        self.cli("submit-review")
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.lock_at_dispatch, 0.0)
+        self.assertEqual(lock.read_bytes(), before)  # waited out, never cleared
+        self.assertEqual(self.state()["status"], "review-active")
+
+    def test_lock_outlasting_the_wait_sends_nothing_and_leaves_the_run_ready(self):
+        self.create_run()
+        original = self.run_file.read_bytes()
+        lock = self.set_lock(3600)
+        before = lock.read_bytes()
+        with mock.patch.object(reviewer.time, "sleep", side_effect=AssertionError("waited anyway")):
+            code, message = self.refused("submit-review")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing was sent", message)
+        self.assertIn("run is unchanged", message)
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.run_file.read_bytes(), original)
+        self.assertEqual(lock.read_bytes(), before)
+        lock.unlink()  # the fixture's own lock expires
+        self.cli("submit-review")
+        self.assertEqual(self.state()["status"], "review-active")
+
+    def test_lock_met_inside_the_dispatch_before_sending_returns_the_run_to_ready(self):
+        self.create_run()
+        self.delivery = "lock-unsent"
+        code, message = self.refused("submit-review")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing was sent", message)
+        state = self.state()
+        self.assertEqual(state["status"], "ready")
+        self.assertIsNone(state["pending_submission"])
+        self.assertNotIn("non_delivery", state)
+        self.delivery = "receipt"
+        self.cli("submit-review")
+        self.assertEqual(self.state()["status"], "review-active")
+
+    def test_not_delivered_reconciles_only_on_proof_of_an_anger_lock_block(self):
+        self.pending()
+        self.assertIn("not_before", self.state()["pending_submission"])
+        # A missing receipt, alone or beside another session's block, proves nothing.
+        retained = self.run_file.read_bytes()
+        self.assertIn("receipt absence cannot prove non-delivery",
+                      self.refused("reconcile-submission", "--not-delivered")[1])
+        at = self.hook_verdict(session="another-session")
+        self.blocked_turn(at)
+        self.assertIn("receipt absence cannot prove non-delivery",
+                      self.refused("reconcile-submission", "--not-delivered")[1])
+        self.assertEqual(self.run_file.read_bytes(), retained)
+        # The hook's own record that it blocked this session's prompt is proof.
+        self.blocked_turn(self.hook_verdict())
+        self.assertIn("outcome=not-delivered", self.cli("reconcile-submission", "--not-delivered"))
+        state = self.state()
+        self.assertEqual(state["status"], "not-delivered")
+        self.assertIsNone(state["pending_submission"])
+        self.assertEqual(len(self.sent), 1)
+
+    def test_anger_lock_evidence_short_of_proof_keeps_the_run_pending(self):
+        cases = {
+            "the hook let a prompt of this session through":
+                lambda: (self.blocked_turn(self.hook_verdict()), self.hook_verdict(locked=False)),
+            "the block predates the dispatch":
+                lambda: self.blocked_turn(self.hook_verdict(
+                    at=self.state()["pending_submission"]["not_before"] - 30)),
+            "the transcript records no blocked turn": self.hook_verdict,
+            "the lock logged nothing": lambda: self.blocked_turn(time.time()),
+            "the verdict names the other CLI": lambda: self.blocked_turn(self.hook_verdict(agent="claude")),
+            "the transcript recorded the prompt":
+                lambda: (self.blocked_turn(self.hook_verdict()), self.user(self.prompt)),
+        }
+        for index, (name, arrange) in enumerate(cases.items()):
+            with self.subTest(name):
+                self.run_file = self.directory / f"short-of-proof-{index}.json"
+                self.transcript.write_bytes(b"")
+                log = self.lock_directory() / "log.jsonl"
+                log.unlink(missing_ok=True)
+                self.sent.clear()
+                self.pending()
+                arrange()
+                self.refused("reconcile-submission", "--not-delivered")
+                self.assertEqual(self.state()["status"], "ready")
+                self.assertIsNotNone(self.state()["pending_submission"])
+
+    def test_pending_record_without_a_dispatch_time_never_proves_a_block(self):
+        self.pending()
+        state = json.loads(self.run_file.read_text(encoding="utf-8"))
+        del state["pending_submission"]["not_before"]  # written before the lock was handled
+        self.run_file.write_text(json.dumps(state), encoding="utf-8")
+        self.blocked_turn(self.hook_verdict())
+        self.assertIn("receipt absence cannot prove non-delivery",
+                      self.refused("reconcile-submission", "--not-delivered")[1])
+        self.assertIsNotNone(self.state()["pending_submission"])
+
+    def test_malformed_dispatch_time_or_non_delivery_record_is_invalid_state(self):
+        self.pending()
+        good = json.loads(self.run_file.read_text(encoding="utf-8"))
+        for change in (lambda s: s["pending_submission"].update(not_before=True),
+                       lambda s: s["pending_submission"].update(not_before="1"),
+                       lambda s: s["pending_submission"].update(not_before=-1),
+                       lambda s: s.update(non_delivery={"cause": "anger-lock",
+                                                        "submission": s["pending_submission"]}),
+                       lambda s: s.update(status="not-delivered"),
+                       lambda s: s.update(status="not-delivered", pending_submission=None,
+                                          non_delivery={"cause": "guess", "submission":
+                                                        s["pending_submission"]})):
+            state = json.loads(json.dumps(good))
+            change(state)
+            with self.subTest(state=state), self.assertRaises(SystemExit):
+                reviewer.validate_review(state)
 
     def test_full_public_review_records_exact_return(self):
         state = self.create_run()

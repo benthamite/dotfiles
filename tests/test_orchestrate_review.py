@@ -3,8 +3,10 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
 import tempfile
+import time
 import unittest
 import warnings
 from contextlib import redirect_stderr, redirect_stdout
@@ -133,8 +135,11 @@ class StageAtomicRunTests(unittest.TestCase):
                                  "transcript": str(self.agent2_transcript.resolve())},
         }
         self.real_buffer_state = orchestrator.session.buffer_state
+        # The anger lock's files are this fixture's, never the user's own.
+        self.lock_directory = self.directory / "state/anger-lock"
         # Every runtime call in this class is synthetic; an unmocked RPC fails.
         for patcher in (
+            mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.directory / "state")}),
             mock.patch.object(orchestrator.session, "run_emacs_eval",
                               side_effect=AssertionError("unexpected live Emacs RPC")),
             mock.patch.object(orchestrator.session, "buffer_state",
@@ -687,6 +692,140 @@ class StageAtomicRunTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             orchestrator.reconcile_submission(args)
         self.assertIsNone(orchestrator.load_run(self.run_file)["pending_submission"])
+
+    def set_lock(self, seconds):
+        self.lock_directory.mkdir(parents=True, exist_ok=True)
+        path = self.lock_directory / "locked-until"
+        path.write_text(str(time.time() + seconds), encoding="utf-8")
+        return path
+
+    def lock_blocked(self, *, dispatched=True):
+        return orchestrator.session.AngerLockBlocked(
+            orchestrator.session.ANGER_LOCK_BLOCKED_MESSAGE if dispatched
+            else "the anger lock is active for another 99 s; nothing was sent",
+            dispatched=dispatched)
+
+    def test_prompt_blocked_by_the_anger_lock_is_withdrawn_and_can_be_sent_again(self):
+        self.create_run()
+        with (
+            mock.patch.object(orchestrator.session, "submit_to_agent",
+                              side_effect=self.lock_blocked()) as blocked,
+            self.assertRaises(orchestrator.session.AngerLockBlocked),
+        ):
+            orchestrator.submit(self.submit_args("spec"))
+        state = orchestrator.load_run(self.run_file)
+        self.assertIsNone(state["pending_submission"])
+        self.assertEqual((state["status"], state["expected_phase"]), ("ready", "spec"))
+        self.assertEqual(state["submissions"], [])
+        self.assertEqual([attempt["acknowledged"] for attempt in state["attempts"]], [False])
+        self.assertEqual(blocked.call_count, 1)
+        # Nothing needs reconciling, and the same phase goes out under a new receipt.
+        with self.assertRaisesRegex(SystemExit, "no pending submission"):
+            orchestrator.reconcile_submission(
+                SimpleNamespace(run_file=str(self.run_file), delivered=False))
+        with mock.patch.object(orchestrator.session, "submit_to_agent", side_effect=self.acknowledge), \
+                redirect_stdout(io.StringIO()):
+            orchestrator.submit(self.submit_args("spec"))
+        state = orchestrator.load_run(self.run_file)
+        self.assertEqual(state["active_phase"], "spec")
+        self.assertEqual([attempt["acknowledged"] for attempt in state["attempts"]], [False, True])
+        self.assertNotEqual(state["attempts"][0]["receipt"], state["attempts"][1]["receipt"])
+
+    def test_blocked_implementation_prompt_does_not_freeze_the_run(self):
+        self.create_run(adopt_implementation=True, spec_commit="abc123",
+                        plan_commit="def456", reviews_complete=True)
+        with (
+            mock.patch.object(orchestrator.session, "submit_to_agent", side_effect=self.lock_blocked()),
+            self.assertRaises(orchestrator.session.AngerLockBlocked),
+        ):
+            orchestrator.submit(self.submit_args("implementation"))
+        state = orchestrator.load_run(self.run_file)
+        self.assertEqual((state["status"], state["expected_phase"]), ("ready", "implementation"))
+        self.assertIsNone(state["pending_submission"])
+        self.assertIsNone(state["stop_evidence"])
+        with mock.patch.object(orchestrator.session, "submit_to_agent", side_effect=self.acknowledge), \
+                redirect_stdout(io.StringIO()):
+            orchestrator.submit(self.submit_args("implementation"))
+        self.assertEqual(orchestrator.load_run(self.run_file)["status"], "implementation-active")
+
+    def test_blocked_steering_prompt_keeps_its_one_attempt(self):
+        args = self.stop_and_steering()
+        with (
+            mock.patch.object(orchestrator.session, "submit_to_agent", side_effect=self.lock_blocked()),
+            self.assertRaises(orchestrator.session.AngerLockBlocked),
+        ):
+            orchestrator.steer_stage(args)
+        state = orchestrator.load_run(self.run_file)
+        self.assertEqual(state["status"], "implementation-stopped")
+        self.assertIsNone(state["pending_submission"])
+        self.assertEqual(state.get("steering_prompts", []), [])
+        with mock.patch.object(orchestrator.session, "submit_to_agent", side_effect=self.acknowledge), \
+                redirect_stdout(io.StringIO()):
+            orchestrator.steer_stage(args)
+        state = orchestrator.load_run(self.run_file)
+        self.assertEqual(state["status"], "implementation-active")
+        self.assertEqual(len(state["steering_prompts"]), 1)
+
+    def test_lock_met_inside_the_dispatch_before_sending_leaves_no_attempt(self):
+        self.create_run()
+        before = orchestrator.load_run(self.run_file)
+        with (
+            mock.patch.object(orchestrator.session, "submit_to_agent",
+                              side_effect=self.lock_blocked(dispatched=False)),
+            self.assertRaises(orchestrator.session.AngerLockBlocked),
+        ):
+            orchestrator.submit(self.submit_args("spec"))
+        self.assertEqual(orchestrator.load_run(self.run_file), before)
+
+    def test_lock_outlasting_the_wait_records_nothing_and_sends_nothing(self):
+        self.create_run()
+        before = self.run_file.read_bytes()
+        lock = self.set_lock(3600)
+        locked = lock.read_bytes()
+        with (
+            mock.patch.object(orchestrator.session, "submit_to_agent") as send,
+            mock.patch.object(orchestrator.session.time, "sleep",
+                              side_effect=AssertionError("waited anyway")),
+            self.assertRaises(orchestrator.session.AngerLockBlocked) as raised,
+        ):
+            orchestrator.submit(self.submit_args("spec"))
+        self.assertFalse(raised.exception.dispatched)
+        send.assert_not_called()
+        self.assertEqual(self.run_file.read_bytes(), before)
+        self.assertEqual(lock.read_bytes(), locked)
+
+    def test_active_lock_is_waited_out_before_the_attempt_is_recorded(self):
+        self.create_run()
+        lock = self.set_lock(0.4)
+        locked = lock.read_bytes()
+        remaining = []
+        def send(*args, **kwargs):
+            remaining.append(orchestrator.session.anger_lock_remaining())
+            return self.acknowledge(*args, **kwargs)
+        with mock.patch.object(orchestrator.session, "submit_to_agent", side_effect=send), \
+                redirect_stdout(io.StringIO()):
+            orchestrator.submit(self.submit_args("spec"))
+        self.assertEqual(remaining, [0.0])
+        self.assertEqual(lock.read_bytes(), locked)  # waited out, never cleared
+        self.assertEqual(orchestrator.load_run(self.run_file)["active_phase"], "spec")
+
+    def test_anger_lock_outcomes_exit_one_with_their_own_message(self):
+        self.create_run()
+        for dispatched, expected in ((True, "blocked attempt was withdrawn"),
+                                     (False, "run is unchanged")):
+            errors = io.StringIO()
+            with (
+                self.subTest(dispatched=dispatched),
+                mock.patch.object(orchestrator.session, "submit_to_agent",
+                                  side_effect=self.lock_blocked(dispatched=dispatched)),
+                redirect_stderr(errors),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                orchestrator.main(["submit", "--run-file", str(self.run_file), "--phase", "spec",
+                                   "--prompt-file", str(self.prompt_file)])
+            self.assertEqual(raised.exception.code, 1)
+            self.assertIn("anger lock", errors.getvalue())
+            self.assertIn(expected, errors.getvalue())
 
     def test_submit_retries_only_return_when_prompt_remains_in_composer(self):
         self.create_run(

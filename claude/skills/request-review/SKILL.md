@@ -120,6 +120,24 @@ prompt. The Claude terminal renderer cannot supply that exact-composer proof.
 Never retransmit the prompt or create a replacement run to evade a pending or
 terminal state.
 
+The helper handles the anger lock, the prompt hook that blocks every prompt in
+every session while it is active; never clear, shorten or work around the lock
+yourself. `submit-review` waits up to a minute for an active lock before it
+sends. Two outcomes name the lock and are not ambiguous:
+
+- "nothing was sent": the lock would outlast the wait. The run is unchanged;
+  run `submit-review` on it again once the lock has expired.
+- "blocked by the anger lock; not delivered": the reviewer's hook blocked the
+  prompt, proved from the lock's own log and the reviewer's transcript. The
+  run ends as `not-delivered`. A run left pending reaches the same end through
+  `reconcile-submission --not-delivered`, which succeeds only on that proof.
+
+A `not-delivered` run is over: its reviewer received nothing and the helper
+refuses further contact. Review-dependent work stops as for an unresolved
+delivery. Close the reviewer (section 5) and tell the user the review was not
+delivered and why. The rule above still applies: do not start a replacement
+run yourself.
+
 ## 3. Monitor and record the return
 
 Use `status` or the helper watcher:

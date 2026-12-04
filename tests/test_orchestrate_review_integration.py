@@ -13,8 +13,10 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -78,17 +80,20 @@ FAKE_BACKEND = r'''
                       (backend_retries . ,agent-claude-submit-retries)))
     (when (equal (alist-get 'transport fixture-actor) "error-before-receipt")
       (error "Fixture transport failed before receipt"))
-    (fixture-append
-     (alist-get 'transcript fixture-actor)
-     (if (eq (agent--detect-backend) 'codex)
-         `((type . "response_item")
-           (payload . ((type . "message") (role . "user")
-                       (content . [((type . "input_text") (text . ,prompt))]))))
-       `((type . "user") (message . ((role . "user") (content . ,prompt))))))
-    (setf (alist-get 'state fixture-actor) "busy")
-    (fixture-save)
-    (when (equal (alist-get 'transport fixture-actor) "error-after-receipt")
-      (error "Fixture transport failed after receipt"))
+    ;; A CLI whose hook blocks the prompt drops it: no user message is
+    ;; recorded and the session stays waiting.  The test plays the hook.
+    (unless (equal (alist-get 'transport fixture-actor) "dropped-by-hook")
+      (fixture-append
+       (alist-get 'transcript fixture-actor)
+       (if (eq (agent--detect-backend) 'codex)
+           `((type . "response_item")
+             (payload . ((type . "message") (role . "user")
+                         (content . [((type . "input_text") (text . ,prompt))]))))
+         `((type . "user") (message . ((role . "user") (content . ,prompt))))))
+      (setf (alist-get 'state fixture-actor) "busy")
+      (fixture-save)
+      (when (equal (alist-get 'transport fixture-actor) "error-after-receipt")
+        (error "Fixture transport failed after receipt")))
     target))
 '''
 
@@ -111,6 +116,11 @@ class OrchestrateReviewIntegrationTests(unittest.TestCase):
         self.context.chmod(0o600)
         self.actors = []
         self.before_dispatch = None
+        # The anger lock's files are this fixture's, never the user's own.
+        self.lock_directory = self.directory / "state/anger-lock"
+        isolated = mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.directory / "state")})
+        isolated.start()
+        self.addCleanup(isolated.stop)
         spec = importlib.util.spec_from_file_location("orchestrate_integration", SCRIPT)
         self.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.module)
@@ -334,6 +344,107 @@ class OrchestrateReviewIntegrationTests(unittest.TestCase):
         self.submit("implementation", error="cannot be steered or resubmitted")
         self.assertEqual(len(self.dispatches()), 1)
         self.assertEqual(self.state()["completions"][-1]["phase"], "plan-review")
+
+    def set_lock(self, seconds):
+        self.lock_directory.mkdir(parents=True, exist_ok=True)
+        path = self.lock_directory / "locked-until"
+        path.write_text(str(time.time() + seconds), encoding="utf-8")
+        return path
+
+    def hook_blocks(self, number, *, session=None):
+        """Play actor NUMBER's hook blocking the prompt submitted now.
+
+        It writes what the real hook logs and what the CLI then records in
+        the transcript.  SESSION names another session's verdict instead.
+        """
+        actor = json.loads(self.registry.read_text())[number - 1]
+        at = time.time()
+        self.lock_directory.mkdir(parents=True, exist_ok=True)
+        with (self.lock_directory / "log.jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({
+                "t": at, "agent": "codex" if actor["backend"] == "codex" else "claude",
+                "session": session or actor["session_id"], "angry": False, "seconds": 0.0,
+                "locked": True}) + "\n")
+        def stamp(moment):
+            return datetime.fromtimestamp(moment, timezone.utc).isoformat().replace("+00:00", "Z")
+        if actor["backend"] == "codex":
+            self.append_record(number, {"timestamp": stamp(at - 0.2), "type": "event_msg",
+                                        "payload": {"type": "task_started", "turn_id": "blocked"}})
+            self.append_record(number, {"timestamp": stamp(at + 0.2), "type": "event_msg",
+                                        "payload": {"type": "task_complete", "turn_id": "blocked",
+                                                    "last_agent_message": None}})
+        else:
+            self.append_record(number, {
+                "type": "system", "subtype": "informational", "timestamp": stamp(at + 0.5),
+                "promptSubmitEnding": {"ending": {"kind": "blocked_by_hook"}, "promptKept": False}})
+
+    def test_active_anger_lock_is_waited_out_then_the_phase_is_sent(self):
+        self.init_run()
+        lock = self.set_lock(0.6)
+        locked = lock.read_bytes()
+        remaining = []
+        self.before_dispatch = lambda: remaining.append(self.module.session.anger_lock_remaining())
+        self.submit("spec")
+        self.assertEqual(remaining, [0.0])
+        self.assertEqual(lock.read_bytes(), locked)  # waited out, never cleared
+        self.assertEqual(self.state()["active_phase"], "spec")
+        self.assertEqual(len(self.dispatches()), 1)
+
+    def test_anger_lock_outlasting_the_wait_sends_nothing_and_records_nothing(self):
+        self.init_run()
+        before = self.run.read_bytes()
+        lock = self.set_lock(3600)
+        locked = lock.read_bytes()
+        self.submit("spec", error="nothing was sent")
+        self.assertEqual(self.dispatches(), [])
+        self.assertEqual(self.run.read_bytes(), before)
+        self.assertEqual(lock.read_bytes(), locked)
+
+    def test_prompt_blocked_by_the_anger_lock_is_withdrawn_then_sent_again(self):
+        for reverse in (False, True):  # a Claude author, then a Codex one
+            with self.subTest(reverse=reverse):
+                self.run = self.directory / f"blocked-{reverse}.json"
+                self.dispatch = self.directory / f"blocked-{reverse}.jsonl"
+                self.actors = []
+                self.init_run(reverse=reverse)
+                self.update_actor(1, transport="dropped-by-hook")
+                self.before_dispatch = lambda: self.hook_blocks(1)
+                self.submit("spec", error="blocked by the anger lock; not delivered")
+                state = self.state()
+                self.assertIsNone(state["pending_submission"])
+                self.assertEqual((state["status"], state["expected_phase"]), ("ready", "spec"))
+                self.assertEqual(state["submissions"], [])
+                self.assertEqual([attempt["acknowledged"] for attempt in state["attempts"]], [False])
+                self.cli("reconcile-submission", "--not-delivered", error="no pending submission")
+                self.update_actor(1, transport=None)  # the lock has expired
+                self.submit("spec")
+                self.assertEqual(self.state()["active_phase"], "spec")
+                receipts = [item["prompt"].splitlines()[0] for item in self.dispatches()]
+                self.assertEqual(len(receipts), 2)
+                self.assertNotEqual(*receipts)
+
+    def test_blocked_implementation_is_withdrawn_instead_of_frozen(self):
+        self.init_run(adopt=True)
+        self.update_actor(1, transport="dropped-by-hook")
+        self.before_dispatch = lambda: self.hook_blocks(1)
+        self.submit("implementation", error="blocked by the anger lock; not delivered")
+        self.assertEqual(self.state()["status"], "ready")
+        self.assertIsNone(self.state()["stop_evidence"])
+        self.update_actor(1, transport=None)
+        self.submit("implementation")
+        self.assertEqual(self.state()["status"], "implementation-active")
+
+    def test_missing_receipt_beside_another_sessions_block_stays_pending(self):
+        self.init_run(adopt=True)
+        self.update_actor(1, transport="dropped-by-hook")
+        self.before_dispatch = lambda: self.hook_blocks(1, session="some-other-session")
+        with mock.patch.object(self.module.session, "DELIVERY_INITIAL_WAIT_SECONDS", 0.3):
+            self.submit("implementation", error="not independently acknowledged")
+        state = self.state()
+        self.assertEqual(state["pending_submission"]["phase"], "implementation")
+        self.assertEqual(state["attempts"], [])
+        self.submit("implementation", error="pending submission requires reconciliation")
+        self.assertEqual(len(self.dispatches()), 1)
 
 
 if __name__ == "__main__":

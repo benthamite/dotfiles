@@ -45,5 +45,9 @@ Python modules loaded by resolved file path from more than one consumer.
   not failed; pending submissions remain available for receipt reconciliation.
   Manual delivered reconciliation requires the marker-bearing user message,
   just like ordinary delivery and retry checks.
+  Every send first waits for the anger lock to expire (it never changes the
+  lock), and a prompt the lock's hook provably blocked raises
+  =AngerLockBlocked= instead of an ambiguous-delivery error; both helpers
+  turn that into a clean non-delivery outcome.
   Consumers call every primitive through the loaded module object
   (=session.<name>=) so tests have exactly one patch point per primitive.

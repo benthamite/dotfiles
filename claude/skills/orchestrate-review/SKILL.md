@@ -307,6 +307,26 @@ without another contact. A negatively reconciled steering attempt still counts
 against its one-attempt-per-return limit. Keep unresolved delivery pending
 rather than asserting a negative merely to unblock the workflow.
 
+The helper handles the anger lock, the prompt hook that blocks every prompt in
+every session while it is active; never clear, shorten or work around the lock
+yourself. Every submission, restart and steering waits up to a minute for an
+active lock before it sends. Two outcomes name the lock and are not ambiguous,
+so neither leaves a pending attempt:
+
+- "nothing was sent": the lock would outlast the wait. The run is unchanged;
+  repeat the command once the lock has expired.
+- "blocked by the anger lock; not delivered": the actor's hook blocked the
+  prompt, proved from the lock's own log and the actor's transcript. The
+  helper withdraws the attempt and keeps it in the history as unacknowledged;
+  nothing is pending, frozen or counted, because the actor received nothing.
+  A spec, plan, review or restart prompt can be submitted again. For the
+  initial implementation handoff and for steering, the one-handoff and
+  never-repeat rules still apply: report the block to the user and send again
+  only with their approval.
+
+An attempt left pending is reconciled as before, even if the lock was the
+cause: `--not-delivered` stays an operator assertion with its usual effects.
+
 If a non-implementation actor's process exits after accepting the phase prompt
 but before returning any assistant output, start a fresh fixed-role session and
 use `restart-phase --run-file <run> --prompt-file <same-context>`. The helper

@@ -81,6 +81,7 @@ Functions
 * Reaping closed server clients::
 * Server connection queue::
 * Replies to disconnected clients::
+* Reverts from emacsclient::
 * Server state file::
 * Stuck process-filter flag::
 * Auto-save for new buffers::
@@ -442,6 +443,7 @@ The command @code{simple-extras-set-python-virtual-environment} creates a Python
 * Reaping closed server clients::
 * Server connection queue::
 * Replies to disconnected clients::
+* Reverts from emacsclient::
 * Server state file::
 * Stuck process-filter flag::
 * Auto-save for new buffers::
@@ -558,6 +560,15 @@ The advice only affects a server started after it is installed. To apply it to a
 The function @code{simple-extras-server-send-unless-disconnected} is @samp{:around} advice for @code{server-send-string}. When a reply cannot be sent because its client has already disconnected@comma{} it records the dropped reply with @code{server-log} and returns instead of signaling an error. Errors for a client that is still connected propagate as before. The configuration installs the advice when it starts the server.
 
 Since Emacs 31 the server answers queued requests one at a time. An @samp{emacsclient} that gives up while an earlier request is still being evaluated@comma{} such as the server watchdog's periodic probe during a long agent request@comma{} is gone by the time its turn comes. Replying to it signals ``not running''@comma{} and with @code{debug-on-error} set that opened the debugger although nothing was wrong.
+
+@node Reverts from emacsclient
+@section Reverts from emacsclient
+
+@findex simple-extras-server-mark-eval
+@findex simple-extras-refuse-server-revert-over-changes
+The function @code{simple-extras-server-mark-eval} is @samp{:around} advice for @code{server-eval-and-print}: while an expression sent with @samp{emacsclient --eval} runs@comma{} it sets @code{simple-extras--in-server-eval}. The function @code{simple-extras-refuse-server-revert-over-changes} is @samp{:around} advice for @code{revert-buffer}. During such an evaluation@comma{} it refuses to revert a file buffer with unsaved changes and signals a @code{user-error} instead@comma{} so the client gets an error and the changes stay. Reverting an unmodified buffer@comma{} and any revert outside an @samp{emacsclient} evaluation@comma{} go ahead as before. The configuration installs both pieces of advice when it starts the server.
+
+Agents reach Emacs through @samp{emacsclient}. On 4 Dec 2026 one reloaded a draft Pablo was editing with @code{(revert-buffer t t t)}@comma{} which asks no question@comma{} and threw away his unsaved edits.
 
 @node Server state file
 @section Server state file

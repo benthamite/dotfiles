@@ -966,6 +966,51 @@ way back to the contents of one killed by accident."
     (simple-extras-new-buffer-enable-auto-save)
     (should-not buffer-auto-save-file-name)))
 
+;;;; Server revert guard
+
+(defmacro simple-extras-test--with-file-buffer (modified &rest body)
+  "Run BODY in a buffer visiting a temporary file, MODIFIED if non-nil."
+  (declare (indent 1))
+  `(let* ((file (make-temp-file "sx-revert" nil ".txt" "on disk\n"))
+          (buf (find-file-noselect file)))
+     (unwind-protect
+         (with-current-buffer buf
+           (when ,modified
+             (goto-char (point-max))
+             (insert "unsaved\n"))
+           ,@body)
+       (with-current-buffer buf (set-buffer-modified-p nil))
+       (kill-buffer buf)
+       (delete-file file))))
+
+(ert-deftest simple-extras-test-server-revert-refused-over-unsaved-changes ()
+  "An emacsclient revert of a modified file buffer errors and keeps the edits."
+  (simple-extras-test--with-file-buffer t
+    (let ((simple-extras--in-server-eval t))
+      (should-error (simple-extras-refuse-server-revert-over-changes
+                     #'revert-buffer t t t)
+                    :type 'user-error))
+    (should (string-match-p "unsaved" (buffer-string)))))
+
+(ert-deftest simple-extras-test-server-revert-allowed-when-saved ()
+  "An emacsclient revert of an unmodified buffer goes ahead."
+  (simple-extras-test--with-file-buffer nil
+    (let ((simple-extras--in-server-eval t))
+      (simple-extras-refuse-server-revert-over-changes #'revert-buffer t t t))
+    (should (equal (buffer-string) "on disk\n"))))
+
+(ert-deftest simple-extras-test-own-revert-unaffected ()
+  "Outside an emacsclient evaluation a modified buffer still reverts."
+  (simple-extras-test--with-file-buffer t
+    (simple-extras-refuse-server-revert-over-changes #'revert-buffer t t t)
+    (should (equal (buffer-string) "on disk\n"))))
+
+(ert-deftest simple-extras-test-server-mark-eval-binds-flag ()
+  "The flag is set only while the wrapped evaluation runs."
+  (should (simple-extras-server-mark-eval
+           (lambda () simple-extras--in-server-eval)))
+  (should-not simple-extras--in-server-eval))
+
 ;;;; Server connection queue
 
 (ert-deftest simple-extras-test-server-raise-backlog-filters-only-server-socket ()

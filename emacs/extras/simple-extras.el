@@ -1224,6 +1224,32 @@ Intended as `:around' advice for `server-send-string'."
      (server-log (format "Dropped reply to disconnected client: %S" string) proc)
      nil)))
 
+(defvar simple-extras--in-server-eval nil
+  "Non-nil while Emacs evaluates an expression sent by `emacsclient --eval'.")
+
+;;;###autoload
+(defun simple-extras-server-mark-eval (eval-and-print &rest args)
+  "Call EVAL-AND-PRINT with ARGS, marking it as an `emacsclient' evaluation.
+EVAL-AND-PRINT is `server-eval-and-print'.  While it runs,
+`simple-extras--in-server-eval' is non-nil, so other advice can tell
+expressions sent from outside Emacs, such as an agent's, from Pablo's own
+commands.  Intended as `:around' advice for `server-eval-and-print'."
+  (let ((simple-extras--in-server-eval t))
+    (apply eval-and-print args)))
+
+;;;###autoload
+(defun simple-extras-refuse-server-revert-over-changes (revert &rest args)
+  "Call REVERT with ARGS unless it would discard unsaved changes for a client.
+REVERT is `revert-buffer'.  When an expression sent by `emacsclient --eval'
+reverts a file buffer with unsaved changes, signal an error instead: reverting
+replaces the buffer with the file on disk and throws the changes away.  An
+agent did this to a draft Pablo was editing on 4 Dec 2026.  Pablo's own
+commands are unaffected.  Intended as `:around' advice for `revert-buffer'."
+  (when (and simple-extras--in-server-eval buffer-file-name (buffer-modified-p))
+    (user-error "Refusing to revert %s from emacsclient: it has unsaved changes"
+		(buffer-name)))
+  (apply revert args))
+
 ;;;;; Server state file
 
 (defconst simple-extras-server-state-file

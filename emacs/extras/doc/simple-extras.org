@@ -491,6 +491,17 @@ The function ~simple-extras-server-send-unless-disconnected~ is =:around= advice
 
 Since Emacs 31 the server answers queued requests one at a time. An =emacsclient= that gives up while an earlier request is still being evaluated, such as the server watchdog's periodic probe during a long agent request, is gone by the time its turn comes. Replying to it signals "not running", and with ~debug-on-error~ set that opened the debugger although nothing was wrong.
 
+** Reverts from emacsclient
+:PROPERTIES:
+:CUSTOM_ID: h:server-revert-guard
+:END:
+
+#+findex: simple-extras-server-mark-eval
+#+findex: simple-extras-refuse-server-revert-over-changes
+The function ~simple-extras-server-mark-eval~ is =:around= advice for ~server-eval-and-print~: while an expression sent with =emacsclient --eval= runs, it sets ~simple-extras--in-server-eval~. The function ~simple-extras-refuse-server-revert-over-changes~ is =:around= advice for ~revert-buffer~. During such an evaluation, it refuses to revert a file buffer with unsaved changes and signals a ~user-error~ instead, so the client gets an error and the changes stay. Reverting an unmodified buffer, and any revert outside an =emacsclient= evaluation, go ahead as before. The configuration installs both pieces of advice when it starts the server.
+
+Agents reach Emacs through =emacsclient=. On 4 Dec 2026 one reloaded a draft Pablo was editing with ~(revert-buffer t t t)~, which asks no question, and threw away his unsaved edits.
+
 ** Server state file
 :PROPERTIES:
 :CUSTOM_ID: h:server-state-file

@@ -153,7 +153,8 @@ waits one day instead of seven when it fixes a published advisory that affects
 the installed version, and no time at all when CISA's catalogue of known
 exploited vulnerabilities lists the advisory (Pablo, 28 Nov 2026). Everything
 the release brings with it still waits the full seven days. Each such install
-alerts through the shared alert service and logs `installed NAME VERSION after
+sends a notice ("Notice: personal-updates", news rather than a failure) through
+the shared alert service and logs `installed NAME VERSION after
 1 day instead of 7` or `without waiting`, naming the advisories. Casks are not
 covered: the advisories below are filed against source repositories, which most
 cask applications do not publish, and browsers update themselves anyway.

@@ -2098,33 +2098,35 @@ class SecurityFixesTest(unittest.TestCase):
             args.state_file.write_text(json.dumps({"brew_formula": {"tool": {
                 "installed": "1.0", "available": "1.1", "first_seen": seen}}, "observations": {"brew_formula": observed}}))
             current = {"brew_formula": [{"name": "tool", "installed": "1.0", "available": "1.1"}]}
-            alerts = []
+            alerts, notices = [], []
             with patch.object(self.mod, "brew_outdated", return_value=current), \
                  patch.object(self.mod, "observe_artifacts", return_value={"brew_formula": observed}), \
                  patch.object(self.mod, "delayed_security_fixes", return_value=fixes), \
                  patch.object(self.mod, "new_bottle_files", return_value=set()), \
                  patch.object(self.mod, "upgrade_brew") as upgrade, \
                  patch.object(self.mod, "send_alert", side_effect=alerts.append), \
+                 patch.object(self.mod, "send_notice", side_effect=notices.append), \
                  patch.object(self.mod, "command_scan"), patch.object(sys, "stderr"):
                 self.mod.command_delayed(args, now=self.now)
-            return upgrade, alerts
+            return upgrade, alerts, notices
 
-    def test_delayed_installs_a_security_fix_early_and_alerts(self):
+    def test_delayed_installs_a_security_fix_early_and_sends_a_notice(self):
         fix = {"installed": "1.0", "available": "1.1", "advisories": ["CVE-9"], "exploited": []}
-        upgrade, alerts = self.delayed({"tool": fix})
+        upgrade, alerts, notices = self.delayed({"tool": fix})
         upgrade.assert_called_once()
         self.assertEqual(upgrade.call_args.args[0], {"brew_formula": ["tool"]})
-        self.assertEqual(alerts, ["personal-updates installed tool 1.1 after 1 day instead of 7: "
-                                  "it fixes CVE-9 affecting 1.0."])
+        self.assertEqual(alerts, [])
+        self.assertEqual(notices, ["personal-updates installed tool 1.1 after 1 day instead of 7: "
+                                   "it fixes CVE-9 affecting 1.0."])
 
     def test_dependencies_of_a_security_fix_still_wait_the_full_period(self):
         fix = {"installed": "1.0", "available": "1.1", "advisories": ["CVE-9"], "exploited": []}
-        upgrade, alerts = self.delayed({"tool": fix}, deps=["fresh-dep"])
+        upgrade, alerts, notices = self.delayed({"tool": fix}, deps=["fresh-dep"])
         upgrade.assert_not_called()
-        self.assertEqual(alerts, [])
+        self.assertEqual(alerts + notices, [])
 
     def test_without_a_fix_the_update_keeps_waiting(self):
-        upgrade, alerts = self.delayed({})
+        upgrade, _alerts, _notices = self.delayed({})
         upgrade.assert_not_called()
 
     def sync(self, directory, csv, statuses, meta=None):

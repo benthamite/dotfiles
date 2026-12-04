@@ -884,6 +884,14 @@ def send_alert(text):
         raise RuntimeError(f"alert not delivered: {result.stderr.strip()}")
 
 
+def send_notice(text):
+    """Send TEXT through the shared alert service as news, not as a failure."""
+    result = subprocess.run([str(HEARTBEAT), "notice", HEARTBEAT_NAME], input=text,
+                            text=True, capture_output=True)
+    if result.returncode != 0:
+        raise RuntimeError(f"notice not delivered: {result.stderr.strip()}")
+
+
 def send_heartbeat():
     run([str(HEARTBEAT), "send", HEARTBEAT_NAME])
 
@@ -2003,7 +2011,7 @@ def command_delayed(args, now=None, lulu_held=frozenset()):
     for name in early_installs:
         text = security_alert_text(name, fixes[name])
         append_log(args.log_dir, f"delayed {text}")
-        send_alert(text)
+        send_notice(text)
     append_log(args.log_dir, f"delayed upgraded "
                              f"{sum(len(v) for v in eligible.values()) + len(earlier) - len(failures)} updates")
     command_scan(args)

@@ -186,6 +186,32 @@ pages or his answers:
 
   For cloud and AI providers, also API keys by name and age, spend limits or
   alerts, and connected apps.
+- **Self-custody crypto wallets:** a wallet whose keys Pablo holds himself
+  has no account, reset path or second factor. Whoever has its seed phrase
+  (12, 16, 24 or 25 words, depending on the coin and wallet) can spend
+  everything in it from any device, and losing every copy loses the funds.
+  Ask Pablo; never ask for the seed, view key or wallet password, and never
+  read wallet files, keychain items or a password-manager item that holds
+  them. Record:
+  - where each copy of the seed is kept. A copy in a synced file, email, chat,
+    photo or note is High. A copy in a password manager is reachable through
+    that account, so it moves the wallet into the root tier; record it rather
+    than rating it. A single copy, or copies all in one place, is Medium,
+    since loss is as final as theft;
+  - what signs transactions: a hardware wallet keeps the spending key off the
+    computer; a software wallet on the everyday Mac or phone exposes it to
+    whatever runs there. A software wallet holding more than Pablo would
+    accept losing to malware is optional hardening, not a finding;
+  - where the wallet app came from and whether its signature or hash was
+    checked against the project's published one. An app from a search ad,
+    app-store lookalike or unofficial site is High;
+  - which services hold a view key or extended public key. These cannot
+    spend, but they show the wallet's transactions, so a service Pablo no
+    longer uses is Low.
+
+  Any message, site or support contact that asks for the seed or asks him
+  to move funds for a "migration" or "upgrade" is a theft attempt; see the
+  habits reference.
 - **AI providers:** the same, plus who else is in the organization or workspace
   and which connectors reach Pablo's mail, drive or code.
 - **Identity:** whether the national tax and identity portals use a second
@@ -392,7 +418,9 @@ path open.
   elsewhere, a second-factor phone with no screen lock or past its last
   security update, a connection that can move money without needing to, an
   unrecognized or unneeded app with Accessibility, notification or SMS access
-  on the second-factor phone, or suspected stalkerware.
+  on the second-factor phone, suspected stalkerware, a wallet seed in a
+  synced file, email, chat, photo or note, or a wallet app from an
+  unofficial source.
 - Medium: a reused password shared with a root account, a breached non-root
   account with an unchanged password and no second factor, a money account
   without a second factor or with its alerts off or filtered away, root-account
@@ -404,8 +432,8 @@ path open.
   Find Hub or Find My off on the second-factor phone, Play Protect off, a
   browser or messenger allowed to install apps, an unused connected app that
   can post or read messages, a sign-in provider with no second factor or only
-  SMS, or a public datum that a root-path provider accepts as proof of
-  identity.
+  SMS, a public datum that a root-path provider accepts as proof of
+  identity, or a wallet seed with a single copy or all copies in one place.
 - Low or optional hardening: breach data classes without credentials, weak
   passwords on throwaway accounts, a dormant low-value account left open, no
   SIM PIN, transfer limits or payment-app balances above need, no agreed way
@@ -413,7 +441,7 @@ path open.
   conversations in a messenger without end-to-end encryption, a profile
   findable by phone number, WhatsApp security notifications off or group adds
   open to everyone, a published address that also signs in to root accounts,
-  other public personal data.
+  other public personal data, a disused service holding a wallet's view key.
 
 ## Reference maintenance
 
@@ -427,6 +455,7 @@ the phone's encryption, finding, app-source, special-access and stalkerware
 checks added 2026-11-23 from the Essential items of the
 [Personal Security Checklist](https://digital-defense.io/); vendor pages
 checked the same day. See [checklist coverage](checklist-coverage.md).
+Self-custody wallets added 2026-12-04; wallet documentation checked the same day.
 
 - [Have I Been Pwned API v3](https://haveibeenpwned.com/API/v3)
 - [1Password Watchtower](https://support.1password.com/watchtower/)

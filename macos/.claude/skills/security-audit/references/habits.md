@@ -56,7 +56,8 @@ the wider advice as a gap.
   breach or cryptography advisory to ask him to upgrade, re-enroll a passkey
   or hardware key, or make an account "quantum-proof" is handled like a
   pop-up: nothing is done from the message, and any change is made from the
-  vendor's own app or settings page.
+  vendor's own app or settings page. A request for a wallet's seed phrase, or
+  to move funds for a "migration", is always theft.
 
 ## Calls
 

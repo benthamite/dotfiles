@@ -26,7 +26,7 @@ policies registered for the tool. Each former guard hook is a module in
 the order the old registrations ran. The shell tools (=Bash=, =exec_command=,
 =functions.exec=, =functions.exec_command=) run =sensitive_read=, =secret_leak=,
 =ahrefs=, =github_write=, =destructive=, =walk_list=, =elpaca_rebuild=,
-=dirty_tree=, =launchagent=, =security_controls=, =untrusted_execution=, =hookspath=,
+=dirty_tree=, =launchagent=, =security_controls=, =time_machine=, =untrusted_execution=, =hookspath=,
 =retired_secrets=, =search_root=, =elisp_cookie= and finally =codex_wrap=; =apply_patch=, =Edit= and =Write=
 run =secret_leak=, =elpaca_dotfiles_edit=, =texi_edit=, =walk_list=,
 =launchagent=, =retired_secrets= and =elisp_cookie= (new =.el= files need a
@@ -298,6 +298,18 @@ plists and removes its registry entry in one step; a job removed by hand stays
 in the registry and the next audit reports it missing. A reload of a registered
 job goes through =bin/launchd-reload.py=, which records the load time the audit
 judges the job's schedule from.
+
+The Time Machine guard (=agent_guard.policies.time_machine=, since
+2026-12-04) denies, in both runtimes, shell commands that widen the backup
+(=tmutil removeexclusion=, =setdestination=, =inheritbackup=,
+=associatedisk=, and =defaults write|delete= on =com.apple.TimeMachine=)
+unless the SMB stall gate that =com.stafforini.mac-backup-health= keeps in
+=~/.local/state/mac-backup-health/smb-stalls.json= is open and under three
+hours old: seven stall-free days measured with backups running. A missing or
+stale gate denies. =ALLOW_TM_WIDEN=1= overrides one command Pablo approved in
+chat after seeing the gate. Why: private note
+=~/repos/notes/mac-hardening/time-machine.md=. Tests:
+=tests/agent_guard/test_policy_time_machine.py=.
 
 The security-controls guard (=agent_guard.policies.security_controls=, since
 2026-11-17) denies the shell commands that change the Mac's own security

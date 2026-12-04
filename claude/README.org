@@ -993,7 +993,9 @@ records it, without trailing newlines, and user-role records the harness
 injects (teammate messages, task notifications) do not end the prompt turn. Ambiguous restarts and steering require reconciliation,
 not another submission. A prompt the anger lock provably blocked is not
 ambiguous: the helper withdraws that attempt, so nothing stays pending or
-frozen (2026-12-04). Shared session primitives live in
+frozen, and the prompt may be sent again, an implementation handoff or a
+steering message included, since the actor received nothing (2026-12-04).
+Shared session primitives live in
 =lib/python/agent_session_lib.py=. During implementation, monitoring exposes
 the fixed actor's state and its published progress, not internal task
 transcripts or processes. The watcher does not automatically enforce a timed
@@ -1015,7 +1017,8 @@ pending; missing evidence cannot authorize retransmission or an unsupported
 process-loss restart. The one proven non-delivery, a prompt the anger lock
 blocked, ends the run as =not-delivered= instead (2026-12-04), at submission
 or through =reconcile-submission --not-delivered=, which succeeds on that
-proof alone. Its helper reuses =agent_session_lib= and records private
+proof alone. Such a run is the one exception to the rule against replacement
+runs: a new run with a fresh reviewer session may replace it. Its helper reuses =agent_session_lib= and records private
 recovery evidence. Codex startup records are recognized field by field, so a new
 CLI field or record (such as 0.162.0's =turn_attribution= or 0.163.0's
 =thread_settings_applied= event, 0.164.0's =additional_tools= item and

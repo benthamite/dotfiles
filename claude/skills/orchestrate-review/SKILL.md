@@ -319,10 +319,10 @@ so neither leaves a pending attempt:
   prompt, proved from the lock's own log and the actor's transcript. The
   helper withdraws the attempt and keeps it in the history as unacknowledged;
   nothing is pending, frozen or counted, because the actor received nothing.
-  A spec, plan, review or restart prompt can be submitted again. For the
-  initial implementation handoff and for steering, the one-handoff and
-  never-repeat rules still apply: report the block to the user and send again
-  only with their approval.
+  A handoff or steering message the helper reports as blocked by the anger
+  lock was not received and may be sent again. So may a spec, plan, review or
+  restart prompt. The one-handoff and never-repeat rules count what the actor
+  received.
 
 An attempt left pending is reconciled as before, even if the lock was the
 cause: `--not-delivered` stays an operator assertion with its usual effects.

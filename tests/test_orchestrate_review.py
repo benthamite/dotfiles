@@ -811,7 +811,8 @@ class StageAtomicRunTests(unittest.TestCase):
 
     def test_anger_lock_outcomes_exit_one_with_their_own_message(self):
         self.create_run()
-        for dispatched, expected in ((True, "blocked attempt was withdrawn"),
+        for dispatched, expected in ((True, "blocked attempt was withdrawn: nothing is pending, "
+                                            "and the prompt may be sent again"),
                                      (False, "run is unchanged")):
             errors = io.StringIO()
             with (

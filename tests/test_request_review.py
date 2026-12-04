@@ -216,6 +216,32 @@ class CrossReviewRunTests(unittest.TestCase):
         with mock.patch.object(reviewer.time, "sleep", side_effect=AssertionError("watch kept polling")):
             self.assertIn('"status": "not-delivered"', self.cli("watch"))
 
+    def test_not_delivered_run_can_be_replaced_by_a_new_run_with_a_fresh_reviewer(self):
+        self.create_run()
+        self.delivery = "lock-blocked"
+        code, message = self.refused("submit-review")
+        self.assertEqual(code, 1)
+        self.assertIn("a new run with a fresh reviewer session may replace it", message)
+        blocked_run, blocked = self.run_file, self.state()
+        self.assertEqual(blocked["status"], "not-delivered")
+        self.assertIn("a new run with a fresh reviewer session may replace it",
+                      self.refused("submit-review")[1])
+        # The replacement: another run file, another reviewer session, the same committed plan.
+        self.delivery = "receipt"
+        self.run_file = self.directory / "replacement.json"
+        self.transcript = self.directory / "replacement-reviewer.jsonl"
+        self.transcript.write_bytes(b"")
+        self.actor = dict(self.actor, buffer="*fixture-review-2*", session_id="fixture-session-2",
+                          transcript=str(self.transcript))
+        replacement = self.create_run()
+        self.assertNotEqual(replacement["run_id"], blocked["run_id"])
+        self.assertEqual(replacement["plan"], blocked["plan"])
+        self.cli("submit-review")
+        self.assertEqual(self.state()["status"], "review-active")
+        self.assertEqual([sent[0] for sent in self.sent], ["*fixture-review*", "*fixture-review-2*"])
+        # The blocked run stays closed and its reviewer is never contacted again.
+        self.assertEqual(reviewer.load_review(blocked_run)["status"], "not-delivered")
+
     def test_active_anger_lock_is_waited_out_before_the_prompt_is_sent(self):
         self.create_run()
         lock = self.set_lock(0.4)

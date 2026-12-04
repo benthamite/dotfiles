@@ -814,7 +814,8 @@ def submit_review(args):
             raise SystemExit("pending submission requires reconciliation; never retransmit")
         if state["status"] == "not-delivered":
             raise SystemExit("this run ended not-delivered: the anger lock blocked its prompt; "
-                             "never re-contact its reviewer")
+                             "never re-contact its reviewer; a new run with a fresh reviewer "
+                             "session may replace it")
         if state["status"] != "ready":
             raise SystemExit("the single review is active or terminal; never re-contact it")
         anchor = _resolve_plan_anchor(state["repo"], state["plan"]["path"], state["plan"]["commit"])
@@ -1057,7 +1058,8 @@ def main(argv=None):
     except session.AngerLockBlocked as error:
         # Not an uncertain delivery: the reviewer provably received nothing.
         parser.exit(1, f"{error}. " + (
-            "The run is closed as not-delivered." if error.dispatched
+            "The run is closed as not-delivered; a new run with a fresh reviewer session "
+            "may replace it." if error.dispatched
             else "The run is unchanged: repeat the command once the lock has expired.") + "\n")
     except EmacsClientError:
         parser.exit(1, "session operation failed or delivery is uncertain; inspect the retained run\n")

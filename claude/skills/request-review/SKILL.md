@@ -118,7 +118,8 @@ prove that dispatch failed. `retry-delivery` may send only Return when the
 same waiting Codex session's composer provably contains the exact frozen
 prompt. The Claude terminal renderer cannot supply that exact-composer proof.
 Never retransmit the prompt or create a replacement run to evade a pending or
-terminal state.
+terminal state. The one exception: a run that ended `not-delivered` may be
+replaced by a new run with a fresh reviewer session.
 
 The helper handles the anger lock, the prompt hook that blocks every prompt in
 every session while it is active; never clear, shorten or work around the lock
@@ -133,10 +134,12 @@ sends. Two outcomes name the lock and are not ambiguous:
   `reconcile-submission --not-delivered`, which succeeds only on that proof.
 
 A `not-delivered` run is over: its reviewer received nothing and the helper
-refuses further contact. Review-dependent work stops as for an unresolved
-delivery. Close the reviewer (section 5) and tell the user the review was not
-delivered and why. The rule above still applies: do not start a replacement
-run yourself.
+refuses further contact with it. Close that reviewer (section 5). The run may
+then be replaced, as the exception above allows: once the lock has expired,
+start a fresh reviewer session and a new run on the same committed plan, with
+a run file of its own (section 2). Review-dependent work stays stopped until
+a replacement run returns its review. Say in the report that the first prompt
+was blocked.
 
 ## 3. Monitor and record the return
 

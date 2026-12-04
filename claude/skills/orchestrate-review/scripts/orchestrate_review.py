@@ -1554,7 +1554,8 @@ def main(argv: list[str] | None = None) -> int:
     except session.AngerLockBlocked as error:
         # Not an ambiguous delivery: the actor provably received nothing.
         parser.exit(1, f"{error}. " + (
-            "The blocked attempt was withdrawn: nothing is pending." if error.dispatched
+            "The blocked attempt was withdrawn: nothing is pending, and the prompt may be "
+            "sent again." if error.dispatched
             else "The run is unchanged: repeat the command once the lock has expired.") + "\n")
     except EmacsClientError as error:
         parser.exit(1, f"{error}\n")

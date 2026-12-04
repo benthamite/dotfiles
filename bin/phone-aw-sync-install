@@ -7,7 +7,8 @@
 # It installs rsync, copies phone-aw-sync from the Mac to ~/bin/aw-sync, fetches
 # the monitor-scoped heartbeat token if the Mac has staged it (see
 # ~/.local/state/aw-phone-sync/heartbeat-token-for-phone on the Mac), adds the
-# cron line, and runs one sync. The body is one function called with stdin
+# cron line and a boot script that restarts cron after the phone restarts,
+# and runs one sync. The body is one function called with stdin
 # from /dev/null: bash reads this script from the ssh pipe, so a command that
 # read stdin (ssh, scp) would otherwise swallow the rest of it.
 
@@ -27,6 +28,8 @@ main() {
     (umask 077; scp -q "$mac:.local/state/aw-phone-sync/heartbeat-token-for-phone" \
       "$HOME/.config/aw-sync/heartbeat-token")
     echo "heartbeat token installed"
+  elif [ -r "$HOME/.config/aw-sync/heartbeat-token" ]; then
+    echo "heartbeat token kept (none newer staged on the Mac)"
   else
     echo "no heartbeat token staged on the Mac yet; syncing without heartbeats"
   fi
@@ -36,6 +39,19 @@ main() {
     (crontab -l 2>/dev/null; echo "$line") | crontab -
     echo "cron line added"
   fi
+
+  # Cron runs only while Termux runs, and nothing reopened Termux after the
+  # phone restarted, so the sync stopped for weeks (19 Nov to 4 Dec 2026).
+  # The Google Play build of Termux runs ~/.termux/boot/ scripts at boot
+  # itself (merged from Termux:Boot in its 2024.10.24 release; the F-Droid
+  # build needs the Termux:Boot app instead).
+  mkdir -p "$HOME/.termux/boot"
+  printf '%s\n' '#!/data/data/com.termux/files/usr/bin/sh' \
+    '# Installed by dotfiles bin/phone-aw-sync-install: keeps cron (aw-sync) running after a restart.' \
+    'pgrep -x crond >/dev/null || crond' > "$HOME/.termux/boot/start-crond"
+  chmod +x "$HOME/.termux/boot/start-crond"
+  pgrep -x crond >/dev/null || crond
+  echo "boot script installed: ~/.termux/boot/start-crond"
 
   "$HOME/bin/aw-sync" && echo "first sync: OK" ||
     { echo "first sync FAILED:"; tail -3 "$HOME/.local/state/aw-sync/log"; }

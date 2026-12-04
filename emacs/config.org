@@ -7775,6 +7775,15 @@ the debugger's `recursive-edit' freezes Emacs inside the timer."
 
   :hook
   (init-post-init-hook . tlon-initialize)
+  (tlon-post-init-hook
+   . (lambda ()
+       "Load `tlon-db', whose idle timer keeps babel-refs' db.bib current.
+tlon.el loads `tlon-db' only on demand, so its refresh timer never
+started and db.bib went unrefreshed from 7 Oct to 4 Dec 2026, leaving
+stale translation links on stafforini.com.  Runs after
+`tlon-initialize' has set `paths-files-bibliography-all', to which
+`tlon-db' adds db.bib."
+       (require 'tlon-db)))
 
   :bind
   (("M-j" . tlon-node-find)

@@ -25,7 +25,7 @@ readonly state_dir="$HOME/.local/state/aw-sync"
 readonly log_file="$state_dir/log"
 readonly lock_dir="$state_dir/lock"
 readonly token_file="$HOME/.config/aw-sync/heartbeat-token"
-readonly heartbeat_url="https://launchd-heartbeat.hingedaily.workers.dev"
+readonly heartbeat_url="https://alerts.stafforini.com"
 readonly monitor="aw-phone-sync"
 readonly ssh_opts="-o BatchMode=yes -o ConnectTimeout=15"
 

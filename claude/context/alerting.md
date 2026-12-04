@@ -27,9 +27,9 @@ Noise rules (Pablo, 2026-11-08, after a review of 239 Telegram messages in which
 
 ## The service
 
-Dashboard (2026-12-04): `https://launchd-heartbeat.hingedaily.workers.dev/dashboard` shows every monitor with where its failures and notices go, and the Mac's scheduled jobs with how each reports, as the latest launchd audit saw them; sign-in by an emailed link (`~/repos/launchd/heartbeat/README.md`, "Dashboard"). A new source appears there by being a monitor or a registered launchd job; record how it reports in the registry's `alert`.
+Dashboard (2026-12-04): `https://alerts.stafforini.com/dashboard` shows every monitor with where its failures and notices go, and the Mac's scheduled jobs with how each reports, as the latest launchd audit saw them; sign-in by an emailed link (`~/repos/launchd/heartbeat/README.md`, "Dashboard"). A new source appears there by being a monitor or a registered launchd job; record how it reports in the registry's `alert`.
 
-`~/repos/launchd/heartbeat/` (README there): a Cloudflare Worker on the personal account, independent of the Mac and of GitHub, delivering on Telegram (@PablosNotificationBot) or Gmail SMTP.
+`~/repos/launchd/heartbeat/` (README there): a Cloudflare Worker on the personal account, at `https://alerts.stafforini.com` (since 2026-12-04; senders use that address, not the account's `hingedaily` workers.dev one, which is named for The Hinge), independent of the Mac and of GitHub, delivering on Telegram (@PablosNotificationBot) or Gmail SMTP.
 
 - **Monitors** live in `src/monitors.ts`, one Durable Object each. Two rules:
   - `staleAfterMs`: alert when no heartbeat has arrived for that long (Mac jobs);

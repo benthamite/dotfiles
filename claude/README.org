@@ -356,7 +356,9 @@ session (=agent-toggle-snooze=) once Pablo has paid the supplier. Once an
 order is fully done it closes its own Emacs session buffer with
 =agent-kill-session-buffer=. It books Uber within the
 fare cap under a standing terms approval, without asking again: invoking the
-skill is the purchase approval. Its
+skill is the purchase approval. It drives whichever personal Chrome
+profile the session is bound to, Personal or pablo@stafforini.com (since
+2026-12-04), never a work profile. Its
 =browser-flow.md= records the tested routes: reading the chat with =wa-read --ids= and
 =wa-fetch=, saving the Mercado Pago receipt PDF from the in-page viewer with a
 page script, sending it with =wa-send=, deleting the PDF from Downloads once

@@ -13,7 +13,8 @@
 # next run that reaches the Mac copies everything missed. Such a run is logged
 # and still reports a heartbeat (nothing to do, no alert; see dotfiles
 # claude/context/alerting.md). Any other failure withholds the heartbeat and
-# sends an immediate alert. Monitor: aw-phone-sync, with a token scoped to it
+# sends a report, emailed: Pablo's to fix, but not within hours (alerting.md,
+# "Channels", 2026-12-04). Monitor: aw-phone-sync, with a token scoped to it
 # (~/.config/aw-sync/heartbeat-token).
 
 set -u
@@ -34,7 +35,7 @@ exec >>"$log_file" 2>&1
 
 log() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
 
-report() { # report heartbeat | report alert TEXT
+report() { # report heartbeat | report report TEXT
   [ -r "$token_file" ] || return 0
   local route="$1"; shift
   curl --silent --show-error --fail --max-time 15 \
@@ -57,7 +58,7 @@ trap 'rmdir "$lock_dir"' EXIT
 
 fail() {
   log "FAILED: $*"
-  report alert "Phone ActivityWatch sync failed: $*. Log: ~/.local/state/aw-sync/log in Termux."
+  report report "Phone ActivityWatch sync failed: $*. Log: ~/.local/state/aw-sync/log in Termux."
   exit 1
 }
 

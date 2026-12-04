@@ -48,7 +48,7 @@ client, and the agent tools.
 |---|---|---|---|
 | Email | Gmail (mirrored to Maildir) | mu4e | `gmail.py` |
 | Slack | Slack | emacs-slack | `slack.py` |
-| Telegram | Telegram | telega | none (Protean reads telega's data) |
+| Telegram | Telegram | telega | no tool of its own: read Protean's copy (or telega's); send through telega with `emacsclient --eval` and `telega--sendMessage` (reply with `inputMessageReplyToMessage`), then check that the chat's `:last_message` has no `:sending_state` |
 | Signal | signal-cli | sgn | `sgn-read` |
 | WhatsApp | wa-archive | wsp | `wa-read`, `wa-send`, `wa-fetch` |
 

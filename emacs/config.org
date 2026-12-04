@@ -5665,7 +5665,7 @@ CLOCK: [2021-04-02 Fri 13:56]--[2021-04-02 Fri 15:24] =>  1:28
 :END:
 /[[https://github.com/benthamite/org-linear][org-linear]] syncs the issues of Linear teams with an Org file in both directions./
 
-I use it for the Autumn Sprint's board, where projects' milestones show as =MILESTONE= headings and sub-issues under their parents (since 15 Nov 2026), and, through the =personal= profile, for my personal TODOs, which sync in place with my own Linear workspace (=stafforini=, team =PAB=). That profile also leaves out machine-written conversation logs and the published =public/= notes. Its =PROJECT= headings sync as Linear projects, its =MILESTONE= headings as their milestones, and a TODO nested under another as a sub-issue (since 15 Nov 2026, for =steward=). A project's =OUTCOME= property is its Linear summary; =org-linear-project-create= gives each top-level project a file of its own in =~/repos/notes/projects/=, where Protean keeps its projects too (since 26 Nov 2026; before, in =my-projects.org=), and records a directory as =PROTEAN_DIRECTORY=, so Protean finds the project; =org-linear-roadmap= and =org-linear-project-context= show where projects stand and what a task serves (since 22 Nov 2026). Its background syncs read the Linear key through the =op-automations= cache from the personal =Automation= vault, so they never ask for Touch ID (=claude/context/secrets.md=, "Forethought secrets").
+I use it for the Autumn Sprint's board, where projects' milestones show as =MILESTONE= headings and sub-issues under their parents (since 15 Nov 2026), and each project has a file of its own in =~/repos/forethought-notes/board/=, named after its ph-ps folder, with its archive in =board/archive/= (since 4 Dec 2026; before, one =sprint.org= that had grown too large to edit comfortably), and, through the =personal= profile, for my personal TODOs, which sync in place with my own Linear workspace (=stafforini=, team =PAB=). That profile also leaves out machine-written conversation logs and the published =public/= notes. Its =PROJECT= headings sync as Linear projects, its =MILESTONE= headings as their milestones, and a TODO nested under another as a sub-issue (since 15 Nov 2026, for =steward=). A project's =OUTCOME= property is its Linear summary; =org-linear-project-create= gives each top-level project a file of its own in =~/repos/notes/projects/=, where Protean keeps its projects too (since 26 Nov 2026; before, in =my-projects.org=), and records a directory as =PROTEAN_DIRECTORY=, so Protean finds the project; =org-linear-roadmap= and =org-linear-project-context= show where projects stand and what a task serves (since 22 Nov 2026). Its background syncs read the Linear key through the =op-automations= cache from the personal =Automation= vault, so they never ask for Touch ID (=claude/context/secrets.md=, "Forethought secrets").
 
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-package org-linear
@@ -5675,7 +5675,10 @@ I use it for the Autumn Sprint's board, where projects' milestones show as =MILE
   :demand t
   :custom
   (org-linear-teams '("AS"))
-  (org-linear-file (file-name-concat paths-dir-personal-repos "forethought-notes/sprint.org"))
+  (org-linear-project-files-directory
+   (file-name-concat paths-dir-personal-repos "forethought-notes/board/"))
+  (org-linear-archive-file "archive/%s_archive.org")
+  (org-linear-project-directory-property "PROTEAN_DIRECTORY")
   (org-linear-file-header "#+TITLE: Autumn Sprint
 ,#+STARTUP: overview
 ,#+PRIORITIES: 1 9 7
@@ -5725,8 +5728,6 @@ I use it for the Autumn Sprint's board, where projects' milestones show as =MILE
                                "op://Automation/linear-api-key-personal/password"))))
   :config
   (setq org-agenda-skip-function-global #'org-linear-agenda-skip)
-  (with-eval-after-load 'vulpea-extras
-    (add-to-list 'vulpea-extras-agenda-files-base org-linear-file))
   (org-linear-auto-sync-mode))
 #+end_src
 
@@ -9596,7 +9597,7 @@ does not exist."
 :ID:       7E3F4B2A-5C1D-4E8F-9A6B-2D0C8E1F3A47
 :END:
 
-/[[file:~/.local/share/protean/src/README.md][Protean]] turns incoming messages into work in my projects. Its engine (a launchd daemon) collects every channel, routes each message to a project and has the project's agent decide what the message needs. This package is its small Emacs part: it writes those verdicts as tasks under the project's heading (=PROTEAN_DIRECTORY= names the project's directory), in the project's own file, =~/repos/notes/projects/NAME.org=, or, for Forethought, =sprint.org=, where every task is tagged =:pablo:=. =M-x protean-inbox= lists every open task that came from a message and that I have not reviewed yet (accepted with =a=, scheduled from the inbox, or put in a waiting or later state), and every task an agent finished, was blocked on or got stuck on; the mode line shows their count. A =protean:N= link opens the conversation behind a task, and =protean-move-task= moves a message to another project. Sessions are agent.el's: =agent-act-on-thing-at-point= on a task starts one in the project's directory, or returns to the one the task records, and a task tagged =:agent:= starts by itself. The manual is [[file:~/.local/share/protean/src/README.org][README.org]]; my own configuration of the engine is =~/.config/protean/config.toml=./
+/[[file:~/.local/share/protean/src/README.md][Protean]] turns incoming messages into work in my projects. Its engine (a launchd daemon) collects every channel, routes each message to a project and has the project's agent decide what the message needs. This package is its small Emacs part: it writes those verdicts as tasks under the project's heading (=PROTEAN_DIRECTORY= names the project's directory), in the project's own file, =~/repos/notes/projects/NAME.org=, or, for Forethought, the project's file in =~/repos/forethought-notes/board/=, where every task is tagged =:pablo:=. =M-x protean-inbox= lists every open task that came from a message and that I have not reviewed yet (accepted with =a=, scheduled from the inbox, or put in a waiting or later state), and every task an agent finished, was blocked on or got stuck on; the mode line shows their count. A =protean:N= link opens the conversation behind a task, and =protean-move-task= moves a message to another project. Sessions are agent.el's: =agent-act-on-thing-at-point= on a task starts one in the project's directory, or returns to the one the task records, and a task tagged =:agent:= starts by itself. The manual is [[file:~/.local/share/protean/src/README.org][README.org]]; my own configuration of the engine is =~/.config/protean/config.toml=./
 
 /Protean is built from GitHub like my other packages, and its Elpaca clone is the only copy of it: the engine (launchd job =com.stafforini.protean=) and the =protean= command run from it too, through =~/.local/share/protean/src=, which the =:init= below keeps pointing at it. Nobody edits the clone: work happens in worktrees under =~/repos/.worktrees/protean/= and reaches it through =main=. The engine restarts itself when its code changes, so an Elpaca update moves both parts./
 
@@ -9624,12 +9625,13 @@ does not exist."
   ;; Forethought's sessions are exported to Peter.
   (protean-exported-directories
    (list (file-name-concat paths-dir-personal-repos "forethought/")))
-  ;; Forethought's projects are the Linear-project headings of sprint.org, and
-  ;; every task made there is Pablo's alone (Pablo, 17 Nov 2026).
+  ;; Forethought's projects are the Linear-project headings of the board's
+  ;; files, one per project, and every task made there is Pablo's alone
+  ;; (Pablo, 17 Nov 2026).
   (protean-linear-mirror-files
-   (list (file-name-concat paths-dir-personal-repos "forethought-notes/sprint.org")))
+   (list (file-name-concat paths-dir-personal-repos "forethought-notes/board/")))
   (protean-archives
-   (list (file-name-concat paths-dir-personal-repos "forethought-notes/sprint-archive.org")))
+   (list (file-name-concat paths-dir-personal-repos "forethought-notes/board/archive/")))
   (protean-exported-task-tags '("pablo"))
   ;; Putting a task from a message in one of these states takes it off the
   ;; inbox, as accepting it with `a' does (Pablo, 20 Nov 2026).
@@ -11942,9 +11944,11 @@ I use this package to define a dynamic agenda, as explained and illustrated [[ht
 (use-personal-package vulpea-extras
   :custom
   ;; The Epoch workspace is a Git checkout outside the Org-roam directory, so
-  ;; its project briefs reach the agenda through a direct scan.
+  ;; its project briefs reach the agenda through a direct scan, as do the
+  ;; Autumn Sprint board's project files, which org-linear mirrors.
   (vulpea-extras-agenda-directories
-   (list (file-name-concat paths-dir-epoch-workspace "projects/")))
+   (list (file-name-concat paths-dir-epoch-workspace "projects/")
+         (file-name-concat paths-dir-personal-repos "forethought-notes/board/")))
   ;; Pablo no longer works at Tlon (1 Dec 2026): its notes keep their tasks,
   ;; which no longer reach the agenda.
   (vulpea-extras-excluded-directories

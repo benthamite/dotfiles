@@ -1113,10 +1113,23 @@ only from the hook's own log (its =t=, =agent=, =session=, =locked= and
 transcript. The rule lives in the =agent= package's session library
 (=wait_for_anger_lock=, =anger_lock_blocked=, =AngerLockBlocked=), so
 =request-review=, =orchestrate-review= and =agent-send= share it; its manual
-has the details. Open TODO: prompts Emacs itself submits through
-=agent-submit= (=agent-deliver=, =agent-auto=, the exit chain) do not wait
-for the lock, and a prompt Claude Code queued before running the hook counts
-as received, so a block after that is not recognized.
+has the details. Emacs follows the same rule for the prompts it submits
+itself (2026-12-04, =agent= commit 29ab1ee). =agent-submit-when-unlocked=
+holds a prompt back until the lock expires and sends it from a timer, so
+Emacs is never blocked; a lock that would outlast
+=agent-anger-lock-wait-limit= (60 s) sends nothing and warns. The exit chain,
+=agent-auto='s answer to a running session and the commands that submit a
+prompt go through it. =agent-deliver= and the phone page refuse while the lock
+is active instead, because what called them tries again, and =agent-auto='s
+timer starts no task then. The wait is beside =agent-submit=, not in it: the
+Python helpers call =agent-submit= after their own wait and need the prompt
+gone when it returns. Text Pablo types in a session's terminal still goes to
+the hook. Open TODOs: a session started or resumed by hand with a first
+prompt during a lock has that prompt blocked;
+=init-redline-submit-to-agent= in =emacs/config.org= still calls
+=agent-submit= directly; =/exit= is sent without waiting, and whether the
+hook fires for it is not established; and a prompt Claude Code queued before
+running the hook counts as received, so a block after that is not recognized.
 
 Since 2026-11-17 the Stop hook =hooks/block-in-progress-with-nothing-running.py=
 refuses the opposite mistake: a turn whose last status line is =Status: in

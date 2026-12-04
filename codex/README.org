@@ -916,9 +916,9 @@ twin, registered as a second =UserPromptSubmit= group in =hooks.json= and
 sharing its lock file, so a lock set in either tool blocks both. Codex runs it
 only after Pablo trusts it in =/hooks=; it also sends the block text as
 =systemMessage=, because Codex's docs do not say the block reason is shown.
-Automated senders wait for the lock and report a prompt it blocked as not
-delivered (2026-12-04); the rule and its open TODO are in the Claude README's
-paragraph on this hook.
+Automated senders, Emacs included, wait for the lock and report a prompt it
+blocked as not delivered (2026-12-04); the rule and its open TODOs are in the
+Claude README's paragraph on this hook.
 
 The Claude Stop hook =block-in-progress-with-nothing-running.py= (2026-11-17)
 has no Codex counterpart either, for the same reason: whether Codex's Stop

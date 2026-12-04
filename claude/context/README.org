@@ -10,6 +10,7 @@
 | =google-services.md= | A task needs Google account routing, authentication, scopes, refresh-token maintenance, or service-specific troubleshooting. |
 | =lulu-firewall.md= | A Homebrew-installed tool's network connections hang or fail while other programs reach the same host, especially after a =brew upgrade=; or LuLu's app is not running, so it raises no alerts. |
 | =mcp-servers.md= | A task adds, removes, places, audits, or diagnoses a Claude MCP server. |
+| =recurring-failures.md= | A task diagnoses, fixes or reports on a failure that has happened before, or proposes an action that is safe only if one is fixed; the principle is an open-cause table whose causes close only on a monitor's measured data, with an agent-guard policy blocking what each open cause blocks. |
 | =scheduling.md= | A task adds, changes or diagnoses when an automation runs (cron, GitHub =schedule=, launchd timers, retries); the principle is a second trigger from =launchd-heartbeat='s supervisor for jobs that must run on time, and runs that plan from fresh state. |
 | =secrets.md= | Before reading, storing, sharing, moving, or otherwise handling credentials and secret-bearing configuration. |
 | =service-access.md= | A task needs an external service (Gmail, Google Sheets/Calendar/Docs/Drive, Slack, GitHub, Anna's Archive) or the Forethought Chrome profile; it maps each service to its local tool. Browser rules live in the =chrome-use= skill. |

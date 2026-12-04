@@ -153,8 +153,8 @@ waits one day instead of seven when it fixes a published advisory that affects
 the installed version, and no time at all when CISA's catalogue of known
 exploited vulnerabilities lists the advisory (Pablo, 28 Nov 2026). Everything
 the release brings with it still waits the full seven days. Each such install
-sends a notice ("Notice: personal-updates", news rather than a failure) through
-the shared alert service and logs `installed NAME VERSION after
+sends a notice ("Notice: personal-updates", news rather than a failure; by
+email) through the shared alert service and logs `installed NAME VERSION after
 1 day instead of 7` or `without waiting`, naming the advisories. Casks are not
 covered: the advisories below are filed against source repositories, which most
 cask applications do not publish, and browsers update themselves anyway.
@@ -261,6 +261,13 @@ because upgrading it would raise a LuLu alert on every connection
 (`claude/context/lulu-firewall.md`). The delayed lane alerts about held
 packages through `launchd-heartbeat`, and both lanes send the `personal-updates`
 heartbeat after a successful run (`claude/context/alerting.md`).
+
+Every finding below that this README calls an alert (held or broken upgrades,
+lagging taps, failed advisory or whatsmeow updates) is sent as a report: an
+email headed "To do: personal-updates", since each is Pablo's to fix but not
+within hours (`alerting.md`, "Channels", 2026-12-04). Early installs of fixed
+releases are notices, also by email. Only a run that fails outright reaches
+Telegram, through its withheld heartbeat.
 
 ## whatsmeow lane
 

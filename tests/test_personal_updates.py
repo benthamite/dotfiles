@@ -1489,7 +1489,7 @@ class PersonalUpdatesLuluTest(unittest.TestCase):
                  patch.object(self.mod, "command_delayed") as delayed, \
                  patch.object(self.mod, "command_fast_brew") as fast_brew, \
                  patch.object(self.mod, "whatsmeow_lane", return_value={"status": "current", "current": "v1"}), \
-                 patch.object(self.mod, "send_alert") as alert, \
+                 patch.object(self.mod, "send_report") as alert, \
                  patch.object(self.mod, "send_heartbeat") as heartbeat, \
                  contextlib.redirect_stdout(io.StringIO()):
                 status = self.mod.main(argv)
@@ -1608,7 +1608,7 @@ class PersonalUpdatesWhatsmeowTest(unittest.TestCase):
                           side_effect=lambda repo, version: resolution or self.resolution(version)), \
              patch.object(self.mod, "run_step", side_effect=self.fake_run_step(self.mod.run_step)), \
              patch.object(self.mod, "now_utc", return_value=self.now), \
-             patch.object(self.mod, "send_alert", side_effect=alerts.append), \
+             patch.object(self.mod, "send_report", side_effect=alerts.append), \
              patch.dict("os.environ", {"FAKE_INSTALL_STATUS": install_status}), \
              contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
             report = self.mod.run_whatsmeow_lane(self.args(dry_run), waive_age=waive_age)
@@ -1777,7 +1777,7 @@ class PersonalUpdatesWhatsmeowTest(unittest.TestCase):
         with patch.object(self.mod, "whatsmeow_lane", return_value=failed), \
              patch.object(self.mod, "lulu_uncovered_packages", return_value=set()), \
              patch.object(self.mod, "command_delayed") as delayed, \
-             patch.object(self.mod, "send_alert") as alert, \
+             patch.object(self.mod, "send_report") as alert, \
              patch.object(self.mod, "send_heartbeat") as heartbeat, \
              contextlib.redirect_stdout(io.StringIO()):
             status = self.mod.main(["--log-dir", str(self.base / "logs"), "delayed", "--dry-run"])
@@ -1792,7 +1792,7 @@ class PersonalUpdatesWhatsmeowTest(unittest.TestCase):
              patch.object(self.mod, "lulu_uncovered_packages", return_value=set()), \
              patch.object(self.mod, "broken_linkage", return_value=[]), \
              patch.object(self.mod, "command_delayed") as delayed, \
-             patch.object(self.mod, "send_alert") as alert, \
+             patch.object(self.mod, "send_report") as alert, \
              patch.object(self.mod, "send_heartbeat") as heartbeat, \
              contextlib.redirect_stderr(io.StringIO()):
             status = self.mod.main(["--log-dir", str(self.base / "logs"), "delayed"])
@@ -1885,7 +1885,7 @@ class TapLagTest(unittest.TestCase):
 
     def test_lagging_release_is_alerted_with_its_date(self):
         get = self.responses({self.API + "asternic/wuzapi/releases/latest": self.release("v1.1.1")})
-        with self.brew_info(), patch.object(self.mod, "send_alert") as alert:
+        with self.brew_info(), patch.object(self.mod, "send_report") as alert:
             state = self.mod.command_tap_lag(self.args, now=self.now, get=get)
         self.assertEqual(state["packages"]["asternic/wuzapi/wuzapi"]["status"], "lagging")
         text = alert.call_args.args[0]
@@ -1893,7 +1893,7 @@ class TapLagTest(unittest.TestCase):
 
     def test_current_package_sends_no_alert(self):
         get = self.responses({self.API + "asternic/wuzapi/releases/latest": self.release("1.0.5")})
-        with self.brew_info(), patch.object(self.mod, "send_alert") as alert:
+        with self.brew_info(), patch.object(self.mod, "send_report") as alert:
             state = self.mod.command_tap_lag(self.args, now=self.now, get=get)
         self.assertEqual(state["packages"]["asternic/wuzapi/wuzapi"]["status"], "current")
         alert.assert_not_called()
@@ -1908,7 +1908,7 @@ class TapLagTest(unittest.TestCase):
         })
         self.assertEqual(self.mod.upstream_version("asternic/wuzapi", get),
                          {"version": "1.10.0", "date": None, "source": "tag"})
-        with self.brew_info(), patch.object(self.mod, "send_alert") as alert:
+        with self.brew_info(), patch.object(self.mod, "send_report") as alert:
             self.mod.command_tap_lag(self.args, now=self.now, get=get)
         self.assertIn("upstream 1.10.0, date unavailable", alert.call_args.args[0])
 
@@ -1938,7 +1938,7 @@ class TapLagTest(unittest.TestCase):
     def test_uncheckable_package_is_alerted_at_once(self):
         info = {"formulae": [{"full_name": "a/b/tool", "tap": "a/b", "versions": {"stable": "1.0"},
                               "homepage": "https://example.com", "urls": {}}], "casks": []}
-        with self.brew_info(info), patch.object(self.mod, "send_alert") as alert:
+        with self.brew_info(info), patch.object(self.mod, "send_report") as alert:
             self.mod.command_tap_lag(self.args, now=self.now, get=self.responses({}))
         self.assertIn("Cannot check", alert.call_args.args[0])
         self.assertIn("a/b/tool: its source is not on github.com", alert.call_args.args[0])
@@ -1946,7 +1946,7 @@ class TapLagTest(unittest.TestCase):
     def test_fetch_failures_alert_only_on_the_third_consecutive_scan(self):
         failing = self.responses({self.API + "asternic/wuzapi/releases/latest": (503, "", "")})
         alerts = []
-        with self.brew_info(), patch.object(self.mod, "send_alert", side_effect=alerts.append):
+        with self.brew_info(), patch.object(self.mod, "send_report", side_effect=alerts.append):
             for _ in range(3):
                 self.mod.command_tap_lag(self.args, now=self.now, get=failing)
                 # The Homebrew scan and delayed lane rewrite state.json in
@@ -1956,7 +1956,7 @@ class TapLagTest(unittest.TestCase):
         self.assertEqual(len(alerts), 1)
         self.assertIn("HTTP 503", alerts[0])
         ok = self.responses({self.API + "asternic/wuzapi/releases/latest": self.release("1.0.5")})
-        with self.brew_info(), patch.object(self.mod, "send_alert", side_effect=alerts.append):
+        with self.brew_info(), patch.object(self.mod, "send_report", side_effect=alerts.append):
             state = self.mod.command_tap_lag(self.args, now=self.now, get=ok)
         self.assertEqual(state["packages"]["asternic/wuzapi/wuzapi"]["failures"], 0)
         self.assertEqual(len(alerts), 1)
@@ -1964,7 +1964,7 @@ class TapLagTest(unittest.TestCase):
     def test_dry_run_writes_and_sends_nothing(self):
         self.args.dry_run = True
         get = self.responses({self.API + "asternic/wuzapi/releases/latest": self.release("v1.1.1")})
-        with self.brew_info(), patch.object(self.mod, "send_alert") as alert, \
+        with self.brew_info(), patch.object(self.mod, "send_report") as alert, \
              contextlib.redirect_stdout(io.StringIO()) as out:
             self.mod.command_tap_lag(self.args, now=self.now, get=get)
         alert.assert_not_called()
@@ -1985,7 +1985,7 @@ class TapLagTest(unittest.TestCase):
              patch.object(self.mod, "http_get", side_effect=get_or_fail) as fetch, \
              patch.object(self.mod, "command_whatsmeow_scan"), \
              patch.object(self.mod, "command_scan"), \
-             patch.object(self.mod, "send_alert", side_effect=RuntimeError("alert not delivered: down")), \
+             patch.object(self.mod, "send_report", side_effect=RuntimeError("report not delivered: down")), \
              contextlib.redirect_stderr(io.StringIO()):
             status = self.mod.main(argv)
         self.assertEqual(status, 1)
@@ -1993,7 +1993,7 @@ class TapLagTest(unittest.TestCase):
         saved = json.loads(self.args.tap_lag_state_file.read_text())
         self.assertEqual(saved["packages"]["asternic/wuzapi/wuzapi"]["status"], "lagging")
         log = "".join(p.read_text() for p in self.args.log_dir.glob("*.log"))
-        self.assertIn("error: alert not delivered: down", log)
+        self.assertIn("error: report not delivered: down", log)
 
 
 class SecurityFixesTest(unittest.TestCase):
@@ -2104,7 +2104,7 @@ class SecurityFixesTest(unittest.TestCase):
                  patch.object(self.mod, "delayed_security_fixes", return_value=fixes), \
                  patch.object(self.mod, "new_bottle_files", return_value=set()), \
                  patch.object(self.mod, "upgrade_brew") as upgrade, \
-                 patch.object(self.mod, "send_alert", side_effect=alerts.append), \
+                 patch.object(self.mod, "send_report", side_effect=alerts.append), \
                  patch.object(self.mod, "send_notice", side_effect=notices.append), \
                  patch.object(self.mod, "command_scan"), patch.object(sys, "stderr"):
                 self.mod.command_delayed(args, now=self.now)
@@ -2187,7 +2187,7 @@ class SecurityFixesTest(unittest.TestCase):
             (directory / "sync.json").write_text(json.dumps({"checked": "2026-06-06T05:00:00+00:00"}))
             alerts = []
             with patch.object(self.mod, "sync_advisories", side_effect=self.mod.AdvisoryError("down")), \
-                 patch.object(self.mod, "send_alert", side_effect=alerts.append), patch.object(sys, "stderr"):
+                 patch.object(self.mod, "send_report", side_effect=alerts.append), patch.object(sys, "stderr"):
                 fixes = self.mod.pending_security_fixes({}, directory, directory / "aliases", self.now,
                                                         directory / "logs")
             self.assertEqual(fixes, {})

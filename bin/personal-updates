@@ -877,15 +877,23 @@ def append_log(log_dir, message):
         handle.write(message.rstrip() + "\n")
 
 
-def send_alert(text):
-    result = subprocess.run([str(HEARTBEAT), "alert", HEARTBEAT_NAME], input=text,
+def send_report(text):
+    """Email TEXT through the shared alert service as "To do: personal-updates".
+
+    Everything this script finds (a held or broken upgrade, a lagging tap, a
+    failed advisory or whatsmeow update) is Pablo's to fix, but not within
+    hours, so it is a report, not an alert (dotfiles alerting.md, "Channels",
+    2026-12-04). A run that fails outright withholds its heartbeat instead,
+    and the stale monitor alerts.
+    """
+    result = subprocess.run([str(HEARTBEAT), "report", HEARTBEAT_NAME], input=text,
                             text=True, capture_output=True)
     if result.returncode != 0:
-        raise RuntimeError(f"alert not delivered: {result.stderr.strip()}")
+        raise RuntimeError(f"report not delivered: {result.stderr.strip()}")
 
 
 def send_notice(text):
-    """Send TEXT through the shared alert service as news, not as a failure."""
+    """Send TEXT through the shared alert service as news (by email), not as a failure."""
     result = subprocess.run([str(HEARTBEAT), "notice", HEARTBEAT_NAME], input=text,
                             text=True, capture_output=True)
     if result.returncode != 0:
@@ -1226,7 +1234,7 @@ def run_whatsmeow_lane(args, *, waive_age=False):
     elif status == "failed":
         append_log(args.log_dir, f"whatsmeow failed: {report['error']}")
         print(f"whatsmeow update failed: {report['error']}", file=sys.stderr)
-        send_alert(whatsmeow_failure_text(report))
+        send_report(whatsmeow_failure_text(report))
     else:
         if status == "updated":
             message = f"updated whatsmeow from {report['current']} to {report['candidate']}"
@@ -1420,7 +1428,7 @@ def command_tap_lag(args, now=None, get=None):
                        f"{entry.get('reason') or entry.get('upstream')}")
     append_log(args.log_dir, f"tap lag checked {len(state['packages'])} third-party packages")
     if text:
-        send_alert(text)
+        send_report(text)
     return state
 
 
@@ -1858,7 +1866,7 @@ def pending_security_fixes(pending, directory, aliases_file, now, log_dir, dry_r
         print(message, file=sys.stderr)
         if not dry_run:
             append_log(log_dir, message)
-            send_alert(message)
+            send_report(message)
     if not (directory / "all.zip").exists():
         return {}
     aliases = load_repository_aliases(aliases_file)
@@ -2200,12 +2208,12 @@ def main(argv=None):
                 # Only the daily delayed lane alerts, so a held package is
                 # reported once a day rather than once per lane.
                 if held and args.command == "delayed":
-                    send_alert(lulu_alert_text(held))
+                    send_report(lulu_alert_text(held))
                 # Checked every night, not only after an upgrade, so a break
                 # from a manual upgrade is caught too.
                 broken = broken_linkage() if args.command == "delayed" else []
                 if broken:
-                    send_alert(linkage_alert_text(broken))
+                    send_report(linkage_alert_text(broken))
                 send_heartbeat()
             elif whatsmeow.get("status") == "failed":
                 return 1

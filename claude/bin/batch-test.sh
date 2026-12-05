@@ -174,7 +174,10 @@ DEPENDENCIES_B64=$(printf '%s' "$DEPENDENCIES" | base64 | tr -d '\n')
 ARGS=(-Q --batch)
 # Loading dependencies from source macroexpands them eagerly, which for
 # large macros such as yaml.el's grammar exceeds the default nesting limit.
-ARGS+=(--eval "(progn (require 'json)
+# It also runs macros that read the byte compiler's variables (plz.el's
+# `plz--debug' reads `byte-compile-current-buffer'), and a batch Emacs 31
+# does not load bytecomp by itself, so load it as an interactive session has.
+ARGS+=(--eval "(progn (require 'json) (require 'bytecomp)
   (setq load-prefer-newer nil load-suffixes '(\".el\" \".elc\")
         max-lisp-eval-depth 10000)
   (setq load-path (append

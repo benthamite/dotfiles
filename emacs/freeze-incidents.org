@@ -132,13 +132,15 @@ the "Already tried" list in place.
   file has loaded. Pending Pablo's decision.
 - Org LaTeX previews fail in this configuration (2026-12-05 17:20): the
   preview process (=dvisvgm=, plain =latex=) does not match the compiler
-  (=lualatex=, which brings in =fontspec=). Candidate fix, not decided: a
-  preview process that runs =xelatex -no-pdf= and converts the =.xdv= with
-  =dvisvgm=.
+  (=lualatex=, which brings in =fontspec=). Fixed locally in Org itself
+  (=b9680088d=, branch =fix/latex-preview-preamble-compiler= of the Elpaca
+  checkout): the preview header is now built for the program that compiles
+  it. Still open: the commit is not upstream and the recipe pins
+  =release_9.8.10=, so an Org update drops it.
 
 * Incidents
 
-** 2026-12-05 17:20: server parked in the debugger by an Org LaTeX preview (cause removed; config fix open)
+** 2026-12-05 17:20: server parked in the debugger by an Org LaTeX preview (fixed locally: org-mode =b9680088d=; not upstream)
 
 - An agent session opened a new Org file carrying =#+startup: latexpreview=
   with =emacsclient -n=. The preview failed on the first fragment and, with

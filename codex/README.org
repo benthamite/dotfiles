@@ -831,7 +831,9 @@ preserves scope and authorization, and verifies loading separately from behavior
 For scheduled jobs it points to the shared alerting principle
 (=claude/context/alerting.md=, =launchd-heartbeat=) and to unattended credential
 renewal (=claude/context/secrets.md=), added 2026-10-09, and to the scheduling
-principle (=claude/context/scheduling.md=), added 2026-11-02.
+principle (=claude/context/scheduling.md=), added 2026-11-02, and to the repair
+principle (=claude/context/repair.md=: every job covered by a repair watchdog or
+a dated opt-out, and on the Mac only for a stated reason), added 2026-12-05.
 
 The =new-emacs-package= workflow (2026-11-01) takes a new standalone package from
 name to a public, documented and registered repository. It only sequences the

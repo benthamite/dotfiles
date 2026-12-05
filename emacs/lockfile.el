@@ -1970,13 +1970,14 @@
 			  git :protocol https :inherit t :ref
 			  "a346bc7829ddc3d6734b80411e079f0dcdfda04b"))
  (org :source "elpaca-menu-lock-file" :recipe
-      (:package "org" :host github :repo "bzg/org-mode" :autoloads
+      (:package "org" :host github :repo "benthamite/org-mode" :branch
+		"fix/latex-preview-preamble-compiler" :autoloads
 		"org-loaddefs.el" :depth nil :build
 		((:not elpaca-build-autoloads)
 		 (:before elpaca-build-link elpaca-menu-org--build))
 		:files (:defaults ("etc/styles/" "etc/styles/*" "doc/*.texi"))
 		:source "elpaca-menu-lock-file" :id org :ref
-		"80c431fe0c59bb6b6c4d05ad2d4d279f34b5fcd5" :wait t :type git
+		"b9680088d4aedf315ffa9214a9d2437fa820ab1b" :wait t :type git
 		:protocol https :inherit t))
  (org-appear :source "elpaca-menu-lock-file" :recipe
 	     (:package "org-appear" :fetcher github :repo "awth13/org-appear"

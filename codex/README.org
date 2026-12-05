@@ -833,7 +833,7 @@ For scheduled jobs it points to the shared alerting principle
 renewal (=claude/context/secrets.md=), added 2026-10-09, and to the scheduling
 principle (=claude/context/scheduling.md=), added 2026-11-02, and to the repair
 principle (=claude/context/repair.md=: every job covered by a repair watchdog or
-a dated opt-out, and on the Mac only for a stated reason), added 2026-12-05.
+a dated opt-out, and on the Mac only for a stated reason), added 2026-12-05. Since 2026-12-05 the always-loaded "Solve classes" rule also names the context index, because that day a session redesigned the watchdogs without reading these notes: the =automate= skill fires only when an automation is being built.
 
 The =new-emacs-package= workflow (2026-11-01) takes a new standalone package from
 name to a public, documented and registered repository. It only sequences the
@@ -1425,6 +1425,14 @@ definitions in the active Codex profile.
 The documentation, README, and paired-config commit gates also run from that
 =pre-commit= hook, through =claude/bin/agent-commit-gates=, so they read the
 staged files from the index instead of inferring them from command text.
+One denial waits for the commit message: production Elisp staged without its
+manual. =pre-commit= records it in the git directory for the running git
+process, and the =commit-msg= hook (=agent-commit-gates commit-msg FILE=)
+blocks the commit unless the message holds a line =Docs-none: <reason>=
+with a real reason (Pablo, 2026-12-05): not empty, not a placeholder, at least
+3 words and 15 characters, and more than a restatement that nothing documented
+changed. The declaration is for commits that change no documented behavior
+and waives no other gate.
 An Elisp support file outside any package tree with its own =doc/=, such as a
 helper under =bin/=, is documented by the =README.org= of its directory or a
 parent; the Codex README gate ignores the project-local =.codex/skills/=

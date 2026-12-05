@@ -4,7 +4,10 @@ The chains mirror the former hook registrations exactly (~/.claude/settings.json
 PreToolUse and codex/hooks.json), in their order. A denial from any policy
 denies; reasons are joined in chain order. Only Claude's Bash dispatcher
 rewrites commands or adds context, and Codex's
-credential-prone shell commands are wrapped (policies.codex_wrap).
+credential-prone shell commands are wrapped (policies.codex_wrap). A policy's
+``advice`` (policies.scheduled_job) is a reminder: it reaches the agent as
+additionalContext with no permission decision, and is dropped when the call
+is denied.
 """
 
 from __future__ import annotations
@@ -19,7 +22,8 @@ import traceback
 from .core import CLAUDE, CODEX, CODEX_SHELL_TOOLS, Call, HookFailure, Result
 from .policies import (ahrefs, codex_wrap, destructive, dirty_tree, dispatcher, elisp_cookie, emacs_tree_traversal, elisp_skill, elpaca_dotfiles_edit, elpaca_rebuild,
                        github_write, hookspath, launchagent, named_agent, retired_secrets, search_root, secret_leak,
-                       security_controls, sensitive_read, stale_team, texi_edit, time_machine, untrusted_execution, walk_list)
+                       scheduled_job, security_controls, sensitive_read, stale_team, texi_edit, time_machine,
+                       untrusted_execution, walk_list)
 
 CHAINS = {
     CLAUDE: [
@@ -27,7 +31,7 @@ CHAINS = {
                   emacs_tree_traversal, elisp_cookie)),
         ("Read", (sensitive_read, walk_list)),
         ("Edit|Write|NotebookEdit", (secret_leak, retired_secrets, elpaca_dotfiles_edit, elisp_skill, texi_edit, walk_list,
-                                     launchagent, elisp_cookie, security_controls)),
+                                     launchagent, elisp_cookie, security_controls, scheduled_job)),
         ("Grep", (sensitive_read, walk_list, search_root)),
         ("Glob", (walk_list, search_root)),
         ("SendMessage", (stale_team,)),
@@ -39,7 +43,7 @@ CHAINS = {
           launchagent, security_controls, time_machine, untrusted_execution, hookspath, retired_secrets, search_root, emacs_tree_traversal,
           elisp_cookie, codex_wrap)),
         ("apply_patch|Edit|Write", (secret_leak, elpaca_dotfiles_edit, texi_edit, walk_list, launchagent, retired_secrets,
-                                    elisp_cookie, security_controls)),
+                                    elisp_cookie, security_controls, scheduled_job)),
     ],
 }
 
@@ -63,6 +67,7 @@ def decide(call: Call) -> Result:
     """
     reasons: list[str] = []
     updated, context = None, ""
+    advice: list[str] = []
     crash: Exception | None = None
     for policy in policies_for(call.runtime, call.tool_name):
         try:
@@ -76,31 +81,37 @@ def decide(call: Call) -> Result:
             reasons.append(result.reason)
         updated = updated or result.updated_input
         context = context or result.context
+        if result.advice:
+            advice.append(result.advice)
     if reasons:
         if crash is not None:
             reasons.append(f"(Another guard policy also crashed: {_crash_cause(crash)}.)")
         return Result.deny("\n\n".join(reasons))
     if crash is not None:
         raise crash
-    return Result(decision="allow", updated_input=updated, context=context)
+    return Result(decision="allow", updated_input=updated, context=context, advice="\n\n".join(advice))
 
 
 def render(runtime: str, result: Result) -> dict | None:
-    """The hook response, or None to stay silent (allow)."""
+    """The hook response, or None to stay silent (allow).
+
+    Advice alone carries no permissionDecision: an explicit allow skips
+    Claude's permission prompt, and a reminder must not approve the call.
+    """
     out: dict = {"hookEventName": "PreToolUse"}
     if result.decision == "deny":
         out.update(permissionDecision="deny", permissionDecisionReason=result.reason)
-    elif result.context or (result.updated_input is not None and runtime == CODEX):
+        return {"hookSpecificOutput": out}
+    text = "\n\n".join(part for part in (result.context, result.advice) if part)
+    if result.context or (result.updated_input is not None and runtime == CODEX):
         # Codex requires an explicit allow alongside updatedInput.
         out["permissionDecision"] = "allow"
-        if result.context:
-            out["additionalContext"] = result.context
-        if result.updated_input is not None:
-            out["updatedInput"] = result.updated_input
-    elif result.updated_input is not None:
-        out["updatedInput"] = result.updated_input
-    else:
+    elif result.updated_input is None and not text:
         return None
+    if text:
+        out["additionalContext"] = text
+    if result.updated_input is not None:
+        out["updatedInput"] = result.updated_input
     return {"hookSpecificOutput": out}
 
 

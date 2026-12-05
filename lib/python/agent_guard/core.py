@@ -95,6 +95,8 @@ class Result:
     reason: str = ""
     updated_input: dict | None = None
     context: str = ""                # additionalContext on an explicit allow
+    advice: str = ""                 # additionalContext with no permission decision: a reminder that neither
+                                     # denies nor approves, so the normal permission flow still applies
 
     @classmethod
     def allow(cls) -> "Result":

@@ -19,3 +19,4 @@ ForethoughtFoundation/ph-ps--research-corpus
 ForethoughtFoundation/ph-ps--data-collection-will
 ForethoughtFoundation/forethought-index
 ForethoughtFoundation/ph-ps--will-calls
+ForethoughtFoundation/forethought-plugins

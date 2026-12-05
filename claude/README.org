@@ -1016,7 +1016,7 @@ out of the user's sight, binds a stable
 session identity and exact run-specific prompt before dispatch, and accepts
 only a terminal return from that submitted turn. A Codex reviewer runs by
 default on the most capable OpenAI model at its highest reasoning effort,
-unless the user names another (2026-12-05). Ambiguous delivery remains
+unless the user names another (2026-12-05); the effort is =max=, since =ultra=, though listed last, reasons at =xhigh= and adds delegation. Ambiguous delivery remains
 pending; missing evidence cannot authorize retransmission or an unsupported
 process-loss restart. The one proven non-delivery, a prompt the anger lock
 blocked, ends the run as =not-delivered= instead (2026-12-04), at submission

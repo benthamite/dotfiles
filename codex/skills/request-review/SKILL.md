@@ -45,11 +45,13 @@ its ready alert; it does not change the lifecycle state the helper reads. Initia
 prior prompts, reasoning, tools or other conversation history are not.
 
 A Codex reviewer runs by default on the most capable OpenAI model at that
-model's highest reasoning effort; use another model or effort only when the
-user names one in the request. Read both from `codex debug models` at
-dispatch, never from memory: the model its catalogue describes as most
-capable and the last of that model's `supported_reasoning_levels` (on 5 Dec
-2026, `gpt-6.2-astra` and `ultra`). Let-bind `codex-model` and
+model's deepest reasoning effort; use another model or effort only when the
+user names one in the request. Read the model from `codex debug models` at
+dispatch, never from memory: the one its catalogue describes as most
+capable (on 5 Dec 2026, `gpt-6.2-astra`). The effort is `max` when that
+model lists it, not the last level listed: `ultra`, listed last, reasons at
+`xhigh` and adds task delegation (measured on 5 Dec 2026 from two
+transcripts). Let-bind `codex-model` and
 `codex-reasoning-effort` around the start, which is all a terminal session
 needs. An app-server session takes its effort from the account's config
 instead, so after the start and before `submit-review` also evaluate, in the

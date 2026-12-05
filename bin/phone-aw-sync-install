@@ -45,11 +45,18 @@ main() {
   # The Google Play build of Termux runs ~/.termux/boot/ scripts at boot
   # itself (merged from Termux:Boot in its 2024.10.24 release; the F-Droid
   # build needs the Termux:Boot app instead).
+  # Started from a boot script, Termux has no session and so no foreground
+  # service: on 5 Dec 2026 Android killed it as an idle background app
+  # ("kill background", adj 975) and cron with it. termux-wake-lock keeps
+  # Termux's service in the foreground (and the CPU awake: some battery
+  # cost, accepted by Pablo on 5 Dec 2026).
   mkdir -p "$HOME/.termux/boot"
   printf '%s\n' '#!/data/data/com.termux/files/usr/bin/sh' \
     '# Installed by dotfiles bin/phone-aw-sync-install: keeps cron (aw-sync) running after a restart.' \
+    'termux-wake-lock' \
     'pgrep -x crond >/dev/null || crond' > "$HOME/.termux/boot/start-crond"
   chmod +x "$HOME/.termux/boot/start-crond"
+  termux-wake-lock
   pgrep -x crond >/dev/null || crond
   echo "boot script installed: ~/.termux/boot/start-crond"
 

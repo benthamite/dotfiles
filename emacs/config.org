@@ -10274,7 +10274,7 @@ fixed stale element-cache state after edits inside lists
   (org-tags-exclude-from-inheritance '("crypt"))
 
   :config
-  (plist-put org-format-latex-options :scale 2)
+  (plist-put org-format-latex-options :scale 1)
   (plist-put org-format-latex-options :background "Transparent")
   (dolist (module '(org-habit org-tempo))
     (add-to-list 'org-modules module))

@@ -44,6 +44,21 @@ to the end of the switcher, skips it in `agent-jump-to-waiting` and suppresses
 its ready alert; it does not change the lifecycle state the helper reads. Initialization-only transcript metadata may be fresh;
 prior prompts, reasoning, tools or other conversation history are not.
 
+A Codex reviewer runs by default on the most capable OpenAI model at that
+model's highest reasoning effort; use another model or effort only when the
+user names one in the request. Read both from `codex debug models` at
+dispatch, never from memory: the model its catalogue describes as most
+capable and the last of that model's `supported_reasoning_levels` (on 5 Dec
+2026, `gpt-6.2-astra` and `ultra`). Let-bind `codex-model` and
+`codex-reasoning-effort` around the start, which is all a terminal session
+needs. An app-server session takes its effort from the account's config
+instead, so after the start and before `submit-review` also evaluate, in the
+reviewer's buffer, `(codex--app-server-apply-model '((id . MODEL)) EFFORT)`
+and confirm that buffer's `codex-reasoning-effort` is EFFORT. After delivery,
+confirm the model and effort recorded in the reviewer's transcript for the
+submitted turn, and report a mismatch as a gap in the review (on 5 Dec 2026 a
+let-binding alone left an xhigh request running at medium).
+
 Resolve this skill's actual directory rather than assuming the current working
 directory is its root. Use its helper for deterministic review operations:
 

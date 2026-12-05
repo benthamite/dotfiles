@@ -3,6 +3,7 @@ and commit-msg hooks."""
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -235,18 +236,76 @@ class DocDeclarationTest(unittest.TestCase):
         self.assertIn("claude/README.org", result.stderr)
         self.assertIn("Also, unless the commit message already declares it", result.stderr)
 
-    def test_abandoned_attempt_does_not_block_a_later_merge(self) -> None:
-        self.change()
-        self.assert_blocked(self.shell("git commit -q -m change"), "Docs-none: <reason>")
-        # A record a dead git process left behind must not gate other commits.
-        record = self.repo / ".git" / "agent-doc-declaration-pending.json"
-        record.write_text('{"pid": "1", "started": "never", "reasons": ["stale"]}')
-        self.ok("git stash -q && git checkout -q -b side && echo s > s.txt && git add s.txt "
-                "&& git commit -q -m side && git checkout -q master && echo m > m.txt "
-                "&& git add m.txt && git commit -q -m main && git merge -q --no-edit side")
-        self.assertFalse(record.exists())
+    RECORD = "agent-doc-declaration-pending.json"
+    GATES = str(ROOT / "claude/bin/agent-commit-gates")
 
-    def test_merge_and_cherry_pick_of_elisp_stay_ungated(self) -> None:
+    def commit_msg_alone(self, message: str = "change\n") -> subprocess.CompletedProcess:
+        """Run the commit-msg check as git would, without a pre-commit before it."""
+        (self.base / "msg").write_text(message)
+        return self.shell(f"{self.GATES} commit-msg {self.base / 'msg'}")
+
+    def test_missing_record_blocks_an_ordinary_commit(self) -> None:
+        """Without pre-commit's record, "nothing held" cannot be told from
+        "the held denial was lost", so the commit is refused."""
+        self.change()
+        result = self.commit_msg_alone(f"change\n\n{self.GOOD}\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("record for this commit attempt is missing", result.stderr)
+        self.assertIn("Run the same commit again", result.stderr)
+
+    def test_unreadable_record_blocks(self) -> None:
+        for content in ("not json", "[]", '{"attempt": "x"}', '{"attempt": "x", "reasons": "no"}'):
+            with self.subTest(content=content):
+                (self.repo / ".git" / self.RECORD).write_text(content)
+                result = self.commit_msg_alone()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("is unreadable", result.stderr)
+                self.assertFalse((self.repo / ".git" / self.RECORD).exists())
+
+    def test_record_of_a_different_attempt_does_not_apply(self) -> None:
+        """A record saying "nothing held" for other content must not clear this commit."""
+        self.ok("echo note > notes.txt && git add notes.txt")
+        self.ok(f"{self.GATES}")  # pre-commit: nothing held for this index
+        record = self.repo / ".git" / self.RECORD
+        self.assertEqual(json.loads(record.read_text())["reasons"], [])
+        self.change()  # the index now holds production Elisp too
+        result = self.commit_msg_alone()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("belongs to a different attempt", result.stderr)
+        # Nor does a record for the same index on another HEAD.
+        self.ok(f"{self.GATES}")
+        held = json.loads(record.read_text())
+        self.assertEqual(len(held["reasons"]), 1)
+        record.write_text(json.dumps({**held, "attempt": held["attempt"].split(":")[0] + ":0000"}))
+        self.assertIn("belongs to a different attempt", self.commit_msg_alone().stderr)
+
+    def test_record_is_consumed_by_its_commit(self) -> None:
+        self.change()
+        self.ok(f"git commit -q -m change -m '{self.GOOD}'")
+        self.assertFalse((self.repo / ".git" / self.RECORD).exists())
+
+    def test_record_of_an_aborted_commit_does_not_touch_later_commits(self) -> None:
+        """An attempt the evidence check aborts after the gates ran leaves a
+        record; it must neither block a later merge nor waive a later commit."""
+        self.ok("git checkout -q -b side && echo s > s.txt && git add s.txt && git commit -q -m side "
+                "&& git checkout -q master && echo m > m.txt && git add m.txt && git commit -q -m main")
+        (self.repo / "example.el").write_text("(defun example () 2)\n")
+        self.ok("git add example.el")
+        aborted = self.shell(f"git commit -q -m change -m '{self.GOOD}'")
+        self.assertNotEqual(aborted.returncode, 0)
+        self.assertIn("Elisp evidence", aborted.stderr)
+        record = self.repo / ".git" / self.RECORD
+        self.assertEqual(len(json.loads(record.read_text())["reasons"]), 1)
+        self.ok("git stash -q && git merge -q --no-edit side")
+        self.assertEqual(self.ok("git rev-list --count --merges HEAD").stdout.strip(), "1")
+        self.assertFalse(record.exists())
+        record.write_text('{"attempt": "stale:stale", "reasons": []}')
+        self.change()
+        blocked = self.shell("git commit -q -m change")
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn("Docs-none: <reason>", blocked.stderr)
+
+    def test_merge_cherry_pick_rebase_and_revert_of_elisp_stay_ungated(self) -> None:
         self.ok("git checkout -q -b side")
         self.change()
         self.ok("CLAUDE_CODE_SESSION_ID= git commit -q -m side && git checkout -q master "
@@ -254,6 +313,21 @@ class DocDeclarationTest(unittest.TestCase):
         self.ok("git merge -q --no-edit side")
         self.ok("git checkout -q -b pick HEAD~1 && git cherry-pick side")
         self.assertNotIn("Docs-none", self.ok("git log --format=%B -1").stdout)
+        self.ok("git revert --no-edit HEAD")
+        self.assertIn("() 1", self.ok("git show HEAD:example.el").stdout)
+        self.ok("git checkout -q side && git rebase -q master~1")
+        self.assertIn("() 2", self.ok("git show HEAD:example.el").stdout)
+        # A reword runs pre-commit and commit-msg inside the rebase.
+        self.ok("GIT_SEQUENCE_EDITOR=\"sed -i.bak 's/^pick/reword/'\" GIT_EDITOR=true "
+                "git rebase -q -i HEAD~1")
+        self.assertEqual(self.ok("git status --porcelain --untracked-files=no").stdout, "")
+
+    def test_merge_without_any_record_passes(self) -> None:
+        self.ok("git checkout -q -b side && echo s > s.txt && git add s.txt && git commit -q -m side "
+                "&& git checkout -q master && echo m > m.txt && git add m.txt && git commit -q -m main")
+        self.assertFalse((self.repo / ".git" / self.RECORD).exists())
+        self.ok("git merge -q --no-edit side")
+        self.assertEqual(self.ok("git rev-list --count --merges HEAD").stdout.strip(), "1")
 
     def test_non_agent_commit_is_not_gated(self) -> None:
         self.change()
@@ -265,16 +339,6 @@ class DocDeclarationTest(unittest.TestCase):
         self.assertNotEqual(blocked.returncode, 0)
         self.assertIn("Docs-none: <reason>", blocked.stderr)
         self.ok(f"CLAUDE_CODE_SESSION_ID= CODEX_THREAD_ID=t git commit -q -m change -m '{self.GOOD}'")
-
-    def test_unreadable_record_blocks(self) -> None:
-        """A hook error must block rather than let the commit through."""
-        result = self.shell("AGENT_GIT_PID= " + str(ROOT / "claude/bin/agent-commit-gates")
-                            + " commit-msg /dev/null")
-        self.assertEqual(result.returncode, 0)  # no record: nothing held
-        (self.repo / ".git" / "agent-doc-declaration-pending.json").write_text("not json")
-        result = self.shell(str(ROOT / "claude/bin/agent-commit-gates") + " commit-msg /dev/null")
-        self.assertNotEqual(result.returncode, 0)
-
 
 if __name__ == "__main__":
     unittest.main()

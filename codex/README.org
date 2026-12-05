@@ -1428,15 +1428,19 @@ The documentation, README, and paired-config commit gates also run from that
 =pre-commit= hook, through =claude/bin/agent-commit-gates=, so they read the
 staged files from the index instead of inferring them from command text.
 One denial waits for the commit message: production Elisp staged without its
-manual. =pre-commit= records it in the git directory for the running git
-process, and the =commit-msg= hook (=agent-commit-gates commit-msg FILE=)
+manual. Whenever =pre-commit= lets a commit proceed it leaves a record in the
+git directory, holding that denial or none and keyed to the attempt (the tree
+of the index the hook sees, plus =HEAD=), and the =commit-msg= hook (=agent-commit-gates commit-msg FILE=)
 blocks the commit unless the message holds a line =Docs-none: <reason>=
 with a real reason (Pablo, 2026-12-05): not empty, not a placeholder, at least
 3 words and 15 characters, and more than a restatement that nothing documented
 changed. The declaration is for commits that change no documented behavior
-and waives no other gate. A record left by an abandoned attempt names another
-git process and is ignored, so merges, cherry-picks and rebases stay ungated
-as before; =--amend --no-edit= keeps a declaration the message already carries.
+and waives no other gate. =commit-msg= fails closed: a record that is missing,
+unreadable or keyed to another attempt blocks the commit with a request to run
+it again, except during a merge, cherry-pick or rebase, which the gate exempts
+anyway (a merge commit runs =commit-msg= without =pre-commit=). A record left
+by an abandoned attempt is replaced by the next =pre-commit=.
+=--amend --no-edit= keeps a declaration the message already carries.
 An Elisp support file outside any package tree with its own =doc/=, such as a
 helper under =bin/=, is documented by the =README.org= of its directory or a
 parent; the Codex README gate ignores the project-local =.codex/skills/=

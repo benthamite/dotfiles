@@ -276,7 +276,10 @@ answerable by that declaration; =claude/bin/agent-commit-gates= holds the
 denial in =pre-commit=, which cannot see the message, and decides it in
 Git's =commit-msg= hook, where a missing declaration or an empty, placeholder,
 too-short (under 3 words or 15 characters) or merely restating reason blocks
-the commit. The declaration waives nothing else: Texinfo freshness,
+the commit. =pre-commit= leaves a record for every commit it lets proceed,
+keyed to the index tree and =HEAD=; outside a merge, cherry-pick or rebase,
+=commit-msg= blocks when that record is missing, unreadable or for another
+attempt, so a lost denial cannot pass. The declaration waives nothing else: Texinfo freshness,
 skill-helper documentation, the README gates and test evidence still apply.
 
 Elisp test and live evidence is recorded by the wrappers themselves and

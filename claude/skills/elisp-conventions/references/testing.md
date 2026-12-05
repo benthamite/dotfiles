@@ -148,6 +148,9 @@ Docs-none: <reason>
 - The guard checks the message in Git's `commit-msg` hook, after `pre-commit`
   found the manual missing. A commit blocked for a missing or weak declaration
   left nothing behind: fix the message and commit again.
+  If it instead reports that the gate's record for the attempt is missing or
+  belongs to a different attempt, nothing was committed: run the same commit
+  again, and diagnose a hook that changes the index if it repeats.
 
 This differs from the branch-local deferral below. The declaration is one
 commit's standing claim that no manual change is owed, with its reason in the

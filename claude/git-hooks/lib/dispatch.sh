@@ -12,16 +12,15 @@ if [ -n "${CLAUDE_CODE_SESSION_ID:-}${CODEX_THREAD_ID:-}" ]; then
     pre-commit)
       # The parent is the git process, so its arguments show an --amend.
       AGENT_GIT_ARGS=$(ps -o args= -p "$PPID" 2>/dev/null || true)
-      AGENT_GIT_PID=$PPID
-      export AGENT_GIT_ARGS AGENT_GIT_PID
+      export AGENT_GIT_ARGS
       status=0
       "$hooks_dir/../bin/elisp-evidence" pre-commit || status=1
       "$hooks_dir/../bin/agent-commit-gates" || status=1
       [ "$status" -eq 0 ] || exit 1
       ;;
     commit-msg)
-      # Same git process as pre-commit, which may have held a denial for it.
-      AGENT_GIT_PID=$PPID "$hooks_dir/../bin/agent-commit-gates" commit-msg "$1" || exit 1
+      # pre-commit may have held a denial for this commit's message to answer.
+      "$hooks_dir/../bin/agent-commit-gates" commit-msg "$1" || exit 1
       ;;
     post-commit)
       "$hooks_dir/../bin/elisp-evidence" post-commit

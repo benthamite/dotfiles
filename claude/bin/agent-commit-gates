@@ -10,11 +10,19 @@ arguments, which the dispatcher passes in AGENT_GIT_ARGS.
 
 One denial can be answered by the commit message: production Elisp staged
 without its manual (require-doc-update.sh marks it `docDeclarationWaives`).
-pre-commit cannot see the message, so it records that denial in the git
-directory, keyed to the running git process, and lets the commit reach
-git's commit-msg hook.  There `agent-commit-gates commit-msg FILE` blocks
+pre-commit cannot see the message, so whenever it lets a commit proceed it
+leaves a record in the git directory: the denial it held, or none, keyed to
+the commit attempt (the tree of the index the hook sees, plus HEAD).  Git's
+commit-msg hook then runs `agent-commit-gates commit-msg FILE`, which blocks
 the commit unless the message carries a `Docs-none: <reason>` line with a
 real reason.  Every other denial blocks in pre-commit as before.
+
+commit-msg fails closed: a record that is missing, unreadable or keyed to
+another attempt blocks the commit, because "pre-commit held nothing" cannot
+then be told from "the held denial was lost".  The exception is an operation
+git has in progress (merge, cherry-pick, rebase), which the documentation
+gate exempts anyway and where git may run commit-msg without pre-commit
+(git 2.56: a merge commit).
 """
 
 from __future__ import annotations
@@ -95,27 +103,36 @@ def pre_commit() -> int:
         notes = [f"Also, unless the commit message already declares it: {w}" for w in waivable]
         print("\n\n".join(reasons + notes), file=sys.stderr)
         return 1
-    if waivable:
-        record.write_text(json.dumps({**git_process(), "reasons": waivable}))
+    # Always leave a record, even with nothing held: commit-msg blocks an
+    # ordinary commit that has none.
+    record.write_text(json.dumps({"attempt": attempt_key(), "reasons": waivable}))
     return 0
 
 
 def commit_msg(message_file: Path) -> int:
-    """Decide the denial pre-commit held for this git process, if any."""
-    record = pending_record()
-    if not record.exists():
+    """Decide the denial pre-commit held for this commit attempt, if any."""
+    if throwaway_repo(Path(git("rev-parse", "--show-toplevel"))):
         return 0
-    held = json.loads(record.read_text())
-    record.unlink()
-    if {key: held.get(key) for key in ("pid", "started")} != git_process():
-        return 0  # left by an earlier git process whose commit was abandoned
+    record = pending_record()
+    held, problem = read_record(record)
+    record.unlink(missing_ok=True)
+    if held is None:
+        if operation_in_progress():
+            return 0
+        print(f"BLOCKED: the documentation gate's record for this commit attempt {problem}, "
+              f"so it cannot tell whether pre-commit held a missing-manual denial. Nothing "
+              f"was committed. Run the same commit again; if it repeats, a hook is changing "
+              f"the index after pre-commit or pre-commit is not running.", file=sys.stderr)
+        return 1
+    if not held:
+        return 0
     text = message_file.read_text(encoding="utf-8", errors="replace")
     scissors = SCISSORS.search(text)
     if scissors:
         text = text[:scissors.start()]
     declarations = DECLARATION.findall(text)
     if not declarations:
-        print("\n\n".join(held["reasons"]), file=sys.stderr)
+        print("\n\n".join(held), file=sys.stderr)
         return 1
     problems = [problem for problem in map(reason_problem, declarations) if problem]
     if len(problems) < len(declarations):
@@ -125,6 +142,40 @@ def commit_msg(message_file: Path) -> int:
           f"manual describes or should describe, update and stage the manual instead; "
           f"never invent a documentation change.", file=sys.stderr)
     return 1
+
+
+def read_record(record: Path) -> tuple[list[str] | None, str]:
+    """Return the denials RECORD holds for this commit attempt, or None and
+    what is wrong with it."""
+    try:
+        data = json.loads(record.read_text())
+        attempt, reasons = data["attempt"], data["reasons"]
+        if not isinstance(reasons, list) or not all(isinstance(r, str) for r in reasons):
+            raise ValueError
+    except FileNotFoundError:
+        return None, "is missing"
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, "is unreadable"
+    if attempt != attempt_key():
+        return None, "belongs to a different attempt"
+    return reasons, ""
+
+
+def attempt_key() -> str:
+    """Identify the commit attempt by content both hooks see alike: the tree
+    of the index git hands the hook (GIT_INDEX_FILE, which is the proposed
+    commit's index for an explicit-path commit too) and the current HEAD."""
+    head = subprocess.run(["git", "rev-parse", "-q", "--verify", "HEAD"],
+                          capture_output=True, text=True).stdout.strip()
+    return f"{git('write-tree')}:{head or 'unborn'}"
+
+
+def operation_in_progress() -> bool:
+    """Non-nil during a merge, cherry-pick or rebase: the states in which
+    require-doc-update.sh itself stands down."""
+    git_dir = Path(git("rev-parse", "--absolute-git-dir"))
+    return any((git_dir / name).exists() for name in
+               ("MERGE_HEAD", "CHERRY_PICK_HEAD", "rebase-merge", "rebase-apply"))
 
 
 def reason_problem(reason: str) -> str | None:
@@ -144,18 +195,6 @@ def reason_problem(reason: str) -> str | None:
 
 def pending_record() -> Path:
     return Path(git("rev-parse", "--absolute-git-dir")) / PENDING
-
-
-def git_process() -> dict[str, str]:
-    """Identify the git process running this hook: its PID and start time.
-    The dispatcher passes the PID; pre-commit and commit-msg of one commit
-    share it, and the start time tells a reused PID apart."""
-    pid = os.environ["AGENT_GIT_PID"]
-    started = subprocess.run(["ps", "-o", "lstart=", "-p", pid], capture_output=True,
-                             text=True, check=True).stdout.strip()
-    if not started:
-        raise RuntimeError(f"cannot identify git process {pid}")
-    return {"pid": pid, "started": started}
 
 
 def git(*args: str) -> str:

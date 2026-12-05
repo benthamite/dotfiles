@@ -7432,8 +7432,10 @@ Prefer sessions whose directory contains FILE, asking when several do."
                                                     nil t))
                      (car candidates))))
       (unless buffer (user-error "No agent session"))
-      (agent-submit prompt buffer)
-      (message "Review sent to %s" (buffer-name buffer))))
+      (message (if (eq (agent-submit-when-unlocked prompt buffer) 'waiting)
+                   "Review held for %s until the anger lock expires"
+                 "Review sent to %s")
+               (buffer-name buffer))))
 
   :bind
   (:map redline-mode-map

@@ -11,6 +11,7 @@
 | =lulu-firewall.md= | A Homebrew-installed tool's network connections hang or fail while other programs reach the same host, especially after a =brew upgrade=; or LuLu's app is not running, so it raises no alerts. |
 | =mcp-servers.md= | A task adds, removes, places, audits, or diagnoses a Claude MCP server. |
 | =recurring-failures.md= | A task diagnoses, fixes or reports on a failure that has happened before, or proposes an action that is safe only if one is fixed; the principle is an open-cause table whose causes close only on a monitor's measured data, with an agent-guard policy blocking what each open cause blocks. |
+| =repair.md= | A task adds, moves, changes or retires a scheduled or always-on job, or touches a watchdog that diagnoses and fixes failed automations (the launchd responder, the ph-ps watchdog, Epoch's alert-responder), or decides where a new job runs; the principle is that every job is covered by a repair watchdog meeting one standard, or carries a dated opt-out. |
 | =scheduling.md= | A task adds, changes or diagnoses when an automation runs (cron, GitHub =schedule=, launchd timers, retries); the principle is a second trigger from =launchd-heartbeat='s supervisor for jobs that must run on time, and runs that plan from fresh state. |
 | =secrets.md= | Before reading, storing, sharing, moving, or otherwise handling credentials and secret-bearing configuration. |
 | =service-access.md= | A task needs an external service (Gmail, Google Sheets/Calendar/Docs/Drive, Slack, GitHub, Anna's Archive) or the Forethought Chrome profile; it maps each service to its local tool. Browser rules live in the =chrome-use= skill. |
@@ -22,7 +23,7 @@ These documents are operational context, not general background to load
 into every task. [[file:service-access.md][service-access.md]] is a plain routing table and safe to read
 in full. [[file:google-services.md][google-services.md]] includes account and authentication procedures; do
 not reproduce or run credential-bearing recipes merely to document them.
-[[file:alerting.md][alerting.md]], [[file:hosting.md][hosting.md]], [[file:scheduling.md][scheduling.md]], [[file:xprotect-kills.md][xprotect-kills.md]] and [[file:skill-audits.md][skill-audits.md]] hold no secrets and are safe to read in full.
+[[file:alerting.md][alerting.md]], [[file:hosting.md][hosting.md]], [[file:repair.md][repair.md]], [[file:scheduling.md][scheduling.md]], [[file:xprotect-kills.md][xprotect-kills.md]] and [[file:skill-audits.md][skill-audits.md]] hold no secrets and are safe to read in full.
 [[file:mcp-servers.md][mcp-servers.md]] is safe to read for server topology and placement, but resolved
 per-account environment values remain secrets. [[file:secrets.md][secrets.md]] is handling policy rather
 than a credential file, and its rule remains the same: never print or quote a

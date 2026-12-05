@@ -1,6 +1,6 @@
 # Alerting for Pablo's automations
 
-When an automation must run on time, the same service also triggers it: see `scheduling.md` (2026-11-02).
+When an automation must run on time, the same service also triggers it: see `scheduling.md` (2026-11-02). What tries to fix a failure before it reaches Pablo: see `repair.md` (2026-12-05).
 
 Principle (2026-10-09): liveness and failure alerts for Pablo's automations go through one service, `launchd-heartbeat`, applied the same way in every project. Do not build a project's own watchdog Worker, push topic or alert channel; extend the shared service instead.
 

@@ -184,6 +184,17 @@ ARGS+=(--eval "(progn (require 'json) (require 'bytecomp)
     (json-parse-string
       (decode-coding-string (base64-decode-string \"$DEPENDENCIES_B64\") 'utf-8)
       :array-type 'list) load-path)))")
+# An ERT file may require helpers that live beside it (test/NAME-helpers.el).
+# Its directory is added first, so it ends up behind the package source and
+# a test helper cannot shadow production code, yet ahead of the dependencies,
+# so another package's same-named helper cannot replace it.
+if [ "$ERT_MODE" = true ]; then
+  TEST_DIR=$(cd -- "$(dirname -- "$TEST_FILE")" && pwd -P)
+  if [ "$TEST_DIR" != "$SOURCE_DIR" ] && [ "$TEST_DIR" != "$SOURCE_DIR/lisp" ]; then
+    TEST_DIR_B64=$(printf '%s' "$TEST_DIR" | base64 | tr -d '\n')
+    ARGS+=(--eval "(add-to-list 'load-path (decode-coding-string (base64-decode-string \"$TEST_DIR_B64\") 'utf-8))")
+  fi
+fi
 if [ -d "$SOURCE_DIR/lisp" ]; then
   LISP_DIR_B64=$(printf '%s' "$SOURCE_DIR/lisp" | base64 | tr -d '\n')
   ARGS+=(--eval "(add-to-list 'load-path (decode-coding-string (base64-decode-string \"$LISP_DIR_B64\") 'utf-8))")

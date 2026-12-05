@@ -157,6 +157,49 @@ else:
         self.assertEqual(selected.returncode, 0, selected.stderr + selected.stdout)
         self.assertNotIn("file:test/example-test.el", selected.stdout)
 
+    def helper_test(self, directory, value):
+        """Write a test file in DIRECTORY that requires a helper beside it."""
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "example-test-helpers.el").write_text(
+            f"(defun example-expected () '{value})\n(provide 'example-test-helpers)\n")
+        test = directory / "example-test.el"
+        test.write_text("(require 'example)\n(require 'example-test-helpers)\n"
+                        "(ert-deftest example-current ()"
+                        " (should (eq (example-value) (example-expected))))\n")
+        return test
+
+    def test_ert_finds_a_helper_beside_the_test_file(self):
+        result = self.run_helper(self.ert, "example",
+                                 str(self.helper_test(self.source / "test", "current")))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("Ran 1 tests, 1 results as expected", result.stdout)
+        self.assertIn("recorded test evidence for file:test/example-test.el in", result.stdout)
+
+    def test_ert_finds_a_helper_beside_a_worktree_test_file(self):
+        worktree = self.add_worktree("feature")
+        self.helper_test(self.source / "test", "stale")
+        result = self.run_helper(self.ert, "--worktree", str(worktree), "example",
+                                 str(self.helper_test(worktree / "test", "feature")))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("Ran 1 tests, 1 results as expected", result.stdout)
+
+    def test_helper_beside_the_test_file_cannot_shadow_package_source(self):
+        test = self.helper_test(self.source / "test", "current")
+        (test.parent / "example-helper.el").write_text(
+            "(defun example-value () 'shadow)\n(provide 'example-helper)\n")
+        result = self.run_helper(self.ert, "example", str(test))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+    def test_ert_file_that_fails_to_load_fails_without_evidence(self):
+        test = self.write("test/example-test.el",
+                          "(require 'example-missing-helpers)\n"
+                          "(ert-deftest example-current () (should t))\n")
+        result = self.run_helper(self.ert, "example", str(test))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("example-missing-helpers", result.stdout)
+        self.assertNotIn("recorded test evidence", result.stdout)
+        self.assertFalse(any((self.root / "evidence").rglob("*")))
+
     def test_ert_supports_legacy_registry_source_and_selected_test(self):
         legacy = self.profile / "repos/example"
         legacy.parent.mkdir(parents=True)

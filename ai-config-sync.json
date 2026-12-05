@@ -396,9 +396,9 @@
       "equivalence": "Paired encrypted personal workflow; bodies match."
     },
     {
-      "name": "rootclaim",
-      "claude": "claude/skills/rootclaim/SKILL.md",
-      "codex": "codex/skills/rootclaim/SKILL.md",
+      "name": "rootclaim-api",
+      "claude": "claude/skills/rootclaim-api/SKILL.md",
+      "codex": "codex/skills/rootclaim-api/SKILL.md",
       "status": "paired",
       "equivalence": "Paired workflow; bodies match. Publishing as an artifact needs Claude's artifact tools; the body says what to do without them."
     }

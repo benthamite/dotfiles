@@ -345,11 +345,11 @@ the links are ignored by Git. =bin/agent-send= runs the package's tool of the
 same name.
 
 
-The =rootclaim= skill (2026-12-05) runs the program in =~/repos/rootclaim= on
+The =rootclaim-api= skill (2026-12-05; renamed from =rootclaim= the same day, so that =/rootclaim= reaches the Forethought plugin) runs the program in =~/repos/rootclaim= on
 one contested factual question: competing hypotheses, starting probabilities,
 web research, and each body of evidence weighed under each hypothesis. It then
 publishes the report as a Claude artifact unless told not to, and says how far
-to trust the headline number. Each run costs about $7 on Forethought's
+to trust the headline number. Each run costs about 7 US dollars on Forethought's
 Anthropic key; asking for an analysis approves that one run.
 
 The =reorder-supplies= skill (2026-11-08, encrypted like =order-salads=)

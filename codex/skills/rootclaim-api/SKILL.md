@@ -1,6 +1,6 @@
 ---
-name: rootclaim
-description: Run an automated Rootclaim-style probabilistic analysis of a contested factual question (competing hypotheses, starting probabilities, web research, evidence weighed under each hypothesis) and publish the report as a Claude artifact. Use for /rootclaim, "run a Rootclaim analysis on …", "what does the Rootclaim program say about …", or a request to weigh competing explanations of a disputed fact this way. Not for forecasts, decisions, quick opinions, or changing the program itself.
+name: rootclaim-api
+description: Run an automated Rootclaim-style probabilistic analysis of a contested factual question with the API program in ~/repos/rootclaim, on Forethought's Anthropic key (competing hypotheses, starting probabilities, web research, evidence weighed under each hypothesis) and publish the report as a Claude artifact. Use for /rootclaim-api or "what does the Rootclaim program say about …". A plain /rootclaim or "run a Rootclaim analysis" belongs to the Forethought plugin of that name, which runs inside the session with no key; use this one only when the API program is asked for. Not for forecasts, decisions, quick opinions, or changing the program itself.
 ---
 
 # Rootclaim analysis
@@ -9,7 +9,7 @@ Run the program in `~/repos/rootclaim` on one question and hand Pablo a readable
 report. The program does the analysis; this skill covers choosing the wording,
 running it, publishing the page and saying how far to trust it.
 
-Each analysis costs about $7 on Forethought's Anthropic key and takes 20 to 30
+Each analysis costs about 7 US dollars on Forethought's Anthropic key and takes 20 to 30
 minutes. Asking for an analysis of a stated question approves that one run.
 For several questions at once, state the total and get a yes first.
 
@@ -39,10 +39,12 @@ Run in the background, from the repository:
 
 ```bash
 cd ~/repos/rootclaim && op-automations @forethought run --env-file .env.op -- \
-  uv run python -m autoclaim.pipeline "QUESTION" --budget 15
+  uv run python -m autoclaim.pipeline "QUESTION" --budget 25
 ```
 
-- `--budget 15` allows this analysis $15 on top of what the project has spent.
+- `--budget 25` allows this analysis 25 US dollars on top of what the project
+  has spent. The research step sets aside 15 before it starts, so a lower cap
+  stops the run there.
   If it stops with `BudgetExceeded`, report the figure and ask before raising it.
 - `--as-of YYYY-MM-DD` analyses the question as of an earlier date.
 - The key is read from Forethought's 1Password by the command itself. Never

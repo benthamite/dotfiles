@@ -1,9 +1,10 @@
-# Personal Security Checklist coverage
+# Checklist coverage
 
 Maintenance aid, not a run-time reference. Read it when the
-[Personal Security Checklist](https://digital-defense.io/) changes, or before
-moving or removing a check it supplied. It maps each item the checklist
-marks Essential to the place that carries it.
+[Personal Security Checklist](https://digital-defense.io/) or
+[infosec.diy](https://infosec.diy/) changes, or before moving or removing a
+check either supplied. It maps each item the checklist marks Essential, and
+each infosec.diy step (last section), to the place that carries it.
 
 Source: `personal-security-checklist.yml` in
 `Lissy93/personal-security-checklist`, last changed 2026-10-29, read
@@ -196,3 +197,117 @@ sits beside the check.
 | Keep the email address private | Checks whether a published address signs in to root accounts |
 | Cover the webcam | Not recommended on a MacBook, per Apple |
 | Keep smart-home accounts anonymous | Checks the vendor account's second factor |
+
+## infosec.diy
+
+Second mapped source: [infosec.diy](https://infosec.diy/), a step-by-step
+setup guide. Its steps are embedded in the page's script, which no fetch
+tool renders: download the page and read the `SESSION({...})` blocks as
+text, never running its script. Read 2026-12-05: 105 steps in 11 sessions,
+plus six repeating upkeep items, every step dated 2026-11 by the site. To
+update, list the current steps by number and title, compare with the table
+below, and place each new one by the rules at the top of this file. The
+site is a guide to setting things up; the audit checks the resulting state
+and leaves the setting up to remediation.
+
+| Step | Carried by | As |
+|---|---|---|
+| 0.1 Install a password manager | accounts: Vault hygiene | check |
+| 0.2 Save your recovery info offline | accounts: Root-account controls (Emergency Kit, recovery code, the manager's own authenticator), Reset graph (backup codes) | check |
+| 0.3 Set new passwords on important accounts | accounts: Vault hygiene, Root-account controls | check |
+| 0.4 Import browser passwords, turn off browser saving | accounts: Vault hygiene (a second store, leftover exports) | check |
+| 1.1 Lock your mobile number | accounts: Phone-number exposure | check |
+| 1.2 Freeze your credit at the four main bureaus | accounts: Credit files | check |
+| 1.3 Get an IRS PIN | accounts: Locks against identity misuse | check |
+| 1.4 Lock investment accounts against transfers | accounts: Money (transfer lock) | check |
+| 1.5 Replace SMS 2FA on bank and brokerage accounts | accounts: Money (method behind the second factor) | check |
+| 1.6 Set a verbal password | accounts: Money (what a caller must give) | hardening |
+| 1.7 Create your "my Social Security" account | accounts: Accounts not yet claimed | check |
+| 1.8 Create logins for every retirement account | accounts: Accounts not yet claimed | check |
+| 1.9 Turn on E-Verify Self Lock | accounts: Locks against identity misuse | check |
+| 1.10 Agree on a family code word | accounts: Communication | hardening |
+| 2.1 Run Google Security Checkup | accounts: Root-account controls, Google | check |
+| 2.2 Turn on Advanced Data Protection | machine: Authentication and recovery | hardening |
+| 2.3 2FA and a passkey on GitHub | accounts: Root-account controls, GitHub | check |
+| 2.4 Add a passkey to your Microsoft account | accounts: Root-account controls, Microsoft account | check |
+| 2.5 Clean up the Apple Account | accounts: Root-account controls, Apple Account | check |
+| 2.6 Check Gmail forwarding, filters and delegates | accounts: Root-account controls, Google | check |
+| 2.7 Save an "if I'm hacked" plan | accounts: Losing an account | hardening |
+| 2.8, 3.18 Use an AI assistant to audit | this skill | n/a |
+| 3.1 Automatic updates on the phone | accounts: The second-factor phone, Updates, App and system-component updates | check |
+| 3.2 Set a SIM PIN | accounts: The second-factor phone, SIM PIN | hardening |
+| 3.3 Turn on phone theft protection | accounts: The second-factor phone, Theft protection, Security delay | check, hardening |
+| 3.4 Turn on laptop disk encryption | machine: Platform controls (FileVault, FileVault recovery), other computers | check |
+| 3.5 Automatic updates on the laptop | machine: Platform controls | check |
+| 3.6 Turn on the laptop's firewall | machine: Platform controls | check |
+| 3.7 Require a password right after sleep | machine: Platform controls, Lock when idle | check |
+| 3.8 Device finding on the laptop | machine: Platform controls, Find My Mac | check |
+| 3.9 Back up phone and laptop | accounts: The second-factor phone, Backup; machine: Authentication and recovery | check |
+| 3.10 Lock down Signal | accounts: Communication, Messaging apps; habits: Linking codes | check, hardening, interview |
+| 3.11 WhatsApp two-step verification | accounts: Communication | check |
+| 3.12 Secure your browser | machine: Browsers and mail clients; accounts: The second-factor phone, Browser | check |
+| 3.13 DNS filtering with Quad9 or NextDNS | machine: DNS filtering | hardening |
+| 3.14 Hide lock-screen notification content | accounts: The second-factor phone, Lock-screen notifications | check |
+| 3.15 Separate work and personal browser profiles | machine: Actual isolation | check |
+| 3.16 Device finding on the phone | accounts: The second-factor phone, Finding and erasing | check |
+| 3.17 Sign up for a data broker removal service | accounts: People-search listings; habits: Paper and records | check, narrowed |
+| 4.1 Buy two physical security keys | machine: Authentication and recovery; accounts: Hardware security keys and passkeys | hardening, narrowed |
+| 4.2 Set a PIN on each key | accounts: Hardware security keys and passkeys, A PIN on each key | hardening |
+| 4.3 Add both keys to important accounts | accounts: Hardware security keys and passkeys, A spare | check |
+| 4.4 Add passkeys to important accounts | accounts: Root-account controls; Where passkeys live | check |
+| 4.5 Make keys the only 2FA on brokerage accounts | accounts: Money (method behind the second factor) | check |
+| 4.6 Store a third key outside your home | accounts: Hardware security keys and passkeys, Where the keys are | hardening |
+| 5.1 Replace a router that no longer gets updates | machine: Other devices on Pablo's network | check |
+| 5.2 Secure the router admin login | machine: Other devices on Pablo's network (admin password, cloud account) | check |
+| 5.3 Update router firmware, automatic updates | machine: Other devices on Pablo's network | check |
+| 5.4 Turn off remote administration, WPS and UPnP | machine: Other devices on Pablo's network; Wi-Fi, WPS | check |
+| 5.5 Split main and guest networks | machine: Wi-Fi, Separation | hardening |
+| 5.6 Set Quad9 or NextDNS on the router | machine: DNS filtering | hardening |
+| 5.7 Install Mullvad VPN for untrusted networks | machine: Untrusted networks | hardening, narrowed |
+| 6.1 Separate admin accounts, at least two | accounts: Organizations administered alone, The admin account | hardening, narrowed |
+| 6.3 Confirm super admin recovery info | accounts: Organizations administered alone, The way back in | check |
+| 6.5 Break-glass emergency admin account | accounts: Organizations administered alone, The way back in | narrowed |
+| 6.9 Third-party app access and domain-wide delegation | accounts: Organizations administered alone, Apps and delegation | check |
+| 6.10 Admin alert rules | accounts: Organizations administered alone, Alerts | check |
+| 6.11 Drive external sharing defaults | accounts: Organizations administered alone, Sharing and export | hardening |
+| 6.15 Google Takeout policy | accounts: Organizations administered alone, Sharing and export | hardening |
+| 7.1 Secure the registrar account | accounts: Reset graph and root accounts | check |
+| 7.3 Registrar lock for every domain | accounts: Domains Pablo owns, Transfer lock | check |
+| 7.4 Auto-renew and current payment method | accounts: Domains Pablo owns, Renewal | check |
+| 7.5 Registrar contact email off the domain | accounts: Domains Pablo owns, Contact addresses | check |
+| 7.6 SPF, DKIM and DMARC | accounts: Domains Pablo owns, Mail authentication | check |
+| 7.7 Protect domains that don't send email | accounts: Domains Pablo owns, Domains that send no mail | check |
+| 7.8 DNSSEC | accounts: Domains Pablo owns, DNSSEC, CAA and MTA-STS | hardening |
+| 7.9 Remove stale DNS records | accounts: Domains Pablo owns, Stale records | check |
+| 7.10 Tighten DMARC to quarantine, then reject | accounts: Domains Pablo owns, Mail authentication; remediation | check |
+| 7.11 WHOIS privacy | accounts: Social accounts, Domain registration records | check |
+| 7.12 MTA-STS and TLS reporting | accounts: Domains Pablo owns, DNSSEC, CAA and MTA-STS | hardening |
+| 7.13 CAA records | accounts: Domains Pablo owns, DNSSEC, CAA and MTA-STS | hardening |
+| 8.3 SSO and sharing in other tools (GitHub part) | accounts: Organizations administered alone, GitHub organizations | check |
+| 9.2, 9.3 Export Workspace, other tools and the vault | accounts: Losing an account, An independent copy | check |
+| 9.4 One drive on-site, one off-site | machine: Authentication and recovery (off-site copy) | check |
+| 10.1 Lockdown Mode or Advanced Protection on devices | machine: Platform controls; accounts: The second-factor phone, Hardened mode | hardening |
+| 10.2 Advanced Protection for the Google account | accounts: Root-account controls, Google | hardening |
+| 10.3 Prepare devices for border crossings | habits: Travel, What crosses a border | interview |
+| 10.4 to 10.7 Secure-comms phone, travel laptop and phone, separate manager account | habits: Devices for high-risk travel and sensitive contacts | interview |
+| Upkeep: this year's IRS PIN | accounts: Locks against identity misuse | check |
+| Upkeep: test the backup key | accounts: Hardware security keys and passkeys, The spare works | check |
+| Upkeep: review recovery info | SKILL.md: quarterly accounts check | check |
+| Upkeep: recheck people-search sites | accounts: People-search listings | check |
+| Upkeep: refresh the offline backup, test a restore | machine: Authentication and recovery | check |
+
+Not carried, by the rule in [accounts](accounts.md) that an organization
+with other administrators or staff is out of scope: 6.2 (beyond the
+administrator's own second factor), 6.4, 6.6 to 6.8, 6.12 to 6.14, 7.2,
+8.1, 8.2, the rest of 8.3, 8.4 to 8.6, 9.1, 9.5 to 9.7, and the upkeep item
+on admin roles and login logs. Widening this needs Pablo's decision (he
+chose the sole-administrator subset on 2026-12-05).
+
+Narrowed, with the reason beside each check:
+
+| Site advice | What the audit does instead |
+|---|---|
+| Buy two security keys | Having none is optional hardening; keys he has are checked for a spare |
+| Keep at least two super admins and a break-glass account | For a sole administrator, checks the recovery path and keeps self-recovery on, as Google advises |
+| Sign up for a data broker removal service | Records listings; removal is remediation |
+| Install Mullvad; use Quad9 or NextDNS | Names no product as required; records what is in use |

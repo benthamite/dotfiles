@@ -285,6 +285,64 @@
    "ref": "accounts.md#Root-account controls"
   },
   {
+   "id": "accounts.mail.delegates",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Check mail delegates, send-as addresses and POP access",
+   "why": "A delegate or a mail client with an app password keeps reading and sending after a password change.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.apple.sign-in-with-apple",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Review the apps and sites that use Sign in with Apple",
+   "why": "Each one is an account that the Apple Account can open.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.microsoft.account",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Review the Microsoft account: sign-in methods, devices and stored disk recovery keys",
+   "why": "It signs in to Windows and holds the key that unlocks the laptop's disk.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.github.deploy-keys",
+   "domain": "accounts",
+   "group": "Root accounts",
+   "title": "Remove repository deploy keys that are unused or can write without needing to",
+   "why": "A deploy key belongs to a repository, so it survives every change to your own keys.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
    "id": "accounts.discovery.unknown",
    "domain": "accounts",
    "group": "Discovery and breaches",
@@ -439,6 +497,58 @@
    "group": "Password manager",
    "title": "Set up the password manager's recovery code",
    "why": "Without it, losing the password or Secret Key loses the vault.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual-only",
+   "ref": "accounts.md#Root-account controls"
+  },
+  {
+   "id": "accounts.vault.browser-saving",
+   "domain": "accounts",
+   "group": "Password manager",
+   "title": "Turn off password saving in browsers once a manager is in use",
+   "why": "Passwords a browser keeps are a second vault that no report covers.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Vault hygiene"
+  },
+  {
+   "id": "accounts.vault.exports",
+   "domain": "accounts",
+   "group": "Password manager",
+   "title": "Delete leftover password export files",
+   "why": "An export holds every password in plain text, readable by any program and by the cloud account that syncs it.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Vault hygiene"
+  },
+  {
+   "id": "accounts.vault.phone-autofill",
+   "domain": "accounts",
+   "group": "Password manager",
+   "title": "Install the password manager on the phone and make it the autofill provider",
+   "why": "Without it passwords are typed or pasted there, and nothing warns you on a fake site.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Vault hygiene"
+  },
+  {
+   "id": "accounts.vault.own-authenticator",
+   "domain": "accounts",
+   "group": "Password manager",
+   "title": "Know how to get back in if the password manager's own authenticator code is lost",
+   "why": "A code whose secret lives only inside the vault it protects, or only on the phone, is lost with them.",
    "checklist": [],
    "kind": "check",
    "read": "ask",
@@ -610,6 +720,74 @@
    "ref": "accounts.md#Money, identity and communication accounts"
   },
   {
+   "id": "accounts.money.sms-fallback",
+   "domain": "accounts",
+   "group": "Money and identity accounts",
+   "title": "Remove SMS as the only or the fallback factor on money accounts",
+   "why": "A fallback left in place is how the account is actually opened.",
+   "checklist": [],
+   "kind": "check",
+   "per": "account",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.money.transfer-lock",
+   "domain": "accounts",
+   "group": "Money and identity accounts",
+   "title": "Turn on the outgoing-transfer lock your broker offers",
+   "why": "It stops a thief moving the whole account to another firm with a standard request.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.money.phone-verification",
+   "domain": "accounts",
+   "group": "Money and identity accounts",
+   "title": "Set a verbal password or phone PIN at banks and brokers that offer one",
+   "why": "A caller who knows your birth date and address then cannot act as you.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.identity.unclaimed",
+   "domain": "accounts",
+   "group": "Money and identity accounts",
+   "title": "Register the pension, tax and benefit accounts that exist in your name",
+   "why": "Whoever registers first with your identity numbers controls the account.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
+   "id": "accounts.identity.locks",
+   "domain": "accounts",
+   "group": "Money and identity accounts",
+   "title": "Turn on the identity-number locks your tax and labour agencies offer",
+   "why": "They stop a tax return or a job check being filed under your number.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Money, identity and communication accounts"
+  },
+  {
    "id": "accounts.comm.2fa",
    "domain": "accounts",
    "group": "Communication accounts",
@@ -744,6 +922,36 @@
    "ref": "accounts.md#Messaging apps"
   },
   {
+   "id": "accounts.messaging.number-privacy",
+   "domain": "accounts",
+   "group": "Messaging apps",
+   "title": "Limit who can find you by phone number in each messenger",
+   "why": "Lookup by number confirms to a stranger that the number is yours.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Messaging apps"
+  },
+  {
+   "id": "accounts.messaging.disappearing",
+   "domain": "accounts",
+   "group": "Messaging apps",
+   "title": "Consider a default timer for disappearing messages",
+   "why": "Messages that have expired are not there for a linked device, a seized phone or a backup to give up.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Messaging apps"
+  },
+  {
    "id": "accounts.social.connected-apps",
    "domain": "accounts",
    "group": "Social accounts and public exposure",
@@ -827,6 +1035,19 @@
    "requires": [
     "browser"
    ],
+   "fix": "manual",
+   "ref": "accounts.md#Social accounts and public exposure"
+  },
+  {
+   "id": "accounts.domain.registration-privacy",
+   "domain": "accounts",
+   "group": "Social accounts and public exposure",
+   "title": "Hide personal details in domain registration records",
+   "why": "The record is public and can show your name, address and phone.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
    "fix": "manual",
    "ref": "accounts.md#Social accounts and public exposure"
   },
@@ -1047,6 +1268,78 @@
    "ref": "accounts.md#The second-factor phone"
   },
   {
+   "id": "accounts.phone.app-updates",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Keep app and system-component updates automatic on the phone",
+   "why": "The browser and messengers are where exploits land.",
+   "checklist": [],
+   "kind": "check",
+   "per": "device",
+   "read": "agent",
+   "requires": [
+    "adb"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.theft-delay",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Set the iPhone's delay for sensitive changes to Always",
+   "why": "A thief who saw the passcode often acts where the phone was taken, which may be a familiar place.",
+   "checklist": [],
+   "kind": "hardening",
+   "per": "device",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.backup",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Back up the phone, and know which account can restore the backup",
+   "why": "A phone with no backup takes its authenticator secrets, photos and messages with it.",
+   "checklist": [],
+   "kind": "check",
+   "per": "device",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.hardened-mode",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Consider Lockdown Mode or Advanced Protection on the phone",
+   "why": "It closes the routes that targeted spyware uses, at some cost in convenience.",
+   "checklist": [],
+   "kind": "hardening",
+   "per": "device",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual-only",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
+   "id": "accounts.phone.browser",
+   "domain": "accounts",
+   "group": "Second-factor phone",
+   "title": "Run a content blocker from its real publisher in the phone's browser",
+   "why": "Ads carry malware and fake sign-in pages, and stores carry copycat blockers.",
+   "checklist": [],
+   "kind": "check",
+   "per": "device",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#The second-factor phone"
+  },
+  {
    "id": "accounts.number.sms-on-root",
    "domain": "accounts",
    "group": "Phone number",
@@ -1075,6 +1368,284 @@
    "requires": [],
    "fix": "manual",
    "ref": "accounts.md#Phone-number exposure"
+  },
+  {
+   "id": "accounts.number.carrier-pin",
+   "domain": "accounts",
+   "group": "Phone number",
+   "title": "Give the carrier account a unique PIN and re-lock it after a SIM change",
+   "why": "A default PIN, or a lock left off after a change, is how a number is moved.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Phone-number exposure"
+  },
+  {
+   "id": "accounts.keys.spare",
+   "domain": "accounts",
+   "group": "Hardware keys and passkeys",
+   "title": "Register a spare security key on every account that has one",
+   "why": "With one key, losing it locks you out or sends you through a weaker way in.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Hardware security keys and passkeys"
+  },
+  {
+   "id": "accounts.keys.pin",
+   "domain": "accounts",
+   "group": "Hardware keys and passkeys",
+   "title": "Set a PIN on each security key",
+   "why": "Whoever finds the key then cannot use it for passkey sign-ins.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual-only",
+   "ref": "accounts.md#Hardware security keys and passkeys"
+  },
+  {
+   "id": "accounts.keys.location",
+   "domain": "accounts",
+   "group": "Hardware keys and passkeys",
+   "title": "Keep one security key outside the home",
+   "why": "A fire, flood or burglary then cannot take every key.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Hardware security keys and passkeys"
+  },
+  {
+   "id": "accounts.keys.tested",
+   "domain": "accounts",
+   "group": "Hardware keys and passkeys",
+   "title": "Test the spare security key once a year",
+   "why": "A spare that was never tested, or never added to newer accounts, fails when it is needed.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Hardware security keys and passkeys"
+  },
+  {
+   "id": "accounts.passkeys.storage",
+   "domain": "accounts",
+   "group": "Hardware keys and passkeys",
+   "title": "Know what holds each root account's passkeys and what restores them",
+   "why": "A synced store makes its account a path to every passkey; a single device loses them with it.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual-only",
+   "ref": "accounts.md#Hardware security keys and passkeys"
+  },
+  {
+   "id": "accounts.domain.renewal",
+   "domain": "accounts",
+   "group": "Domains",
+   "title": "Keep auto-renew on and the payment method current for every domain",
+   "why": "A lapsed domain can be registered by anyone, who then receives its mail.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Domains Pablo owns"
+  },
+  {
+   "id": "accounts.domain.transfer-lock",
+   "domain": "accounts",
+   "group": "Domains",
+   "title": "Confirm the transfer lock in each domain's public record",
+   "why": "Without it a request from a taken registrar account moves the domain away.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Domains Pablo owns"
+  },
+  {
+   "id": "accounts.domain.contacts",
+   "domain": "accounts",
+   "group": "Domains",
+   "title": "Keep registrar and registrant contact addresses off the domain itself",
+   "why": "When the domain breaks, the notices and the recovery mail go with it.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Domains Pablo owns"
+  },
+  {
+   "id": "accounts.domain.mail-auth",
+   "domain": "accounts",
+   "group": "Domains",
+   "title": "Publish SPF, DKIM and an enforced DMARC policy for every domain",
+   "why": "Without them anyone can send mail that shows your address.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Domains Pablo owns"
+  },
+  {
+   "id": "accounts.domain.dns-hardening",
+   "domain": "accounts",
+   "group": "Domains",
+   "title": "Consider DNSSEC, CAA and MTA-STS",
+   "why": "They close forged DNS answers, certificates from the wrong authority and downgraded mail delivery.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Domains Pablo owns"
+  },
+  {
+   "id": "accounts.domain.stale-records",
+   "domain": "accounts",
+   "group": "Domains",
+   "title": "Remove DNS records that point at services you closed",
+   "why": "Whoever opens that address at the provider serves pages under your domain.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Domains Pablo owns"
+  },
+  {
+   "id": "accounts.org.admin-account",
+   "domain": "accounts",
+   "group": "Organizations you administer",
+   "title": "Use a separate administrator account for your own domain",
+   "why": "If the daily mailbox is the administrator, one phished session holds the whole domain.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Organizations administered alone"
+  },
+  {
+   "id": "accounts.org.recovery",
+   "domain": "accounts",
+   "group": "Organizations you administer",
+   "title": "Keep the sole administrator's way back in off the domain",
+   "why": "A recovery address or DNS account that depends on the domain is lost with it.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "accounts.md#Organizations administered alone"
+  },
+  {
+   "id": "accounts.org.app-access",
+   "domain": "accounts",
+   "group": "Organizations you administer",
+   "title": "Review third-party apps and domain-wide delegation on your domain",
+   "why": "A delegation client can act as any user of the domain.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Organizations administered alone"
+  },
+  {
+   "id": "accounts.org.alerts",
+   "domain": "accounts",
+   "group": "Organizations you administer",
+   "title": "Turn on admin alert rules and send them to a mailbox you read",
+   "why": "They are the notice that someone signed in or gained admin rights.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Organizations administered alone"
+  },
+  {
+   "id": "accounts.org.sharing-export",
+   "domain": "accounts",
+   "group": "Organizations you administer",
+   "title": "Review the domain's default file sharing and bulk-export setting",
+   "why": "A public-by-link default leaks files; bulk export lets one session copy everything.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual",
+   "ref": "accounts.md#Organizations administered alone"
+  },
+  {
+   "id": "accounts.org.github",
+   "domain": "accounts",
+   "group": "Organizations you administer",
+   "title": "Require two-factor sign-in and restrict apps in GitHub organizations you own",
+   "why": "A member without it, or an unreviewed app, is a way into every repository.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Organizations administered alone"
+  },
+  {
+   "id": "accounts.recovery.plan",
+   "domain": "accounts",
+   "group": "Losing an account",
+   "title": "Write down what to do, and whom to call, if an account is taken",
+   "why": "The first hour goes to finding phone numbers unless they are already written down.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Losing an account"
+  },
+  {
+   "id": "accounts.recovery.independent-copy",
+   "domain": "accounts",
+   "group": "Losing an account",
+   "title": "Keep a copy of mail, documents, photos and the vault outside their provider",
+   "why": "A closed, locked or taken account otherwise takes the data with it.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "accounts.md#Losing an account"
   },
   {
    "id": "machine.os-current",
@@ -1398,6 +1969,19 @@
    "read": "agent",
    "requires": [],
    "fix": "manual",
+   "ref": "machine.md#Platform controls"
+  },
+  {
+   "id": "machine.filevault.recovery",
+   "domain": "machine",
+   "group": "Platform controls",
+   "title": "Know where the FileVault recovery key is, or that iCloud unlocks the disk",
+   "why": "A forgotten password with no recovery path loses the disk.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual-only",
    "ref": "machine.md#Platform controls"
   },
   {
@@ -1845,6 +2429,19 @@
    "ref": "machine.md#Authentication and recovery"
   },
   {
+   "id": "machine.backup.off-site",
+   "domain": "machine",
+   "group": "Authentication and recovery",
+   "title": "Keep one backup copy in another building",
+   "why": "A drive beside the Mac is lost to the same fire, flood or burglary.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Authentication and recovery"
+  },
+  {
    "id": "machine.devices.updates",
    "domain": "machine",
    "group": "Home network",
@@ -2025,11 +2622,93 @@
    "id": "machine.network.untrusted",
    "domain": "machine",
    "group": "Home network",
-   "title": "Decide what protects you on hotel, café and conference Wi-Fi",
+   "title": "Decide what protects you on hotel, caf\u00e9 and conference Wi-Fi",
    "why": "The network sees which sites you visit and can tamper with anything unencrypted.",
    "checklist": [
     "Use a VPN"
    ],
+   "kind": "hardening",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Untrusted networks"
+  },
+  {
+   "id": "machine.devices.other-computers",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Hold every other computer you sign in on to the same standard as the Mac",
+   "why": "An unencrypted or unpatched second computer holds the same sessions.",
+   "checklist": [],
+   "kind": "check",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Other devices on Pablo's network"
+  },
+  {
+   "id": "machine.devices.router-account",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Protect the router's cloud or app account like a root account",
+   "why": "That account can change DNS, open ports and add devices from anywhere.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [
+    "browser"
+   ],
+   "fix": "manual-only",
+   "ref": "machine.md#Other devices on Pablo's network"
+  },
+  {
+   "id": "machine.wifi.guest-isolation",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Test that the guest network cannot reach the main one",
+   "why": "Routers differ on whether a guest network is isolated by default.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "ask",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Wi-Fi"
+  },
+  {
+   "id": "machine.dns.filtering",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Consider a DNS resolver that blocks malicious domains on the Mac and phone",
+   "why": "It refuses known malware and phishing domains for every program, not only the browser.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#DNS filtering"
+  },
+  {
+   "id": "machine.dns.router",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Consider setting the filtering resolver on the router",
+   "why": "It covers the TVs and smart-home devices that cannot be configured themselves.",
+   "checklist": [],
+   "kind": "hardening",
+   "read": "agent",
+   "requires": [
+    "web"
+   ],
+   "fix": "manual",
+   "ref": "machine.md#DNS filtering"
+  },
+  {
+   "id": "machine.network.vpn-settings",
+   "domain": "machine",
+   "group": "Home network",
+   "title": "Turn on the VPN's kill switch and its own DNS blocking",
+   "why": "A dropped tunnel otherwise sends traffic over the network you meant to avoid.",
+   "checklist": [],
    "kind": "hardening",
    "read": "ask",
    "requires": [],
@@ -2654,6 +3333,19 @@
    "ref": "habits.md#Links, sign-ins and prompts"
   },
   {
+   "id": "habits.links.linking-codes",
+   "domain": "habits",
+   "group": "Links, sign-ins and prompts",
+   "title": "Scan messenger linking codes only from the app's own Linked devices screen",
+   "why": "A code someone sends can link your account to their device.",
+   "checklist": [],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Links, sign-ins and prompts"
+  },
+  {
    "id": "habits.calls.inbound",
    "domain": "habits",
    "group": "Calls",
@@ -3001,6 +3693,45 @@
    "requires": [],
    "fix": "none",
    "ref": "habits.md#Paper and records"
+  },
+  {
+   "id": "habits.risk.level",
+   "domain": "habits",
+   "group": "Elevated risk and travel",
+   "title": "Decide whether you are a likely target of a capable attacker",
+   "why": "The answer decides which stricter measures are worth their cost.",
+   "checklist": [],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Elevated risk and travel"
+  },
+  {
+   "id": "habits.risk.separate-devices",
+   "domain": "habits",
+   "group": "Elevated risk and travel",
+   "title": "Use separate devices for high-risk travel and sensitive contacts",
+   "why": "A device that holds only what the trip needs has little to give up.",
+   "checklist": [],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Elevated risk and travel"
+  },
+  {
+   "id": "habits.risk.border",
+   "domain": "habits",
+   "group": "Elevated risk and travel",
+   "title": "Sign out of accounts you do not need before crossing a border",
+   "why": "A searched device shows only the accounts signed in on it.",
+   "checklist": [],
+   "kind": "interview",
+   "read": "ask",
+   "requires": [],
+   "fix": "none",
+   "ref": "habits.md#Elevated risk and travel"
   }
  ]
 }

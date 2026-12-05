@@ -24,6 +24,14 @@ Report active outbound-firewall status and relevant policy, not just installatio
 The settings below are read in System Settings. Ask Pablo for a pane the
 session cannot read.
 
+- **FileVault recovery** (Privacy & Security > FileVault). Without the login
+  password, the disk is unlocked either through the iCloud account or with a
+  recovery key. Ask which was chosen; `fdesetup haspersonalrecoverykey`
+  needs root, so it is Pablo's to run. With a recovery key, ask where it is
+  kept, by kind of place only. A key kept nowhere, or only on the Mac it
+  unlocks, means a forgotten password loses the disk: Medium. With iCloud
+  recovery, the Apple Account is a path to the disk: add the edge to the
+  reset graph in [accounts](accounts.md).
 - **Lock when idle** (Lock Screen): "Require password after screen saver
   begins or display is turned off" and the two "Turn display off ... when
   inactive" times. A delay before the password is required, or no display
@@ -81,7 +89,8 @@ from the network; establish its owner and authentication.
 For Lockdown Mode, use actual System Settings evidence through an existing
 permitted read path, or mark status not checked. An MDM profile identifier is
 not Lockdown status. Recommend it for a relevant targeted-attack threat after
-considering compatibility. It affects WebKit/JIT and other system services;
+considering compatibility; the habits interview records whether Pablo is at
+elevated risk, and without that it is optional hardening. It affects WebKit/JIT and other system services;
 avoid blanket claims that another browser is unaffected. Do not enroll in MDM
 or change device-management state.
 
@@ -252,9 +261,13 @@ findings. Do not change a setting or relaunch a browser during the audit.
 - Recognize Apple Passwords, browser managers, and CLI workflows, as
   well as third-party apps. Installed software does not prove use; no detected
   app/extension does not prove absence. Never inspect saved passwords.
-- Phone passkeys and hardware security keys both provide phishing resistance.
-  Discuss device-bound hardware protection and recovery independence where
-  useful; do not describe hardware keys as the first phishing-resistant option.
+- Phone passkeys and hardware security keys both provide phishing resistance;
+  do not describe hardware keys as the first phishing-resistant option. What
+  a hardware key adds is a credential that never leaves the key and a way in
+  that no cloud account or lost phone takes with it. Having none is optional
+  hardening. The keys Pablo does have, their spare and where each account's
+  passkeys live are checked in [accounts](accounts.md), "Hardware security
+  keys and passkeys".
 - Check SSH directory/key-file ownership and permissions, agent forwarding
   configuration, and public authorized-key metadata. Do not run
   `ssh-keygen -y` or otherwise read private keys to infer passphrases. Report
@@ -273,6 +286,10 @@ findings. Do not change a setting or relaunch a browser during the audit.
   sync client. A network share the Mac mounts on a schedule is reachable by
   malware running as Pablo. If every copy is reachable from the Mac, report
   Medium.
+- Ask whether any copy is kept in another building. An offline drive beside
+  the Mac is lost to the same fire, flood or burglary. A cloud backup counts
+  as off-site. No copy off-site is Medium. A second copy of the paper
+  recovery material kept off-site is optional hardening.
 - Assess backup integrity separately from freshness and encryption: available
   historical versions, their provenance, and whether a compromised host/account
   could alter retained copies or contaminate new ones. After an established
@@ -307,10 +324,25 @@ smart-home hub, printers, smart TVs and the like. The second-factor phone belong
 - whether updates install automatically;
 - whether its admin account still uses the default password or a reused one,
   and whether remote administration from the internet is on;
+- on the router, whether UPnP is on and which port forwards exist. UPnP lets
+  any device or program on the network open a port to the internet without
+  asking. On is Low, and Medium when a device on the network no longer gets
+  updates. A port forward nobody can explain is Medium;
 - for a smart-home device, the vendor account that controls it. That account
   belongs in the accounts domain: a lock or camera whose vendor account has
-  no second factor is Medium;
+  no second factor is Medium. The same holds for a router or mesh managed
+  through a cloud account or phone app: that account can change its DNS,
+  open ports and add devices from anywhere;
 - whether it has a microphone or camera, and a physical mute or shutter.
+
+A second computer that signs in to Pablo's accounts (Windows, Linux, a
+Chromebook) gets the questions this reference asks of the Mac. Ask them,
+unless it is a remote target (SKILL.md): disk encryption on, and where its
+recovery key is (a Windows device's key is usually in the Microsoft
+account, which then belongs in the reset graph); automatic updates on a
+supported OS version; firewall on; password required on wake; a find and
+erase service; and who else has an account on it. An unencrypted laptop
+that leaves the house is High; no screen lock is Medium.
 
 Do not log in to a device or scan the network during the audit. A router or
 other internet-facing device that no longer gets updates is High; a device
@@ -339,6 +371,41 @@ and do not report the third.
 - **Separation.** Whether guests and smart-home devices use a network apart
   from the Mac, phone and backup target. Not separated is optional
   hardening, and Medium when one of those devices no longer gets updates.
+  Where a guest network exists, ask whether it was tested: a phone joined to
+  it should not open the router's admin page or reach the backup target.
+  Routers differ on whether a guest network is isolated by default.
+
+### DNS filtering
+
+A filtering resolver (Quad9, NextDNS and the like) refuses to resolve
+domains known to serve malware or phishing, for every program on the
+device, not only the browser. Record where one is in use. None anywhere is
+optional hardening, never a finding: Safe Browsing already covers the
+browser.
+
+- **The Mac.** `scutil --dns` lists the resolvers in use. An encrypted-DNS
+  profile shows in `profiles list` or General > Device Management; `dig`
+  and `nslookup` do not use it, so they cannot test it. A profile can carry
+  an expiry date after which it stops working (Quad9's current ones expire
+  on 2027-01-19): record the date.
+- **The phone.** Android: Settings > Network & internet > Private DNS, which
+  applies to the whole device. iPhone: a profile under Settings > General >
+  VPN & Device Management. Ask, or read it over the phone's connector.
+- **The router.** Its DNS setting covers the TVs and smart-home devices
+  that cannot be configured themselves.
+- **What bypasses it.** A browser whose secure DNS names a provider asks
+  that provider, not the system resolver (Browsers, Secure DNS). iCloud
+  Private Relay ignores a resolver set by the network or typed into
+  Settings, so the router's filter does not cover Safari there. Apple says
+  an encrypted-DNS profile is still used under Private Relay; Quad9 says
+  its profile may be ignored. Have Pablo open the provider's test page in
+  the browser he uses instead of assuming either. A VPN uses its own
+  resolver, and so does any device on the router's network that sets its
+  own. Record each bypass in use: a filter the main browser never asks does
+  little.
+- **Its cost.** The resolver sees every lookup. A provider with an account
+  keeps settings, and logs when they are on, behind that account, which
+  then belongs in [accounts](accounts.md).
 
 ### Untrusted networks
 
@@ -347,7 +414,11 @@ content of what he opens. The network still sees which sites he visits and
 can tamper with anything unencrypted. A VPN or a tailnet exit node moves that
 view to whoever runs it, and a phone hotspot avoids the network. The
 checklist calls a paid VPN essential. Record what he uses; using none is
-optional hardening, never a finding.
+optional hardening, never a finding. For a VPN he does use, record whether
+it blocks traffic when the tunnel drops (a kill switch or always-on
+setting): without it, a dropped tunnel sends traffic over the network he
+meant to avoid. While connected it also replaces any filtering resolver,
+so record whether its own DNS blocking is on.
 
 ## Reference maintenance
 
@@ -403,6 +474,26 @@ enrollment` runs without root. See [checklist coverage](checklist-coverage.md).
 - [Advanced Data Protection](https://support.apple.com/en-us/102651)
 - [Google Drive encryption](https://support.google.com/drive/answer/10375054)
 - [Apple's recommended router settings](https://support.apple.com/en-us/102766)
+
+Added 2026-12-05 from [infosec.diy](https://infosec.diy/), vendor pages
+checked the same day: FileVault recovery, the off-site copy, UPnP and port
+forwards, router cloud accounts, other computers, guest-network testing, DNS
+filtering, and the VPN's kill switch and DNS. Not confirmed: whether
+`fdesetup haspersonalrecoverykey` runs without root (its manual says only
+that most commands need it). See [checklist coverage](checklist-coverage.md).
+
+- [FileVault recovery choices](https://support.apple.com/guide/mac-help/protect-data-on-your-mac-with-filevault-mh11785/mac)
+- [CISA home network guidance](https://www.cisa.gov/news-events/news/home-network-security)
+- [Canadian Cyber Centre on UPnP](https://cyber.gc.ca/en/guidance/universal-plug-play-itsap00008)
+- [Quad9 service](https://docs.quad9.net/services/)
+- [Quad9 Apple profiles and their expiry](https://docs.quad9.net/Setup_Guides/iOS/iOS_14_and_later_%28Encrypted%29/)
+- [NextDNS](https://nextdns.io/)
+- [Android Private DNS](https://support.google.com/android/answer/9654714)
+- [Chrome secure DNS design](https://blog.chromium.org/2020/05/a-safer-and-more-private-browsing-DoH.html)
+- [iCloud Private Relay overview](https://www.apple.com/icloud/docs/iCloud_Private_Relay_Overview_Dec2021.pdf), p. 10
+- [Mullvad app settings](https://mullvad.net/en/help/using-mullvad-vpn-app)
+- [Ubiquiti account MFA](https://help.ui.com/hc/en-us/articles/115012986607)
+- [eero account verification](https://eero.com/support/articles/how-do-i-verify-my-eero-account)
 
 Added 2026-11-15: the offline backup copy and other devices on the network,
 informed by [The Hackening](https://thehackening.vercel.app/#advice).

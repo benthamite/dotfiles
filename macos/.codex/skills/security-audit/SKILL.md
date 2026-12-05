@@ -233,17 +233,20 @@ Read the selected domain references completely before running their checks:
 | Dependencies and other executable supply chains | [supply chain](references/supply-chain.md) |
 | macOS controls, browsers and mail clients, isolation, recovery, Wi-Fi and other devices on the network | [machine](references/machine.md) |
 | Claude, Codex, MCP, plugins, and browser automation | [agents](references/agents.md) |
-| Online accounts, messaging and social accounts, the second-factor phone, breach and public exposure, and recovery paths | [accounts](references/accounts.md), and [password managers](references/password-managers.md) for the owner's manager |
+| Online accounts, messaging and social accounts, the second-factor phone, hardware keys, domains, organizations administered alone, breach and public exposure, and recovery paths | [accounts](references/accounts.md), and [password managers](references/password-managers.md) for the owner's manager |
 | Practices and physical security, by interview | [habits](references/habits.md) |
 
-Before authorized remediation of an online account, also read
-[remediation](references/remediation.md). It lists vendor steps with
-easy-to-miss side effects: revoked connectors, a second factor left in place,
-keys a password change does not rotate.
+Before authorized remediation of an online account, a domain, a phone or
+the router, also read [remediation](references/remediation.md). It lists
+vendor steps with easy-to-miss side effects: revoked connectors, a second
+factor left in place, keys a password change does not rotate, a recovery key
+that turns off account recovery, a DNS change that stops mail.
 
 The machine, accounts and habits references carry every Essential item of the
-[Personal Security Checklist](https://digital-defense.io/). When that checklist
-changes, or before moving or removing a check it supplied, read
+[Personal Security Checklist](https://digital-defense.io/) and every step of
+[infosec.diy](https://infosec.diy/) that applies to one person, including one
+who alone administers a domain or organization. When either source changes,
+or before moving or removing a check it supplied, read
 [checklist coverage](references/checklist-coverage.md).
 
 Independent domains may use subagents. Give each the resolved scope, relevant
@@ -374,4 +377,7 @@ the reason. Then update the profile (above) and commit it with the report.
 
 Two repeating TODOs under the same project heading carry the schedule: a quarterly accounts
 check and a yearly comprehensive audit. When a run covers one of them, mark it
-done so it repeats.
+done so it repeats. The yearly audit asks again, whatever the profile says,
+for what decays unseen: the spare hardware key still signs in, people-search
+listings have not returned, the copy of cloud-only data is under a year old,
+and any identity lock that expires yearly was renewed.

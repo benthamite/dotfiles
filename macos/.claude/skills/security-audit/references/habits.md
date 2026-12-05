@@ -58,6 +58,11 @@ the wider advice as a gap.
   pop-up: nothing is done from the message, and any change is made from the
   vendor's own app or settings page. A request for a wallet's seed phrase, or
   to move funds for a "migration", is always theft.
+- **Linking codes.** A QR code or link that someone sends to "join a group",
+  "verify" or "secure" his Signal or WhatsApp account can link that account
+  to the sender's device, which then receives his messages. He scans a
+  linking code only from the app's own Linked devices screen, to link a
+  device he holds.
 
 ## Calls
 
@@ -132,6 +137,28 @@ the wider advice as a gap.
 - **New surroundings.** He notices who can watch or reach his devices before
   settling in. Nothing to record beyond the answer.
 
+## Elevated risk and travel
+
+- **Whether he is at elevated risk.** Ask once and record the answer in the
+  profile: does his work, public role, the people he talks to or what he
+  holds make him a likely target of a capable attacker, and does he travel
+  to places where devices are searched or seized? The answer gates the two
+  items below, Lockdown Mode on the Mac ([machine](machine.md)) and on the
+  phone, and Advanced Protection ([accounts](accounts.md)). With a yes,
+  report those as recommendations against that threat. With a no, they stay
+  optional hardening and the two items below are not asked.
+- **Devices for high-risk travel and sensitive contacts.** Whether he takes
+  his everyday phone and laptop, or ones set up as new (no backup restored)
+  that hold only the accounts the trip needs and are erased on return; and
+  whether his most sensitive conversations run on a phone used for nothing
+  else. Such devices sign in to a separate password-manager account. A
+  separate vault in the everyday account does not isolate anything: it
+  syncs to every device signed in to that account.
+- **What crosses a border.** Besides shutting down (above): he is signed
+  out of the accounts the trip does not need, and sensitive data stays at
+  home. 1Password's Travel Mode removes from his devices every vault not
+  marked safe for travel; record whether he uses it.
+
 ## Paper and records
 
 - **Disposal.** Papers with identity, account or health details are shredded,
@@ -140,7 +167,7 @@ the wider advice as a gap.
 - **People-search and data-broker listings.** Whether he has looked for and
   removed listings of his address and phone. What is publicly findable is an
   observed check in [accounts](accounts.md); the opt-out itself is
-  remediation.
+  remediation. Removed listings return, so the yearly audit searches again.
 
 ## Reference maintenance
 
@@ -148,3 +175,9 @@ Added 2026-11-23 from the Essential items of the
 [Personal Security Checklist](https://digital-defense.io/) (data file last
 changed 2026-10-29). [Checklist coverage](checklist-coverage.md) maps every
 Essential item to the check that carries it.
+
+Linking codes, elevated risk and travel added 2026-12-05 from
+[infosec.diy](https://infosec.diy/) (steps 3.10 and 10.3 to 10.7), mapped in
+the same file.
+
+- [1Password Travel Mode](https://support.1password.com/travel-mode/)

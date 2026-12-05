@@ -135,8 +135,9 @@ the "Already tried" list in place.
   (=lualatex=, which brings in =fontspec=). Fixed locally in Org itself
   (=b9680088d=, branch =fix/latex-preview-preamble-compiler= of the Elpaca
   checkout): the preview header is now built for the program that compiles
-  it. Still open: the commit is not upstream and the recipe pins
-  =release_9.8.10=, so an Org update drops it.
+  it. The recipe pins that branch on the fork =benthamite/org-mode=
+  (dotfiles =cfd7e40bd=); the fix is not upstream, so the branch needs
+  rebasing onto each new release.
 
 * Incidents
 

@@ -687,16 +687,26 @@ if [ "$STAGED_SELECTION" = 1 ] || [ -z "$ADD_ARGS" ]; then
   [ "$ALL_DOCUMENTED" = true ] && exit 0
 fi
 
-# Block the commit
+# Block the commit, unless its message declares that no documented behaviour
+# changed.  pre-commit cannot see the message, so this denial is marked
+# `docDeclarationWaives': claude/bin/agent-commit-gates holds it until git's
+# commit-msg hook, and lets the commit through only when the message carries
+# a `Docs-none: <reason>' line with a real reason (Pablo, 2026-12-05).  No
+# other denial of this gate carries the mark.
 if [ "$HAS_DOC_DIR" = true ]; then
-  REASON="BLOCKED: Elisp files are staged but no doc/*.org file is included. Update the org manual in the relevant doc/ directory to reflect your changes, then try again. Use document-elisp-package to generate or update documentation."
+  MANUAL="no doc/*.org manual is"
+  UPDATE="update the Org manual in the relevant doc/ directory and stage it (document-elisp-package helps)"
 elif [ "$HAS_README_ORG" = true ]; then
-  REASON="BLOCKED: Elisp files are staged but README.org is not included. Update the manual (README.org) to reflect your changes, then try again. Use document-elisp-package to update the manual. README.md is the GitHub intro, not the manual — only update it when the high-level picture changes."
+  MANUAL="the manual (README.org) is not"
+  UPDATE="update README.org and stage it (document-elisp-package helps; README.md is the GitHub intro, not the manual)"
 else
-  REASON="BLOCKED: Elisp files are staged but README.md is not included. This repo has no Org manual, so update README.md to reflect your changes, then try again."
+  MANUAL="README.md, this repository's only manual, is not"
+  UPDATE="update README.md and stage it"
 fi
+REASON="BLOCKED: production Elisp is staged (${PRODUCTION_EL[*]}) but $MANUAL. Choose by what the change does. (1) If it changes behaviour the manual describes or should describe (anything a user of the package would notice), $UPDATE. (2) If it changes no documented behaviour (an internal fix, a fix restoring behaviour the manual already describes, a warning cleanup, a refactor), add this line to the commit message: 'Docs-none: <reason>', where the reason says in a few words what the change is. Never invent a documentation change to satisfy this gate, and never use the declaration for a change the manual should describe."
 
 jq -n --arg reason "$REASON" '{
+  "docDeclarationWaives": true,
   "hookSpecificOutput": {
     "hookEventName": "PreToolUse",
     "permissionDecision": "deny",

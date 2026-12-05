@@ -167,14 +167,36 @@ Update and stage the matching manual for changed documented behavior:
   manual. Use root `README.md` only when the project has no Org manual.
 
 The current commit guard mechanically requires a selected manual for non-exempt
-production `.el` changes when it finds a manual; it does not determine whether
-behavior changed or whether that manual belongs to the package. Standard skill
+production `.el` changes when it finds a manual, unless the commit message
+declares that no documented behavior changed (next paragraph); it does not
+determine whether behavior changed or whether that manual belongs to the
+package. Standard skill
 `scripts/*.el` helpers instead require changed, selected `SKILL.md` or
 `references/*.md` from each owning skill. Mixed package changes retain the
 independent manual requirement.
 Check the actual scoped commit paths. Never stage an unrelated manual or invent
-a documentation change to appease the guard. If a truthful no-doc change is
-blocked, diagnose the policy conflict; do not silently disable the guard.
+a documentation change to appease the guard.
+
+When a commit changes production Elisp but no documented behavior, say so in
+its message with a line of its own (Pablo, 2026-12-05):
+
+```
+Docs-none: <reason>
+```
+
+The reason is required and says what the change is, e.g. `Docs-none: replaces
+obsolete when-let with when-let*`. The guard then drops the manual requirement
+for that commit, and only that requirement. Use it for an internal fix, a fix
+restoring behavior the manual already describes, a warning cleanup, or a
+refactor. Do not use it for anything a user of the package would notice that
+the manual describes or should describe: a new or changed command, option,
+key, default, prompt or output. Update the manual for those. The declaration
+stays in `git log`, where it is audited. Read
+[references/testing.md](references/testing.md) for what the guard accepts as a
+reason and how amends behave.
+If the guard still blocks a truthful commit, diagnose the policy conflict; do
+not silently disable the guard.
+
 When generated Texinfo/Info outputs change, validate and stage the destinations
 actually declared by the manual, which need not share a basename.
 Read declarations from the proposed commit's manual bytes, not unrelated

@@ -1432,7 +1432,9 @@ blocks the commit unless the message holds a line =Docs-none: <reason>=
 with a real reason (Pablo, 2026-12-05): not empty, not a placeholder, at least
 3 words and 15 characters, and more than a restatement that nothing documented
 changed. The declaration is for commits that change no documented behavior
-and waives no other gate.
+and waives no other gate. A record left by an abandoned attempt names another
+git process and is ignored, so merges, cherry-picks and rebases stay ungated
+as before; =--amend --no-edit= keeps a declaration the message already carries.
 An Elisp support file outside any package tree with its own =doc/=, such as a
 helper under =bin/=, is documented by the =README.org= of its directory or a
 parent; the Codex README gate ignores the project-local =.codex/skills/=

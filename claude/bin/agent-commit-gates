@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the documentation and paired-config commit gates from git pre-commit.
+"""Run the documentation and paired-config commit gates from git's hooks.
 
 The gates used to run as agent PreToolUse hooks, which had to infer the
 commit's repository and files from the text of the shell command.  Inside
@@ -7,6 +7,14 @@ pre-commit, git has already built the exact index the commit will record,
 so each gate is given a canonical `git commit` from the repository root and
 reads the staged files directly.  `--amend` is taken from git's own
 arguments, which the dispatcher passes in AGENT_GIT_ARGS.
+
+One denial can be answered by the commit message: production Elisp staged
+without its manual (require-doc-update.sh marks it `docDeclarationWaives`).
+pre-commit cannot see the message, so it records that denial in the git
+directory, keyed to the running git process, and lets the commit reach
+git's commit-msg hook.  There `agent-commit-gates commit-msg FILE` blocks
+the commit unless the message carries a `Docs-none: <reason>` line with a
+real reason.  Every other denial blocks in pre-commit as before.
 """
 
 from __future__ import annotations
@@ -14,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -28,9 +37,41 @@ GATES = [
 ]
 
 
-def main() -> int:
-    root = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True,
-                          text=True, check=True).stdout.strip()
+PENDING = "agent-doc-declaration-pending.json"
+DECLARATION = re.compile(r"^Docs-none:[ \t]*(.*)$", re.IGNORECASE | re.MULTILINE)
+SCISSORS = re.compile(r"^. -{24} >8 -{24}$", re.MULTILINE)
+# Words that only restate the claim "no documented behaviour changed" or
+# stand in for a reason.  A reason must hold at least MIN_SPECIFIC words
+# outside this list.
+GENERIC = frozenset("""
+a an and any are as because behavior behaviour change changed changes changing
+commit doc docs documentation documented does for here in is it just manual
+n na necessary need needed needs no none not nothing of only or placeholder
+readme reason required requires since tbd that the there this to todo update
+updated updates user user-visible visible was with xxx
+""".split())
+MIN_WORDS, MIN_SPECIFIC, MIN_CHARS = 3, 2, 15
+REASON_RULE = (
+    f"The reason must say what the change is, on the same line, in at least "
+    f"{MIN_WORDS} words and {MIN_CHARS} characters, at least {MIN_SPECIFIC} of the "
+    f"words being more than a restatement such as 'no documented behaviour changed' "
+    f"or a placeholder. Example: 'Docs-none: replaces obsolete when-let with when-let*'."
+)
+
+
+def main(argv: list[str]) -> int:
+    if argv[1:2] == ["commit-msg"] and len(argv) == 3:
+        return commit_msg(Path(argv[2]))
+    if len(argv) != 1:
+        print("usage: agent-commit-gates [commit-msg FILE]", file=sys.stderr)
+        return 2
+    return pre_commit()
+
+
+def pre_commit() -> int:
+    root = git("rev-parse", "--show-toplevel")
+    record = pending_record()
+    record.unlink(missing_ok=True)
     if throwaway_repo(Path(root)):
         return 0
     amend = "--amend" in os.environ.get("AGENT_GIT_ARGS", "").split()
@@ -41,18 +82,84 @@ def main() -> int:
         "cwd": root,
         "session_id": os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID", ""),
     })
-    reasons = []
+    reasons, waivable = [], []
     for gate in GATES:
         result = subprocess.run(gate, input=payload, capture_output=True, text=True, cwd=root)
-        reason = denial(result.stdout)
+        reason, waives = denial(result.stdout)
         if reason is None and result.returncode not in (0, 1):
             reason = f"{Path(gate[0]).name} failed: {result.stderr.strip()}"
         if reason:
-            reasons.append(reason)
-    if not reasons:
+            (waivable if waives else reasons).append(reason)
+    if reasons:
+        # Show the message-dependent denial too, so one attempt reports everything.
+        notes = [f"Also, unless the commit message already declares it: {w}" for w in waivable]
+        print("\n\n".join(reasons + notes), file=sys.stderr)
+        return 1
+    if waivable:
+        record.write_text(json.dumps({**git_process(), "reasons": waivable}))
+    return 0
+
+
+def commit_msg(message_file: Path) -> int:
+    """Decide the denial pre-commit held for this git process, if any."""
+    record = pending_record()
+    if not record.exists():
         return 0
-    print("\n\n".join(reasons), file=sys.stderr)
+    held = json.loads(record.read_text())
+    record.unlink()
+    if {key: held.get(key) for key in ("pid", "started")} != git_process():
+        return 0  # left by an earlier git process whose commit was abandoned
+    text = message_file.read_text(encoding="utf-8", errors="replace")
+    scissors = SCISSORS.search(text)
+    if scissors:
+        text = text[:scissors.start()]
+    declarations = DECLARATION.findall(text)
+    if not declarations:
+        print("\n\n".join(held["reasons"]), file=sys.stderr)
+        return 1
+    problems = [problem for problem in map(reason_problem, declarations) if problem]
+    if len(problems) < len(declarations):
+        return 0
+    print(f"BLOCKED: the commit message's 'Docs-none:' declaration has no acceptable "
+          f"reason ({problems[0]}). {REASON_RULE} If the change does alter behaviour the "
+          f"manual describes or should describe, update and stage the manual instead; "
+          f"never invent a documentation change.", file=sys.stderr)
     return 1
+
+
+def reason_problem(reason: str) -> str | None:
+    """Return why REASON is not a real reason, or None when it is one."""
+    reason = reason.strip()
+    if not reason:
+        return "it is empty"
+    if re.search(r"<[^<>]*>|\.\.\.|…", reason):
+        return "it holds a placeholder"
+    words = [word.lower() for word in re.findall(r"[A-Za-z][A-Za-z0-9*'/-]*", reason)]
+    if len(reason) < MIN_CHARS or len(words) < MIN_WORDS:
+        return "it is too short"
+    if sum(word not in GENERIC for word in words) < MIN_SPECIFIC:
+        return "it only restates that nothing documented changed"
+    return None
+
+
+def pending_record() -> Path:
+    return Path(git("rev-parse", "--absolute-git-dir")) / PENDING
+
+
+def git_process() -> dict[str, str]:
+    """Identify the git process running this hook: its PID and start time.
+    The dispatcher passes the PID; pre-commit and commit-msg of one commit
+    share it, and the start time tells a reused PID apart."""
+    pid = os.environ["AGENT_GIT_PID"]
+    started = subprocess.run(["ps", "-o", "lstart=", "-p", pid], capture_output=True,
+                             text=True, check=True).stdout.strip()
+    if not started:
+        raise RuntimeError(f"cannot identify git process {pid}")
+    return {"pid": pid, "started": started}
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def throwaway_repo(root: Path) -> bool:
@@ -65,18 +172,21 @@ def throwaway_repo(root: Path) -> bool:
     return any(str(root.resolve()).startswith(t.rstrip("/") + "/") for t in temporary)
 
 
-def denial(output: str) -> str | None:
-    """Return the deny reason in a gate's hook OUTPUT, or nil if it allowed."""
+def denial(output: str) -> tuple[str | None, bool]:
+    """Return the deny reason in a gate's hook OUTPUT, or None if it allowed,
+    and whether a commit-message declaration can answer that denial."""
     for line in [output] + output.splitlines():
         try:
-            decision = json.loads(line).get("hookSpecificOutput", {})
+            parsed = json.loads(line)
+            decision = parsed.get("hookSpecificOutput", {})
         except (json.JSONDecodeError, AttributeError):
             continue
         if decision.get("permissionDecision") == "deny":
-            return decision.get("permissionDecisionReason", "commit gate denied")
-        return None
-    return None
+            return (decision.get("permissionDecisionReason", "commit gate denied"),
+                    parsed.get("docDeclarationWaives") is True)
+        return None, False
+    return None, False
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv))

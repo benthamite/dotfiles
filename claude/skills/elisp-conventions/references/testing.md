@@ -116,6 +116,45 @@ If official standalone checks require Cask and Cask is unavailable, report the
 official command as blocked. A targeted `emacs -Q --batch` run with source plus
 active-profile dependencies is only narrow, partial evidence.
 
+## Declaring that no documented behavior changed
+
+A commit that stages production Elisp without its manual passes the
+documentation guard only when its message holds this line (Pablo, 2026-12-05;
+before that, every such commit needed a changed manual):
+
+```
+Docs-none: <reason>
+```
+
+- It is legitimate when nothing the manual describes or should describe
+  changed: an internal fix, a fix restoring behavior the manual already
+  describes, a warning cleanup, a refactor. It is not legitimate for anything
+  a user of the package would notice: update the manual instead. Never invent
+  a manual change, and never use the declaration to skip a real one.
+- The line starts at the beginning of a line of its own, anywhere in the
+  message, and the reason sits on that same line. `-m`, `-F` and heredoc
+  messages all work. A second `-m` is the easy way to add it.
+- The reason says what the change is. The guard refuses an empty reason, a
+  placeholder (`<reason>`, `...`, `TBD`), fewer than 3 words or 15 characters,
+  and a reason that only restates the claim ("no documented behaviour
+  changed"): at least 2 words must say something else.
+- It waives only the missing-manual requirement. Texinfo/Info freshness when
+  a manual is staged, skill-helper documentation, the README gates and test
+  evidence are unaffected.
+- `--amend --no-edit` keeps a declaration the message already has. An amend
+  is judged as a whole against the commit's parent, so before amending a
+  declared commit with a change the manual should describe, update the manual
+  and remove the line.
+- The guard checks the message in Git's `commit-msg` hook, after `pre-commit`
+  found the manual missing. A commit blocked for a missing or weak declaration
+  left nothing behind: fix the message and commit again.
+
+This differs from the branch-local deferral below. The declaration is one
+commit's standing claim that no manual change is owed, with its reason in the
+history. The deferral is a temporary setting for a branch whose manual update
+is owed later or belongs to another author, and it leaves no trace in the
+commits.
+
 ## Deliberate documentation deferral
 
 A deliberate multi-commit feature-branch refactor may defer manual updates to
@@ -131,8 +170,8 @@ Restore the prior setting, or unset only the value this task created, when the
 milestone is complete and before merge. The guard ignores this setting on
 `main` and `master`; a differently named default/release branch is not thereby
 an appropriate place to defer. Detached HEAD has no branch-local deferral.
-This is not a routine bypass for ordinary commits or a substitute for resolving
-a genuine documentation-policy conflict.
+This is not a routine bypass for ordinary commits: a single commit that changes
+no documented behavior uses the `Docs-none:` declaration above instead.
 
 An upstream-fix branch may use the same setting (Pablo, 2026-11-15): a topic
 branch carrying a fix meant for a package another author maintains, when that

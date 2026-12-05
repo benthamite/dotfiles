@@ -535,7 +535,7 @@
       "claude": "claude/hooks/require-doc-update.sh",
       "codex": null,
       "status": "claude-only",
-      "note": "Documentation commit gate. Runs for both agents from the global Git pre-commit hook through claude/bin/agent-commit-gates, which passes a canonical git commit so the staged files are read from the index."
+      "note": "Documentation commit gate. Runs for both agents from the global Git pre-commit hook through claude/bin/agent-commit-gates, which passes a canonical git commit so the staged files are read from the index. Its missing-manual denial is held for the commit-msg hook, where agent-commit-gates accepts a Docs-none: <reason> line in the commit message."
     },
     {
       "name": "require-fresh-texinfo.py",

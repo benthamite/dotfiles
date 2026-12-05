@@ -103,6 +103,28 @@ class DocUpdateHookTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(permission_decision(result), "deny")
 
+    def test_only_the_missing_manual_denial_is_waivable_by_declaration(self):
+        """claude/bin/agent-commit-gates holds a denial marked
+        `docDeclarationWaives` for the commit message to answer; no other
+        denial of this gate may carry the mark."""
+        source = self.repo / "example.el"
+        source.write_text("(provide 'example)\n")
+        self.git("add", "example.el")
+        hook, command_field = HOOKS[0]
+        output = json.loads(self.run_hook(hook, command_field).stdout)
+        self.assertIs(output.get("docDeclarationWaives"), True)
+        reason = output["hookSpecificOutput"]["permissionDecisionReason"]
+        for fragment in ("example.el", "README.md", "(1)", "(2)", "Docs-none: <reason>",
+                         "Never invent a documentation change"):
+            self.assertIn(fragment, reason)
+        helper = self.repo / "claude/skills/demo/scripts/helper.el"
+        helper.parent.mkdir(parents=True)
+        helper.write_text("(message \"helper\")\n")
+        self.git("add", "claude")
+        output = json.loads(self.run_hook(hook, command_field).stdout)
+        self.assertEqual(output["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertNotIn("docDeclarationWaives", output)
+
     def assert_doc_decision(self, before: str, after: str, expected: str):
         source = self.repo / "example.el"
         source.write_text(before)

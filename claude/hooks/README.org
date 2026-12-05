@@ -268,6 +268,16 @@ The Elisp documentation gate may be deferred on a feature branch with
 The setting is ignored on =main= and =master= and should be removed when the
 branch merges. The Codex counterpart uses the same rule.
 
+A single commit that changes production Elisp but no documented behavior
+declares it in its message with a line =Docs-none: <reason>= (Pablo,
+2026-12-05). =require-doc-update.sh= marks its missing-manual denial as
+answerable by that declaration; =claude/bin/agent-commit-gates= holds the
+denial in =pre-commit=, which cannot see the message, and decides it in
+Git's =commit-msg= hook, where a missing declaration or an empty, placeholder,
+too-short (under 3 words or 15 characters) or merely restating reason blocks
+the commit. The declaration waives nothing else: Texinfo freshness,
+skill-helper documentation, the README gates and test evidence still apply.
+
 Elisp test and live evidence is recorded by the wrappers themselves and
 checked by the global Git hooks in =claude/git-hooks= and the Stop hook, all
 through =claude/bin/elisp-evidence=; no hook reads command text to decide what
@@ -485,7 +495,7 @@ Claude's wrapping of introspection output through =redact-secrets.sh=.
 | =regenerate-manual-after-edit.sh= | Regenerates validated declared sibling Texinfo and existing Info names independently; disables local/Babel evaluation, refuses unsafe destinations or unsupported export directives (a =#+texinfo_header:= that is only an =@c= comment is allowed), and reports partial failures without raw private errors. |
 | =remind-ai-config-sync.sh= | Issues the paired Claude/Codex configuration reminder after relevant edits. |
 | =remind-claude-readme-update.sh= | Reminds an agent when a write from any project changed the tracked Claude configuration. |
-| =require-doc-update.sh= | Requires a selected manual for production Elisp (a support file outside any package tree with its own =doc/= may instead select the =README.org= of its directory or a parent), or each global/project-local skill helper's own selected Markdown documentation; a change made only of a version header, a =lexical-binding= cookie, a bare =(defvar SYMBOL)= or blank lines needs none, nor does one that only replaces string-literal contents no manual quotes (=lib-elisp-string-change.py=); checks declared Texinfo and Info outputs without evaluating Org. Run for both agents from the global Git =pre-commit= hook by =claude/bin/agent-commit-gates=, which reads the staged files from the index. |
+| =require-doc-update.sh= | Requires a selected manual for production Elisp (a support file outside any package tree with its own =doc/= may instead select the =README.org= of its directory or a parent), or each global/project-local skill helper's own selected Markdown documentation; a change made only of a version header, a =lexical-binding= cookie, a bare =(defvar SYMBOL)= or blank lines needs none, nor does one that only replaces string-literal contents no manual quotes (=lib-elisp-string-change.py=); checks declared Texinfo and Info outputs without evaluating Org. Its missing-manual denial alone can be answered by a =Docs-none: <reason>= line in the commit message, which =agent-commit-gates= checks in the =commit-msg= hook. Run for both agents from the global Git =pre-commit= hook by =claude/bin/agent-commit-gates=, which reads the staged files from the index. |
 | =require-fresh-texinfo.py= | Blocks a commit whose staged =.texi= differs from a fresh export, through =regenerate-manual-after-edit.sh=, of its staged Org manual (checked for every staged Org manual and every staged =.texi=); manuals the hook will not export automatically are skipped. Run for both agents from the global Git =pre-commit= hook by =claude/bin/agent-commit-gates=. |
 | =require-readme-update.sh= | Requires Claude configuration documentation with staged Claude configuration changes; dependency lockfiles do not count. Run for both agents from the global Git =pre-commit= hook by =claude/bin/agent-commit-gates=, which reads the staged files from the index. |
 | =anger-lock.sh= | At =UserPromptSubmit=, runs =lib/python/anger_lock.py=: a Haiku call judges whether Pablo's own words show swearing, anger or abuse; if so the prompt is blocked with a break message and a fresh suggestion, and every Claude and Codex session is locked for =LOCK_SECONDS= (shared lock file =~/.local/state/anger-lock/locked-until=, which the guard's =security_controls= rule 9 keeps agents from changing). A classifier failure lets the prompt through with a visible warning. Tests: =tests/test_anger_lock.py=. |

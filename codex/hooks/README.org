@@ -265,6 +265,10 @@ determined forger.
 The Elisp documentation gate honors
 =branch.<branch>.deferDocUpdates=true= only on feature branches and ignores it
 on =main= and =master=. Remove the setting when the branch merges.
+A single commit that changes production Elisp but no documented behavior
+declares it in its message with a line =Docs-none: <reason>= (Pablo,
+2026-12-05); the shared gate checks the declaration and its reason in Git's
+=commit-msg= hook, as =claude/hooks/README.org= describes.
 
 The hook installer owns all eight =codex-hook-wrapper= lifecycle registrations.
 It must preserve the live =config.toml= and =hooks.json= symlinks and replace

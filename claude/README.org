@@ -1684,7 +1684,9 @@ blocks the commit unless the message holds a line =Docs-none: <reason>=
 with a real reason (Pablo, 2026-12-05): not empty, not a placeholder, at least
 3 words and 15 characters, and more than a restatement that nothing documented
 changed. The declaration is for commits that change no documented behavior
-and waives no other gate.
+and waives no other gate. A record left by an abandoned attempt names another
+git process and is ignored, so merges, cherry-picks and rebases stay ungated
+as before; =--amend --no-edit= keeps a declaration the message already carries.
 The Texinfo freshness gate (=claude/hooks/require-fresh-texinfo.py=) re-exports
 every staged Org manual, and the Org manual of every staged =.texi=, with the
 after-edit hook in a private directory and blocks the commit when the staged

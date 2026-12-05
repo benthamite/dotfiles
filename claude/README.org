@@ -138,6 +138,9 @@ The LaunchAgent registry guard also denies removing a live plist by hand, even
 with its override; =~/repos/launchd/bin/launchd-retire.py= retires a job and its
 registry entry together, and =launchd-reload.py= reloads one and records its
 load time.
+Since 2026-12-05 the sensitive-read guard also denies paths named in the
+local, untracked file =~/.config/agent-guard/private-names=; details in
+=hooks/README.org=.
 Since 2026-12-04 the Time Machine guard denies commands that widen the
 backup (=tmutil removeexclusion=, =setdestination= and the like) unless the
 health gate kept by =com.stafforini.mac-backup-health= is open; details in

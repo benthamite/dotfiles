@@ -1,4 +1,6 @@
+import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -6,6 +8,12 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib/python"))
+
+# Private names come from a local file read at import; give the module a synthetic one.
+_NAMES = tempfile.NamedTemporaryFile("w", suffix=".private-names", delete=False)
+_NAMES.write("# comment\nSyntheticVault\nnot a name\n")
+_NAMES.close()
+os.environ["AGENT_GUARD_PRIVATE_NAMES"] = _NAMES.name
 
 from agent_guard.core import Call, HookFailure  # noqa: E402
 from agent_guard.policies import sensitive_read  # noqa: E402
@@ -147,6 +155,10 @@ STORE_READS = {
         f'cd "$HOME/{CHROME}/Default" && sqlite3 Cookies .dump',
         f'sqlite3 "file:{HOME}/{CHROME}/Profile 3/Network/Cookies?mode=ro" "select name from cookies"',
     ],
+    "private local file": [
+        "cp -R /Volumes/SyntheticVault/Inner /tmp/x", "hdiutil attach ~/SyntheticVault.sparsebundle",
+        "find /Volumes/SyntheticVault -type f -exec cat {} +", f"open {HOME}/SyntheticVault.sparsebundle",
+    ],
     "shell history": [
         "cat ~/.zsh_history", "tail -50 ~/.zsh_history", "grep -n curl ~/.bash_history", "cat ~/.python_history",
         "less ~/.psql_history", "cat ~/.node_repl_history", "cat ~/.zsh_sessions/ABC.history",
@@ -203,6 +215,8 @@ class CredentialStoreTests(unittest.TestCase):
                                        f"{HOME}/{CHROME}/Default/Network/Cookies-journal"),
             "shell history": ("~/.zsh_history", f"{HOME}/.bash_history", f"{HOME}/.python_history",
                               f"{HOME}/.psql_history", f"{HOME}/.node_repl_history", f"{HOME}/.zsh_sessions/A.history"),
+            "private local file": ("/Volumes/SyntheticVault/Inner/a.bin",
+                                   f"{HOME}/SyntheticVault.sparsebundle/Info.plist"),
         }
         for label, paths in denied.items():
             for path in paths:
@@ -227,6 +241,7 @@ class CredentialStoreTests(unittest.TestCase):
             f"{HOME}/{CHROME}": "Chrome cookie database", f"{HOME}/{CHROME}/Default": "Chrome cookie database",
             f"{HOME}/{CHROME}/Default/Network/": "Chrome cookie database", "~/.bash_history": "shell history",
             "~/.zsh_history": "shell history", f"{HOME}/.node_repl_history": "shell history",
+            "/Volumes/SyntheticVault": "private local file", "/Volumes/SyntheticVault/Inner": "private local file",
         }
         for path, label in denied.items():
             with self.subTest(path=path):

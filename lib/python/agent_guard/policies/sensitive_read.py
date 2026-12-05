@@ -104,6 +104,27 @@ _ENV_OP_TEMPLATE = (
     (r"\.env\.op([^A-Za-z0-9_.])", r"ENV_OP_TEMPLATE\1", "g"),
 )
 
+def _private_names() -> tuple[str, ...]:
+    """Names of private files and volumes no agent may open, copy or search.
+
+    One name per line in ~/.config/agent-guard/private-names, or in the file
+    AGENT_GUARD_PRIVATE_NAMES names. The file is local and untracked, so the
+    names stay out of this public repository. A name is letters, digits and
+    underscores; any path component that is the name, with or without an
+    extension, is denied. No file means no such names.
+    """
+    path = os.environ.get("AGENT_GUARD_PRIVATE_NAMES") or os.path.expanduser("~/.config/agent-guard/private-names")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return ()
+    return tuple(line.strip() for line in lines if re.fullmatch(r"[A-Za-z0-9_]+", line.strip()))
+
+
+_PRIVATE_NAMES = _private_names()
+_PRIVATE_LABEL = ("private local file",) if _PRIVATE_NAMES else ()
+
 _SSH_KEY = ere(r"(^|[ /=])\.ssh/id_[A-Za-z0-9_]+\b")
 _SSH_PUB = ere(r"\.ssh/id_[A-Za-z0-9_]+\.pub\b")
 _LABEL_TESTS = {
@@ -126,11 +147,12 @@ _LABEL_TESTS = {
     # The second branch is a cookie file named after a `cd` into the profile.
     "Chrome cookie database": ere(r"""Google/Chrome/[^/]+/(Network/)?Cookies(-journal)?([^A-Za-z0-9_.-]|$)"""
                                   r"""|Google/Chrome.*[[:space:]"'=]Cookies(-journal)?([^A-Za-z0-9_.-]|$)"""),
+    **{label: ere("|".join(_PRIVATE_NAMES)) for label in _PRIVATE_LABEL},
     "shell history": ere(r"""(^|[[:space:]/"'=<>(:])\.(zsh_history|zsh_sessions|bash_history|python_history"""
                          r"""|psql_history|node_repl_history)\b"""),
 }
 _STORE_LABELS = ("Codex credentials", "Slack session cache", "GitHub CLI credentials", "Chrome cookie database",
-                 "shell history")
+                 *_PRIVATE_LABEL, "shell history")
 _LABEL_ORDER = {
     CLAUDE: ("shell secrets file", "MCP credential config", "environment secrets file", "SSH private key",
              "GPG keyring", "OAuth tokens", "Gmail MCP credentials", "1Password read cache", "OAuth client secret",
@@ -352,6 +374,7 @@ _STORE_FILES = tuple((label, re.compile("(.*/)?" + pattern, re.S)) for label, pa
     ("Slack session cache", r"\.cache/slack-chrome(/.*)?"),
     ("GitHub CLI credentials", r"\.config/gh/hosts\.yml"),
     ("Chrome cookie database", r"Google/Chrome/[^/]+/(Network/)?Cookies(-journal)?"),
+    *((label, "(" + "|".join(_PRIVATE_NAMES) + r")(\.[A-Za-z0-9]+)?(/.*)?") for label in _PRIVATE_LABEL),
     ("shell history", "(" + "|".join(map(re.escape, _HISTORY_NAMES)) + r"|\.zsh_sessions(/.*)?)"),
 ))
 # Directories, relative to the home directory, whose content search would read one of those files.
@@ -455,7 +478,7 @@ def _scope_label(path: str, home_dir: str) -> str:
 
 _SENSITIVE_GLOB_PARTS = (".env", ".envrc", ".mcp.json", "mcp.json", ".zshenv-secrets", ".zsh_history",
                          ".zsh_sessions", ".gnupg", "id_", "credentials.json", "service-account", "tokens.json",
-                         "secret.json", "client_secret", "slack-chrome", *_HISTORY_NAMES[1:])
+                         "secret.json", "client_secret", "slack-chrome", *_PRIVATE_NAMES, *_HISTORY_NAMES[1:])
 
 
 def _bash_pwd(call: Call) -> str:

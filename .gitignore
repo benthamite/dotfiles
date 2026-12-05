@@ -81,3 +81,5 @@ codex/hooks/__pycache__
 # Local publication workflow; its source is not distributed.
 /.claude/skills/publish-dotfiles/
 /.codex/skills/publish-dotfiles/
+# Removed from history before publication (2026-12-05); kept locally.
+docs/plans/2026-11-28-paper-acquisition-jobs.md

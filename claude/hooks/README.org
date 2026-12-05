@@ -122,6 +122,13 @@ applicable =cd=, and then the hook working directory, while masking heredoc
 bodies to avoid treating quoted examples as commands. =ALLOW_DIRTY_REWRITE=1=
 is its explicit override.
 
+Since 2026-12-05 the sensitive-read guard also denies opening, copying or
+searching any path with a component named in the local, untracked file
+=~/.config/agent-guard/private-names= (one name per line, letters, digits and
+underscores; =AGENT_GUARD_PRIVATE_NAMES= names another file), under the label
+=private local file=. The names stay out of this repository; with no file the
+label does not exist. Tests use a synthetic name.
+
 The sensitive-read guard (=agent_guard.policies.sensitive_read=) denies content access to credential-bearing paths.
 It permits content-free metadata commands, quiet/count/name-only searches,
 existence tests, Git ignore/index queries, and auth-aware tools only within the

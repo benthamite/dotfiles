@@ -881,8 +881,11 @@ NAME and ARGS as in `use-package'."
 ;; version bundled with Emacs.
 (use-package org
   :ensure (:host github
-           :repo "bzg/org-mode"
-           :ref "release_9.8.10"
+           :repo "benthamite/org-mode"
+           ;; release_9.8.10 plus a local fix, not submitted upstream: the
+           ;; LaTeX preview preamble is built for the preview compiler.
+           ;; When moving to a new release, rebase the branch onto its tag.
+           :branch "fix/latex-preview-preamble-compiler"
            :depth nil
            :wait t)
   :demand t)

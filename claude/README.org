@@ -342,6 +342,13 @@ the links are ignored by Git. =bin/agent-send= runs the package's tool of the
 same name.
 
 
+The =rootclaim= skill (2026-12-05) runs the program in =~/repos/rootclaim= on
+one contested factual question: competing hypotheses, starting probabilities,
+web research, and each body of evidence weighed under each hypothesis. It then
+publishes the report as a Claude artifact unless told not to, and says how far
+to trust the headline number. Each run costs about $7 on Forethought's
+Anthropic key; asking for an analysis approves that one run.
+
 The =reorder-supplies= skill (2026-11-08, encrypted like =order-salads=)
 keeps a registry of Pablo's recurring consumables, with shop, exact listing and
 last quantities. It takes each reorder to the final payment step and hands

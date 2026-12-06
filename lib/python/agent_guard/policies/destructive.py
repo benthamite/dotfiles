@@ -18,6 +18,7 @@ import re
 from ..codex_payload import command_substitution, is_shell_tool, jq_text, tool_name
 from ..core import CODEX, Call, Result
 from ..ere import ere, grep, lines
+from ..inert_text import mask_inert_text
 
 _INTERPRETER = ere(r"(^|[ \t|;&(/])(eval|bash|sh|zsh|dash|ksh|xargs|ssh)([ \t]|$)")
 _HEREDOC_DELIMITER_STOPS = " \t\n;|&<>()"
@@ -151,6 +152,10 @@ _CLONE = ere(r"\b(git\s+clone|gh\s+repo\s+clone)\b")
 _ALLOW_CLONE = ere(r"(^|[[:space:]])ALLOW_CLONE=1([[:space:]]|$)")
 
 # (pattern, label, suggestion) in the hooks' order; the first match denies.
+# Not `git stash`: it takes every session's edits off disk (shared_checkout_git).
+_KEEP_WORK = ("Commit your own paths with ~/repos/dotfiles/bin/commit-own, or save them with 'git diff -- PATH > FILE' in "
+              "your scratch folder. To see another version, use 'git show REV:PATH' or a linked worktree under "
+              "~/repos/.worktrees.")
 _RULES = (
     (ere(r"\brm\s+(-[a-zA-Z]*[rR][a-zA-Z]*f|(-[a-zA-Z]*f[a-zA-Z]*[rR])|-rf|-fr)\b"),
      "rm -rf detected", "Use 'trash' instead of 'rm -rf' to allow recovery."),
@@ -161,11 +166,11 @@ _RULES = (
      "Only clone repositories the user has explicitly requested by URL or name. If this is a clone they asked for, "
      "prefix the command with ALLOW_CLONE=1. If it is not, ask them in chat first."),
     (ere(r"\bgit\s+reset\s+--hard\b"),
-     "git reset --hard detected", "This discards uncommitted changes irreversibly. Consider 'git stash' instead."),
+     "git reset --hard detected", "This discards uncommitted changes irreversibly, other sessions' included. " + _KEEP_WORK),
     (ere(r"\bgit\s+clean\s+.*-[a-zA-Z]*f"),
      "git clean -f detected", "This permanently deletes untracked files. Review 'git clean -n' first."),
     (ere(r"\bgit\s+checkout\s+--\s+\."),
-     "git checkout -- . detected", "This discards all unstaged changes. Consider 'git stash' instead."),
+     "git checkout -- . detected", "This discards all unstaged changes, other sessions' included. " + _KEEP_WORK),
     (ere(r"\bgit\s+branch\s+-D\b"),
      "git branch -D detected", "Force-deleting a branch can lose unmerged work. Use -d for safe delete."),
     (ere(r"\bgh\s+api\s+.*repos/.*visibility|gh\s+repo\s+edit\s+.*--visibility"),
@@ -210,7 +215,10 @@ def _matches(index: int, pattern, scan: str) -> bool:
 
 def destructive_reason(command: str) -> str:
     """The deny reason for COMMAND, or "" to allow."""
-    scan = mask_quoted(command) or command
+    # mask_quoted scans a command that names a shell anywhere raw, so text that
+    # is only staged, sent or searched for is dropped first. A script written
+    # with `cat > FILE` stays: the same command may run it.
+    scan = mask_quoted(mask_inert_text(command, "handoff")) or command
     for index, (pattern, label, suggestion) in enumerate(_RULES):
         if _matches(index, pattern, scan):
             return (f"BLOCKED: {label}.\n\n{suggestion}\n\n"

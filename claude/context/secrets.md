@@ -56,8 +56,11 @@ everything else including shapes it cannot place:
   afterwards is denied.
 - `item get|list … | jq <filter>` where the filter names only metadata keys
   (`id`, `title`, `category`, `vault`, `fields`, `label`, `purpose`, `type`,
-  `tags`, timestamps); `jq .`, `.fields[].value`, `to_entries` and `--fields`
-  are denied. Or redirect the JSON to a regular file.
+  `tags`, `state`, timestamps); `jq .`, `.fields[].value`, `to_entries` and `--fields`
+  are denied, and so are `urls`/`href` (a URL field has held a key). The denial
+  names the rejected key. Or redirect the JSON to a regular file.
+- `SUBCOMMAND --help`, `command -v op-automations` (not `which` or `type`), and
+  `account get … | jq` with only `.state`, `.type` or `.name`.
 - `document get … --out-file F`, `inject … --out-file F`; `item create|edit`
   without `--format`; `item delete`, `document create|edit|delete`, `vault
   create`; `whoami`, `vault|user|group list|get`, `vault user|group list`, `vault user grant|revoke`,
@@ -73,8 +76,9 @@ link opens for anyone holding it), `signin` (`--raw` prints a
 session token), `environment read`, `service-account create`, `connect …`,
 `events-api create`, brokers inside `bash -c '…'`/`eval`, a broker named
 anywhere in an interpreter program (a `python3 -` or `node` heredoc,
-`python3 -c`, `perl -e`…) unless it is a recognized pathlib document edit,
-since the guard cannot tell a string from a `subprocess` call; variable or
+`python3 -c`, `perl -e`…) unless it is a recognized pathlib document edit or a
+`python3 -` heredoc that provably runs nothing (`agent_guard/inert_python.py`);
+variable or
 `command -v` indirection, process substitution, and raw `op` in any spelling
 (Touch ID routing, next section). Reading a broker's *source* is fine: a
 broker path handed to a read-only text tool (`cat bin/op-automations`,

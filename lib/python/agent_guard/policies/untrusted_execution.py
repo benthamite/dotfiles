@@ -63,7 +63,7 @@ def decide(call: Call) -> Result:
     try:
         for context in contexts:
             if context.get("ambiguous"):
-                raise lib.Denied("a nested execution context cannot be classified")
+                raise lib.Denied("a nested execution context cannot be classified", lib.UNCLASSIFIED_ADVICE)
             command, cwd = context.get("cmd"), context.get("workdir")
             if not isinstance(command, str) or not isinstance(cwd, str) or not cwd:
                 raise HookFailure("context fields")

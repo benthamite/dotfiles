@@ -83,6 +83,6 @@ filter-repo and filter-branch hard-reset the working tree. The {count} uncommitt
 
 {dirty}
 
-Commit them, or stash with `git stash push -u`, then rerun the rewrite and `git stash pop` afterwards.
+Rewrite a fresh clone or copy of the repository in your scratch folder instead. To rewrite this one, first commit the changes that are yours with `~/repos/dotfiles/bin/commit-own commit -m MSG PATH...`; changes of another session must be committed by that session. Do not use `git stash`: it takes every session's edits off disk, and the rewrite also rewrites or drops the stash.
 
 If the changes really are disposable, prefix the command with ALLOW_DIRTY_REWRITE=1.""")

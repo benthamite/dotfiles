@@ -19,7 +19,8 @@ import shlex
 from ..codex_payload import command_substitution, jq_alternative, jq_raw, jq_text
 from ..core import CLAUDE, CODEX, Call, HookFailure, Result
 from ..ere import ere, grep, grep_only, sed
-from ..shell_text import mask_git_commit_messages, mask_heredoc_bodies
+from ..inert_text import mask_inert_text
+from ..shell_text import mask_git_commit_messages
 
 
 def tool_name(call: Call) -> str:
@@ -86,7 +87,8 @@ ENV_LOADER_CONTEXT = {
               "requested command."),
 }
 _HEREDOC_DETAIL = ("a program fed to an interpreter through a heredoc names this file and the guard cannot prove "
-                   "the program does not read it; write the program to a file and run that, or drop the mention")
+                   "the program does not read it; write the program to a file and run that, or drop the mention (for "
+                   "plain text with an unquoted delimiter and a substitution, quote the delimiter: <<'EOF')")
 _COMPOUND = {CLAUDE: "compound Bash command", CODEX: "compound shell command"}
 _CONTENTS = {CLAUDE: "Bash command appears", CODEX: "command appears"}
 
@@ -97,9 +99,14 @@ def _deny(runtime: str, label: str, detail: str) -> Result:
 
 # --- classification of command text ----------------------------------------------
 
+# Files that show which variables a project needs, with no values.
+_ENV_TEMPLATES = ("example", "template", "sample", "dist")
 _ENV_OP_TEMPLATE = (
-    (r"\.env(\.[A-Za-z0-9_-]+)*\.example$", "ENV_EXAMPLE_TEMPLATE", ""),
-    (r"\.env(\.[A-Za-z0-9_-]+)*\.example([^A-Za-z0-9_.])", r"ENV_EXAMPLE_TEMPLATE\2", "g"),
+    (rf"\.env(\.[A-Za-z0-9_-]+)*\.({'|'.join(_ENV_TEMPLATES)})$", "ENV_EXAMPLE_TEMPLATE", ""),
+    (rf"\.env(\.[A-Za-z0-9_-]+)*\.({'|'.join(_ENV_TEMPLATES)})([^A-Za-z0-9_.])", r"ENV_EXAMPLE_TEMPLATE\3", "g"),
+    # Settings of the agent (cache times, pinentry). gpg.conf can hold a passphrase.
+    (r"\.gnupg/gpg-agent\.conf$", "GPG_AGENT_CONF", ""),
+    (r"\.gnupg/gpg-agent\.conf([^A-Za-z0-9_./])", r"GPG_AGENT_CONF\1", "g"),
     (r"\.env\.op$", "ENV_OP_TEMPLATE", ""),
     (r"\.env\.op([^A-Za-z0-9_.])", r"ENV_OP_TEMPLATE\1", "g"),
 )
@@ -177,6 +184,20 @@ def label_for_text(runtime: str, text: str) -> str:
 
 
 # --- allowances ---------------------------------------------------------------------
+
+# ssh and scp open the key given with -i and never print it. Another word must
+# follow the key, or `$_` would name it for the next command.
+_SSH_IDENTITY = re.compile(
+    r"""((?:^|[;&|\n])[ \t]*(?:ssh|scp)(?:[ \t]+-o[ \t]*[A-Za-z]+=[A-Za-z0-9]+|[ \t]+-[pP][ \t]*[0-9]+|[ \t]+-[46ACNTqrtv]+)*"""
+    r"""[ \t]+-i[ \t]*)(?:"[A-Za-z0-9_./~${}-]+"|[A-Za-z0-9_./~${}-]+)(?=[ \t]+[A-Za-z0-9_./~@"'$-])""")
+_REDEFINES_COMMANDS = re.compile(r"\balias\b|\bfunction\b|\(\s*\)|\bPATH\+?=|\bhash\b")
+
+
+def mask_ssh_identity(command: str) -> str:
+    """COMMAND without the key paths that are the value of `ssh -i` or `scp -i`.
+    Any other mention of a key stays."""
+    return command if _REDEFINES_COMMANDS.search(command) else _SSH_IDENTITY.sub(r"\1SSH_IDENTITY", command)
+
 
 _ENV_SOURCE = ere(r"""(^|[[:space:]&;|(])(\.|source)[[:space:]]+[^&;|[:space:]]*\.env([.[:space:]"';&|)]|$)"""
                   r"""|(^|[[:space:]&;|(])(\.|source)[[:space:]]+[^&;|[:space:]]*\.envrc\b""")
@@ -344,12 +365,13 @@ _METADATA_COMMANDS = tuple(ere(p) for p in (
 
 def _check_command(runtime: str, command: str, home_dir: str) -> tuple[str, str, str]:
     """The Bash branch: (label, detail, "") for a denial, ("", "", context) otherwise."""
-    # Heredoc bodies fed to a data sink are data; a body fed to an interpreter
-    # stays in the scan because it may read the file.
-    label = label_for_text(runtime, mask_heredoc_bodies(command))
+    # Heredoc bodies fed to a data sink, printed text and search patterns are
+    # data; a body fed to an interpreter stays in the scan because it may read
+    # the file.
+    label = label_for_text(runtime, mask_ssh_identity(mask_inert_text(command)))
     if not label:
         return "", "", ""
-    if not label_for_text(runtime, mask_heredoc_bodies(command, "all")):
+    if not label_for_text(runtime, mask_inert_text(command, "all")):
         return label, _HEREDOC_DETAIL, ""
     if label == "shell secrets file" and is_safe_shell_export_classifier(command, home_dir):
         return "", "", ""
@@ -412,14 +434,14 @@ def _claude_read_label(path: str, home_dir: str) -> str:
     if _case(path, _glob("*", ".zshenv-secrets")):
         return "shell secrets file"
     # `.env.op` is the 1Password reference template (op:// references only).
-    if not _case(path, _glob("*", "/.env.op"), _glob("*", "/.env", "*", ".example")) and \
+    if not _case(path, _glob("*", "/.env.op"), *(_glob("*", "/.env", "*", "." + end) for end in _ENV_TEMPLATES)) and \
             _case(path, _glob("*", "/.env"), _glob("*", "/.env.", "*"), _glob("*", "/.envrc")):
         return "environment secrets file"
     for prefix in (home_dir, "/Users/pablostafforini"):
         if _case(path, _glob(prefix + "/.ssh/id_", "*")):
             return "SSH private key"
     for prefix in (home_dir, "/Users/pablostafforini"):
-        if _case(path, _glob(prefix + "/.gnupg/", "*")):
+        if path != prefix + "/.gnupg/gpg-agent.conf" and _case(path, _glob(prefix + "/.gnupg/", "*")):
             return "GPG keyring"
     for prefix in (home_dir, "/Users/pablostafforini"):
         if _case(path, _glob(prefix + "/.config/", "*", "/tokens.json")):
@@ -457,8 +479,9 @@ def _scope_label(path: str, home_dir: str) -> str:
     if _case(path, _glob("*", "/op-automations/cache"), _glob("*", "/op-automations/cache/", "*"),
              _glob("*", "/op-automations"), _glob("*", "/.local/state"), _glob("*", "/.local")):
         return "1Password read cache"
-    if _case(path, _glob(".env.op"), _glob("*", "/.env.op"), _glob(".env", "*", ".example"),
-             _glob("*", "/.env", "*", ".example")):
+    if _case(path, _glob(".env.op"), _glob("*", "/.env.op"),
+             *(_glob(start, "*", "." + end) for start in (".env",) for end in _ENV_TEMPLATES),
+             *(_glob("*", "/.env", "*", "." + end) for end in _ENV_TEMPLATES)):
         return ""
     if _case(path, _glob(".env"), _glob("*", "/.env"), _glob(".env.", "*"), _glob("*", "/.env.", "*"),
              _glob(".envrc"), _glob("*", "/.envrc")):

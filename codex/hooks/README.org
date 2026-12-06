@@ -27,12 +27,39 @@ the order the old registrations ran. The shell tools (=Bash=, =exec_command=,
 =functions.exec=, =functions.exec_command=) run =sensitive_read=, =secret_leak=,
 =ahrefs=, =github_write=, =destructive=, =walk_list=, =elpaca_rebuild=,
 =dirty_tree=, =launchagent=, =security_controls=, =time_machine=, =untrusted_execution=, =hookspath=,
-=retired_secrets=, =search_root=, =elisp_cookie= and finally =codex_wrap=; =apply_patch=, =Edit= and =Write=
+=retired_secrets=, =search_root=, =emacs_tree_traversal=, =elisp_cookie=, =shared_checkout_git=, =masked_failure=
+and finally =codex_wrap=; =apply_patch=, =Edit= and =Write=
 run =secret_leak=, =elpaca_dotfiles_edit=, =texi_edit=, =walk_list=,
 =launchagent=, =retired_secrets=, =elisp_cookie= (new =.el= files need a
 =lexical-binding= cookie; see =claude/hooks/README.org=) and =scheduled_job= (a
 reminder that never denies; see =codex/README.org=). A denial from any policy denies, with the
 reasons joined in chain order.
+
+A denied command that holds several commands ends with "No part of this command
+ran; re-run the other steps on their own." (=engine.NOTHING_RAN=, 2026-12-06).
+
+=shared_checkout_git= (2026-12-06) denies whole-tree git commands in a checkout
+that other sessions may share: =git commit -a=, =git add -A=, =-u= or =.=,
+=git stash= other than =list=, =show=, =create= and =store=, and =--autostash=.
+It judges the git commands a command runs, =sh -c= and substitutions included,
+in the directory that =cd= and =git -C= give them. Only repositories under
+=~/repos= count, without the linked worktrees under =~/repos/.worktrees=. =git
+add -A= with named paths stays allowed. The denial names =bin/commit-own=.
+
+=masked_failure= (2026-12-06) denies a check piped into an output filter whose
+success leads through =&&= to =git commit=, =git push= or =commit-own commit=
+(=pytest | tail -5 && git commit=), unless the command sets =pipefail= or reads
+=PIPESTATUS=. Its list of checks is in the module.
+
+Three shared modules read command text. =shell_grammar.py= finds the commands a
+command runs. =inert_text.py= masks text that is only data for =github_write=,
+=sensitive_read= and =destructive=: heredocs and literal =echo= or =printf= text
+that reach only readers such as =kill-ring-put= and =agent-send=, and =grep= and
+=sed -n= patterns. Text that can reach a shell, an interpreter or a file stays
+scanned, and so does a heredoc with an unquoted delimiter that holds a command
+substitution. =inert_python.py= lets a Python heredoc name a protected tool in
+a string when the program is in a closed language that cannot start a process,
+read a credential file or reach the network; its docstring gives the language.
 
 =agent_guard.codex_payload= and =agent_guard.codex_paths= are the engine's
 ports of =lib-codex-hook-json.sh= and =lib-codex-paths.sh=, which stay here for
@@ -177,7 +204,8 @@ including =--reveal=, share links without =--emails=, =signin=,
 non-expanding =echo=/=printf= documentation remain available. Interpreter
 source is never parsed as shell text: a Python heredoc naming a broker is
 denied unless the broker mode of =lib-python-heredoc.py= recognizes it as a
-pathlib document edit, and any other interpreter program naming a broker is denied.
+pathlib document edit or =inert_python.py= proves that it runs nothing, and any
+other interpreter program naming a broker is denied.
 The case table is =tests/test_op_policy.py=.
 
 The opaque-token heuristic no longer denies (intended difference 3 of

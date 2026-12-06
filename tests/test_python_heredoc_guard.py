@@ -228,9 +228,11 @@ class NativePythonHeredocGuardTests(unittest.TestCase):
         command = heredoc('from pathlib import Path\n# security and pbpaste are documented here\n'
                           'Path("docs/pass.md").write_text("pa" "ss", encoding="utf-8")')
         self.assert_hooks(command, "allow")
-        for suffix in (" | sh", " | head -3", " > out.txt"):
+        for suffix in (" | sh", " | head -3 | sh", " > out.txt"):
             with self.subTest(suffix=suffix):
                 self.assert_hooks(command.replace("<<'PY'", "<<'PY'" + suffix, 1), "deny")
+        # head only shows the output of a program that runs nothing (inert_python, 2026-12-06).
+        self.assert_hooks(command.replace("<<'PY'", "<<'PY' | head -3", 1), "allow")
 
     def test_original_incident_shape_and_minimal_pass_are_allowed(self):
         self.assert_hooks(heredoc("try:\n    raise ValueError\nexcept ValueError:\n    pass"), "allow")
@@ -431,9 +433,11 @@ PY"""
                             for command in commands)
         self.assertEqual(secret_leak._nested_commands(program), commands)
 
-    def test_safe_data_mentions_remain_conservatively_denied(self):
+    def test_data_mentions_pass_only_in_a_program_that_runs_nothing(self):
+        # Denied until 2026-12-06; agent_guard/inert_python.py now proves them inert.
         for body in ('print("pbpaste")', 'text = """first\nsecurity\nlast"""', '# pbpaste is a clipboard tool\npass'):
-            self.assert_hooks(heredoc(body), "deny")
+            self.assert_hooks(heredoc(body), "allow")
+            self.assert_hooks(heredoc("import os\n" + body), "deny")
 
     def test_unclassified_bibliography_program_denial_does_not_claim_execution(self):
         # Faithful minimal incident: prose plus a benign subprocess preflight
@@ -500,24 +504,23 @@ PY"""
         self.assertEqual(document.read_text(), "The tests pass.")
         self.assertEqual(json.loads(report.read_text()), {"preserved": True, "status": "The tests pass."})
 
-    def test_mapping_update_requires_bound_data_literal_dict_and_statement_context(self):
+    def test_mapping_update_of_unknown_objects_is_denied(self):
         prefix = 'from pathlib import Path\nimport json\nreport = {}\n'
         write = '\nPath("fixture.json").write_text(json.dumps(report) + "pbpaste")'
         calls = [
-            'report.update(status="pbpaste")', 'report.update({"status": "pbpaste"}, {})',
-            'report.update(report)', 'report.update({**report})',
             'report.update({"status": unknown()})', 'unknown.update({"status": "pbpaste"})',
-            'json.loads("{}").update({"status": "pbpaste"})',
             'report = unknown\nreport.update({"status": "pbpaste"})',
             'report.update = unknown\nreport.update({"status": "pbpaste"})',
-            'update = report.update\nupdate({"status": "pbpaste"})',
-            'result = report.update({"status": "pbpaste"})',
-            'report.update({"nested": report.update({"status": "pbpaste"})})',
         ]
         for call in calls:
             self.assert_hooks(heredoc(prefix + call + write), "deny")
-        # Mutating in-memory data alone must not satisfy the required write.
-        self.assert_hooks(heredoc(prefix + 'report.update({"status": "pbpaste"})'), "deny")
+        # In-memory data of known types runs nothing, whatever the call's shape
+        # (inert_python, 2026-12-06; denied until then).
+        for call in ('report.update(status="pbpaste")', 'report.update(report)', 'report.update({**report})',
+                     'json.loads("{}").update({"status": "pbpaste"})', 'update = report.update\nupdate({"a": "pbpaste"})',
+                     'result = report.update({"status": "pbpaste"})'):
+            self.assert_hooks(heredoc(prefix + call + write), "allow")
+        self.assert_hooks(heredoc(prefix + 'report.update({"status": "pbpaste"})'), "allow")
 
     def test_document_exception_rejects_unknown_calls_bindings_and_execution(self):
         safe = 'from pathlib import Path\nPath("fixture.md").write_text("pbpaste")'
@@ -526,7 +529,7 @@ PY"""
             safe + '\nunknown()', safe + '\nimport subprocess',
             safe + '\nimport os\nos.system("\\x70bpaste")',
             'from pathlib import Path\nPath = arbitrary\nPath("fixture.md").write_text("pbpaste")',
-            'from pathlib import Path as P\nP("fixture.md").write_text("pbpaste")',
+            'from pathlib import Path as P\nP("fixture.sh").write_text("pbpaste")',
             'from pathlib import *\nPath("fixture.md").write_text("pbpaste")',
             'from pathlib import Path\np=Path("fixture.md")\nf=p.write_text\nf("pbpaste")',
             'import json\nfrom pathlib import Path\njson.loads = eval\nPath("fixture.md").write_text(json.loads("pbpaste"))',

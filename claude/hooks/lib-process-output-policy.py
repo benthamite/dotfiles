@@ -20,6 +20,9 @@ SPEC.loader.exec_module(TOKENS)
 SHELLS = TOKENS.SHELLS | {"fish"}
 FIELDS = set("pid ppid pgid pgrp sess sid uid euid ruid gid egid rgid user ruser group rgroup comm ucomm etime etimes time cputime cpu pcpu pmem %cpu %mem rss vsz vsize state stat tty tt tname nice ni pri flags f start started lstart wchan jobc nlwp thcount".split())
 RELEVANT = re.compile(r"(?<![\w-])(?:ps|pgrep)(?![\w-])|psutil|/proc/[^\s]+/(?:cmdline|environ)")
+# Programs that read a quoted heredoc as text. The last three are agent_guard's
+# HANDOFF_SINKS (lib/python/agent_guard/shell_text.py); keep them in step.
+DATA_READERS = {"cat", "tee", "sed", "grep", "rg", "copy-slack-draft", "kill-ring-put", "agent-send"}
 INTERPRETERS = {"node", "nodejs", "perl", "ruby", "awk", "osascript"}
 # Python modules that can neither start a process nor evaluate text. A program
 # importing only these, with no dynamic builtins, cannot run a string literal.
@@ -380,7 +383,7 @@ def classify(source, depth=0):
         head = unwrap(TOKENS._split_simple(TOKENS._tokenize(prefix))[-1][-1].words)
         base = Path(head[0].text).name if head else ""
         if base in SHELLS: classify(body, depth + 1)
-        elif not match[1] or base not in {"cat", "tee", "sed", "grep", "rg"}:
+        elif not match[1] or base not in DATA_READERS:
             inspected = body
             if (match[1] and re.fullmatch(r"python[0-9.]*", base)
                     and [word.text for word in head[1:]] in ([], ["-"])):

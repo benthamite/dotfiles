@@ -27,13 +27,13 @@ from collections import Counter
 
 import secret_index
 
-from .. import classifiers, url_heuristic
+from .. import classifiers, inert_python, url_heuristic
 from ..codex_paths import codex_patch_content_for_scan
 from ..codex_payload import (command_substitution, jq_alternative, jq_raw, jq_text, literal_exec_wrapper,
                              nested_exec_contexts)
 from ..core import CODEX, CODEX_SHELL_TOOLS, Call, HookFailure, Result
 from ..ere import grep, sed
-from ..shell_text import _SINKS, mask_heredoc_bodies
+from ..shell_text import _SINKS, live_sink_bodies, mask_heredoc_bodies
 
 # --- grep -E, sed -E and awk as the hook ran them ------------------------------
 
@@ -220,6 +220,9 @@ def op_command_denial(command: str) -> str | None:
         return _INTERPRETER_BROKER
     if status != 0:
         projected = command
+    if any(grep("op-automations|op-desktop", body) for body in live_sink_bodies(projected)):
+        return ("a 1Password broker is named in a heredoc whose delimiter is not quoted and which holds a command "
+                "substitution, so the shell may run it and the reader print its output; quote the delimiter (<<'EOF')")
     shell_text = mask_heredoc_bodies(projected, "nonshell")
     body_lines = _added_lines(shell_text, mask_heredoc_bodies(projected))
     if (any(grep("op-automations|op-desktop", line) for line in body_lines)
@@ -586,6 +589,19 @@ def contains_raw_shell_op_command(raw: str) -> bool:
             or grep(r"\$\([[:space:]]*command[[:space:]]+-v[[:space:]]+op[[:space:]]*\)", scan))
 
 
+_RUNS_SCRIPTS = (r"""(^|[[:space:];&|(`/'"])(bash|sh|zsh|dash|ksh|fish|source|eval|xargs|env|exec|chmod|open|osascript)"""
+                 r"""([[:space:];&|)`'"]|$)|(^|[;&|(][[:space:]]*)(\.[[:space:]]|[^[:space:]]*/)""")
+
+
+def raw_op_scan(command: str) -> str:
+    """COMMAND without the heredoc bodies in which `op` is only text: an
+    identifier at the start of a line of a file written with `cat` was read
+    as the 1Password CLI. When another part of the command could run the file,
+    only the bodies of the hand-off helpers are dropped."""
+    outside = mask_heredoc_bodies(command, "all")
+    return mask_heredoc_bodies(command, "handoff" if grep(_RUNS_SCRIPTS, outside) else "sinks")
+
+
 # Claude's hook also caught `op` as the cmd of a quoted JavaScript exec object.
 _CMD_FIELD_OP = (r"""cmd[[:space:]]*:[[:space:]]*["'`][[:space:]]*((command|env|xargs|sudo|timeout)[[:space:]]+|"""
                  rf"""(bash|sh|zsh|dash|ksh)[[:space:]]+-l?c[[:space:]]+["'])?{_OP_BIN}([[:space:]]+|["'`])""")
@@ -668,7 +684,16 @@ def _deny_op_reveal_output(tool: str) -> Result:
         "`X=$(op-automations read REF)` for a non-printing command, or write it to a mode-0600 file.")
 
 
-def _deny_secret_output_command(tool: str, issue: str) -> Result:
+def _protected_mention(command: str) -> str:
+    """Which protected word COMMAND holds and where, for the denial: never the
+    text around it, which could be a secret."""
+    for number, line in enumerate(command.split("\n"), 1):
+        if match := inert_python.PROTECTED.search(line):
+            return f"It matched the word `{match.group()}`" + (f" on line {number}" if "\n" in command else "") + ". "
+    return ""
+
+
+def _deny_secret_output_command(tool: str, issue: str, command: str) -> Result:
     if issue == "glob":
         return Result.deny(
             "BLOCKED: " + tool + " runs a program named by a glob (`*`, `?` or `[...]` in a command position), "
@@ -677,12 +702,20 @@ def _deny_secret_output_command(tool: str, issue: str) -> Result:
             "including after wrappers such as `env`, `xargs` or `find -exec`, and inside `bash -c` or `eval` strings.")
     return Result.deny(
         "BLOCKED: " + tool + " cannot be classified as safe from secret-printing credential or clipboard commands."
-        "\n\nThis guard denies executable protected tool names and unclassified interpreter programs containing "
-        "those names, including prose strings. A denial does not establish that a credential command was invoked. "
-        "Only recognized inert mentions and the closed Python document-edit language are exempt.\n\nAgent shell "
+        "\n\n" + _protected_mention(command) + "This guard denies executable protected tool names and "
+        "unclassified interpreter programs containing those names, including prose strings. A denial does not "
+        "establish that a credential command was invoked. " + _python_route(command) + "\n\nIf the word is only text, "
+        "write the file with the Write or Edit tool, or put the program in a file with Write and run it by path."
+        "\n\nAgent shell "
         "commands may not call `security` or `pbpaste`, whose output is the secret itself; wrappers, nested shells, "
         "pipes, and redirects are not trusted containment. Epoch secrets live in 1Password: use "
         "`op-automations`/`op-desktop` in one of the allowed non-printing shapes.")
+
+
+def _python_route(command: str) -> str:
+    reason = inert_python.refusal(command)
+    return ("Only recognized inert mentions and inline Python that provably runs nothing are exempt"
+            + (f"; this program is not, because {reason}." if reason else "."))
 
 
 def _deny_process_output(reason: str) -> Result:
@@ -830,6 +863,7 @@ def decide(call: Call) -> Result:
 def _shell_allowlist(tool: str, content: str, nested: list[str] | None, literal: bool, codex: bool) -> Result | None:
     """The hook's shell-command denials, or None to continue. NESTED is the
     literal command list of a Codex functions.exec program, else None."""
+    command = content
     sources = [content] if nested is None else nested
     for source in sources:
         reason = process_output_denial(source)
@@ -840,29 +874,36 @@ def _shell_allowlist(tool: str, content: str, nested: list[str] | None, literal:
         if reason is not None:
             return _deny_function_body(reason)
 
+    # Below, a command is judged without an inline Python program that provably
+    # runs nothing (inert_python). Known values and secret shapes are still
+    # looked for in the whole of it (decide).
+    if nested is None:
+        content = inert_python.blank_inert_program(content)
+    blanked = [inert_python.blank_inert_program(source) if literal else source for source in nested or ()]
+
     document_edits = nested is None or literal
     if nested is None or (not literal and _program_can_run_commands(content)):
         issue = secret_output_issue(content, document_edits=document_edits)
         if issue is not None:
-            return _deny_secret_output_command(tool, issue)
-    for source in nested or ():
-        issue = secret_output_issue(source, document_edits=document_edits)
+            return _deny_secret_output_command(tool, issue, command)
+    for source, judged in zip(nested or (), blanked):
+        issue = secret_output_issue(judged, document_edits=document_edits)
         if issue is not None:
-            return _deny_secret_output_command(tool, issue)
+            return _deny_secret_output_command(tool, issue, source)
 
     if nested is None:
         reason = op_command_denial(content)
         if reason is not None:
             return _deny_op_secret_output(tool, reason)
-        if contains_normalized_raw_op(content):
+        if contains_normalized_raw_op(raw_op_scan(content)):
             return _deny_raw_op_command(tool)
     else:
         residual = content
-        for source in nested:
-            reason = op_policy_denial(source)
+        for source, judged in zip(nested, blanked):
+            reason = op_policy_denial(judged)
             if reason is not None:
                 return _deny_op_secret_output(tool, reason)
-            if contains_normalized_raw_op(source):
+            if contains_normalized_raw_op(raw_op_scan(judged)):
                 return _deny_raw_op_command(tool)
             residual = residual.replace(source, "")
         if grep("op-automations|op-desktop|OP_RUN_NO_MASKING", sed(residual, _STRIP_QUOTES)):
@@ -871,7 +912,8 @@ def _shell_allowlist(tool: str, content: str, nested: list[str] | None, literal:
     if any(contains_op_reveal_output(source) for source in [content, *(nested or ())]):
         return _deny_op_reveal_output(tool)
     if ((not codex and grep(_CMD_FIELD_OP, content))
-            or any(contains_raw_shell_op_command(source) for source in [content, *(nested or ())])):
+            or any(contains_raw_shell_op_command(source)
+                   for source in [raw_op_scan(content) if nested is None else content, *map(raw_op_scan, blanked)])):
         return _deny_raw_op_command(tool)
     if (grep(r"^\s*op\s+item\s+get\b", content, echo=True) and grep(_REVEAL, content, echo=True)
             and not grep(r"[|>]", content, echo=True)):

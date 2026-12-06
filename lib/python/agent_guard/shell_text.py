@@ -23,9 +23,14 @@ BASH_SPACE = ("\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006
 # (or with re.MULTILINE anchors), never across a newline.
 GREP_SPACE = BASH_SPACE.replace("\n", "")
 
-_SINKS = frozenset(
+# Helpers that hand the text on their standard input to Pablo or to another
+# session: they never run it and write it to no file. bin/agent-send (2026-12-06)
+# is the documented call of the message-agent-session skill.
+HANDOFF_SINKS = frozenset("copy-slack-draft kill-ring-put agent-send".split())
+_HANDOFF = frozenset(name.encode() for name in HANDOFF_SINKS)
+_SINKS = _HANDOFF | frozenset(
     b"cat tee git gh head tail wc sort uniq grep rg diff cmp tr cut fold less more md5 md5sum "
-    b"shasum sha256sum column nl paste copy-slack-draft kill-ring-put".split())
+    b"shasum sha256sum column nl paste".split())
 _PREFIX_WORDS = frozenset(b"command env sudo timeout nice exec nohup time builtin".split())
 _NONSHELL = re.compile(
     rb"(python[0-9.]*|node|nodejs|deno|bun|ruby|perl|php|osascript|emacs|emacsclient|sqlite3|psql|mysql"
@@ -42,6 +47,8 @@ _COMMIT_MESSAGE = re.compile(
     rb"(\bcommit\b[^;&|\n]*?\s(?:-[a-zA-Z]*m|--message)(?:=|\s+))"
     rb"(?:'[^'`]*'|\"(?:[^\"`\\$]|\\.|\$(?!\())*\")")
 _SUBST = re.compile(rb"[(`]")
+# A substitution the shell runs while it expands an unquoted heredoc body.
+_LIVE_SUBST = re.compile(rb"(?<!\\)(?:\\\\)*(?:`|\$\()")
 
 
 def _encode(text: str) -> bytes:
@@ -123,18 +130,40 @@ def _maskable(prefix: bytes, suffix: bytes, mode: str) -> bool:
         return False
     if mode == "network":
         return bool(_NETWORK_PREFIX.fullmatch(prefix) and _BLANK.fullmatch(suffix))
-    return program in _SINKS
+    return program in (_HANDOFF if mode == "handoff" else _SINKS)
 
 
-def mask_heredoc_bodies(command: str, mode: str = "sinks") -> str:
+def live_sink_bodies(command: str) -> list[str]:
+    """The unquoted heredoc bodies a data sink reads that hold a substitution
+    the shell runs, whose output the sink then prints or passes on."""
+    bodies: list[bytes] = []
+    mask_heredoc_bodies(command, live_bodies=bodies)
+    return [_decode(body) for body in bodies]
+
+
+def mask_heredoc_bodies(command: str, mode: str = "sinks", live_bodies: list[bytes] | None = None) -> str:
     """Drop heredoc bodies the guard can prove are inert data.
 
     Modes as documented in lib-heredoc.sh: "sinks" (default), "all",
-    "nonshell" and "network".
+    "nonshell" and "network"; "handoff" is "sinks" for HANDOFF_SINKS alone.
+
+    Intended difference, stricter than the hook (2026-12-06): with an unquoted
+    delimiter the shell runs the substitutions in the body, so a body that a
+    sink reads is kept when it holds one. `cat <<EOF` with a credential read
+    in `$(...)` used to pass. LIVE_BODIES, if given, collects those bodies.
     """
     lines = (_encode(command) + b"\n").split(b"\n")[:-1]
     out: list[bytes] = []
-    queue: list[list] = []          # [terminator, strip_tabs, drop, identity]
+    queue: list[list] = []          # [terminator, strip_tabs, drop, identity, live]
+    held: list[bytes] = []          # the dropped lines of a body that may hold a live substitution
+
+    def release() -> None:
+        if _LIVE_SUBST.search(b"\n".join(held)):
+            out.extend(held)
+            if live_bodies is not None:
+                live_bodies.append(b"\n".join(held))
+        held.clear()
+
     in_sq = in_dq = False
     sequence = 0
     last_nonempty = 0
@@ -145,12 +174,13 @@ def mask_heredoc_bodies(command: str, mode: str = "sinks") -> str:
         if mode == "network" and not _BLANK.fullmatch(line):
             last_nonempty = nr
         if queue:
-            term, strip, drop, identity = queue[0]
+            term, strip, drop, identity, live = queue[0]
             t = line.lstrip(b"\t") if strip else line
             if t == term:
                 if mode == "network" and drop:
                     terminal_end, terminal_id = nr, identity
                 queue.pop(0)
+                release()
                 if mode != "network":
                     out.append(line)
             elif mode == "network":
@@ -158,6 +188,8 @@ def mask_heredoc_bodies(command: str, mode: str = "sinks") -> str:
                     masked[nr] = identity
             elif not drop:
                 out.append(line)
+            elif live:
+                held.append(line)
             continue
         if mode != "network":
             out.append(line)
@@ -208,10 +240,13 @@ def mask_heredoc_bodies(command: str, mode: str = "sinks") -> str:
                 previous = lines[nr - 2] if nr > 1 else b""
                 drop = _maskable(line[:j], rest[consumed:], mode) and (
                     mode != "network" or (quoted and not previous.endswith(b"\\")))
-                queue.append([word, strip, drop, sequence])
+                live = (drop and not quoted and mode in ("sinks", "handoff", "nonshell")
+                        and _maskable(line[:j], rest[consumed:], "sinks"))
+                queue.append([word, strip, drop, sequence, live])
                 j += 2 + (len(rest0) - len(rest)) + consumed
                 continue
             j += 1
+    release()
     if mode == "network":
         out = [line for nr, line in enumerate(lines, 1)
                if not (terminal_id and terminal_end == last_nonempty and masked.get(nr) == terminal_id)]

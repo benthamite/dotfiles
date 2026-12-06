@@ -54,6 +54,8 @@ The decision rule in =AGENTS.md= changed on 2026-12-06, with Pablo's approval: o
 
 An edit to an =.el= file does not reload its package into the running Emacs. The hook that did so, =load-elisp-after-edit.sh=, was retired on 2026-12-06 and does nothing; it stays registered only because Codex trusts hooks by their position in =hooks.json=. Packages are reloaded after a commit, through =elpaca-rebuild-wait= and =elisp-live-verify=.
 
+Two guards were added on 2026-12-06: =shared_checkout_git= refuses git commands that take other sessions' uncommitted work in a shared checkout, and =masked_failure= refuses a commit or push chained to a check whose failure a pipe hides. The guards also stopped reading text that a command only carries as a command. Details: [[file:hooks/README.org][hook contracts]].
+
 Two operating rules added on 2026-10-27 (mirrored from =claude/CLAUDE.md=): an agent must name and get approval for any edit that reverses an agreed rule or decision in a governing document, and a rule that leaves a whole category unable to qualify is raised, not used to prune. Origin: this setup's Codex session replaced the per-platform noise thresholds with one 2% value without telling Pablo.
 
 Two operating rules gained a clause each on 2026-11-29 (mirrored from =claude/CLAUDE.md=): a proposed fix names any earlier fix of the same symptom and says why it did not hold, and an option that an earlier decision of Pablo's rules out is listed with that decision in the decision list, never dropped silently. The origin is in =claude/README.org=.

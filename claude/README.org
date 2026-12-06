@@ -287,6 +287,8 @@ entry was recovered into the tracked file on 2026-10-01 for this reason). On
 2026-12-06 Pablo approved entries for deploys of his own projects, repository
 creation under his own account, and read-only SSH to his own servers.
 
+Two guards were added on 2026-12-06: =shared_checkout_git= refuses git commands that take other sessions' uncommitted work in a shared checkout, and =masked_failure= refuses a commit or push chained to a check whose failure a pipe hides. The guards also stopped reading text that a command only carries as a command. Details: [[file:hooks/README.org][hook contracts]].
+
 The secret guard inspects replacement text and notebook cell source as well
 as whole-file writes. Security-hook bootstrap and unexpected runtime failures
 block with exit code 2; the [[file:hooks/README.org][hook contracts]] describe the covered guards.

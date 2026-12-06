@@ -11,6 +11,7 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib/python"))
 
+from agent_guard import shell_grammar  # noqa: E402
 from agent_guard.core import CLAUDE, CODEX, Call, HookFailure  # noqa: E402
 from agent_guard.policies import github_write  # noqa: E402
 
@@ -317,9 +318,9 @@ class CompoundCommandTests(RepositoryFixtures):
         for interpreter in ("sh", "bash", "zsh", "python3", "eval", "xargs sh -c"):
             with self.subTest(interpreter=interpreter):
                 self.assertDenied(f"printf 'x && git push\\n' | {interpreter}", self.WHOLE, cwd=self.allowed)
-        self.assertFalse(github_write._text_only(github_write.Segment(["printf 'git push' > run.sh"], None)))
-        self.assertTrue(github_write._text_only(github_write.Segment(["printf 'git push' 2>&1", "kill-ring-put"], None)))
-        self.assertFalse(github_write._text_only(github_write.Segment(["printf -v X 'git push'"], None)))
+        self.assertFalse(shell_grammar._text_only(shell_grammar.Segment(["printf 'git push' > run.sh"], None)))
+        self.assertTrue(shell_grammar._text_only(shell_grammar.Segment(["printf 'git push' 2>&1", "kill-ring-put"], None)))
+        self.assertFalse(shell_grammar._text_only(shell_grammar.Segment(["printf -v X 'git push'"], None)))
 
     def test_heredoc_commit_message_chained_with_a_push(self):
         # Claude Code's default commit shape; denied whole until 2026-12-06.
@@ -429,7 +430,7 @@ class CompoundCommandTests(RepositoryFixtures):
                 self.assertIn("git -C /abs/path push", text)
 
     def test_shell_segments(self):
-        split = github_write.shell_segments
+        split = shell_grammar.shell_segments
         self.assertEqual([(s.stages, s.connector, s.heredoc) for s in
                           split("git commit -m \"$(cat <<'EOF'\na && b | c\nEOF\n)\" && git push")],
                          [(["git commit -m COMMIT_MESSAGE"], "&&", True), (["git push"], None, False)])
@@ -560,6 +561,48 @@ class PushParsingTests(RepositoryFixtures):
         self.assertDenied("git push nonexistent master", "git push has no unambiguous repository target",
                           cwd=self.allowed)
 
+    def test_publish_only_repository_is_not_pushed_around_its_workflow(self):
+        # The GitHub URL passed every guard, and --no-verify skipped the
+        # pre-push hook that enforces the publish workflow (2026-12-06).
+        label = "git push in a repository that publishes only through its publish workflow"
+        url = f"https://github.com/{self.OTHER}.git"
+
+        def config(*arguments):
+            subprocess.run(["git", "-C", self.other, *arguments], check=True)
+        config("config", "remote.origin.pushurl", "dotfiles-blocked::origin")
+        self.addCleanup(config, "config", "--unset", "remote.origin.pushurl")
+        config("remote", "add", "second", url)
+        self.addCleanup(config, "remote", "remove", "second")
+        for command, cwd in ((f"git push --no-verify {url} HEAD:master", self.other),
+                             (f"git push {url} HEAD:master", self.other), (f"git push {url.removesuffix('.git')}", self.other),
+                             (f"git push git@github.com:{self.OTHER}.git master", self.other),
+                             (f"git push https://github.com/{self.OTHER.upper()}.git", self.other),
+                             (f"git -C {self.other} push --no-verify {url} HEAD:x", self.plain),
+                             (f"cd {self.other} && git push --no-verify {url} HEAD:master", self.plain),
+                             (f"git status && git push {url} HEAD:master", self.other),
+                             (f"sh -c 'git push --no-verify {url} HEAD:master'", self.other),
+                             (f"git -c remote.origin.pushurl={url} push origin master", self.other),
+                             ("git push second master", self.other)):
+            with self.subTest(command=command):
+                self.assertDenied(command, label, cwd=cwd)
+        # With the directory unknown, ~/repos/dotfiles stands in for it.
+        home = os.path.join(self.plain, "home")
+        os.makedirs(home + "/repos")
+        os.symlink(self.other, home + "/repos/dotfiles")
+        for command in (f'cd "$X" && git push --no-verify {url} HEAD:master', f'git -C "$X" push {url} HEAD:master'):
+            for runtime in (CLAUDE, CODEX):
+                with self.subTest(command=command, runtime=runtime):
+                    payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.plain}
+                    result = github_write.decide(Call.from_payload(runtime, payload, dict(os.environ, HOME=home)))
+                    self.assertIn(label, result.reason)
+        # Another repository's URL from here, and this URL from a checkout that is not publish-only, are unaffected.
+        for command, cwd in ((f"git push https://github.com/{self.ALLOWED}.git HEAD:x", self.other),
+                             (f"git push https://github.com/{self.ALLOWED}.git HEAD:x", self.allowed),
+                             ("git push origin master", self.allowed), (f"git push --dry-run {url} HEAD:x", self.other),
+                             ("bin/dotfiles-publish publish", self.other)):
+            with self.subTest(command=command):
+                self.assertEqual(self.decide(command, cwd).decision, "allow")
+
 
 class HiddenCommandTests(RepositoryFixtures):
     """A write hidden in a substitution, an `sh -c` string, eval, xargs or text
@@ -624,7 +667,7 @@ class HiddenCommandTests(RepositoryFixtures):
             self.assertAllowed(command, cwd=self.foreign)
 
     def test_hidden_commands(self):
-        hidden = github_write.hidden_commands
+        hidden = shell_grammar.hidden_commands
         self.assertEqual(hidden('a "$(b c)" `d` <(e) "${X:-$(f)}"'), ["b c", "d", "e", "f"])
         self.assertEqual(hidden("sh -c 'a; b' x"), ["a; b", "x"])
         self.assertEqual(hidden("printf 'a\\nb' | bash"), ["a\nb"])
@@ -632,7 +675,7 @@ class HiddenCommandTests(RepositoryFixtures):
         self.assertEqual(hidden("bash <<'EOF'\nx $(y)\nEOF"), ["x $(y)\n"])
         self.assertEqual(hidden("grep '$(a)' \"\\$(b)\" # $(c)"), [])
         for command in ("a 'b", 'a "$(b', "a `b", "env -C /x b", "cat <<EOF"):
-            with self.subTest(command=command), self.assertRaises(github_write._Unparsed):
+            with self.subTest(command=command), self.assertRaises(shell_grammar._Unparsed):
                 hidden(command)
 
 

@@ -67,6 +67,13 @@ ALLOW = [
     "op-automations @tlon cache read op://Automation/X/credential | pbcopy",
     "op-automations @forethought read op://Automation/X/credential > /tmp/token.txt",
     "op-automations @personal cache forget op://Automation/X/credential",
+    # help, account state and the broker's own path
+    "op-automations run --help", "op-desktop item get --help", "op-automations @personal item --help",
+    "command -v op-automations", "command -v op-desktop && ls",
+    "op-desktop account get --format=json | jq -r .state",
+    "op-desktop account get --account x --format=json | jq '{state, type, name}'",
+    "op-desktop item list --format=json | jq '.[] | {id, state}'",
+    "op-desktop item get abc --format=json | jq '{title, labels: [.fields[].label]}'",
     # item output limited to metadata
     "op-desktop item list --format=json | jq '[.[] | {id,title}]'",
     "op-desktop item get abc --format=json | jq '[.fields[] | {label,purpose,type}]'",
@@ -132,6 +139,19 @@ ALLOW = [
 ]
 
 DENY = [
+    "op-automations run --help -- env", "op-automations read op://a/b/c --help", "op-automations cache read --help",
+    "op-automations --format json read --help", "op-desktop item get abc --help --reveal",
+    "which op-automations", "type op-desktop", "$(command -v op-automations) read op://a/b/c",
+    "command -v op-automations | xargs -I{} {} read op://a/b/c", "command op-automations read op://a/b/c",
+    "op-desktop account get --format=json", "op-desktop account get --format=json | jq .",
+    "op-desktop account get --format=json | jq '.state, .'", "op-desktop account get --format=json | jq .state --args .",
+    # a URL field has held a key (docs/secret-guard.md, 08-20)
+    "op-desktop item list --format=json | jq '.[].urls'", "op-desktop item get a --format=json | jq '.urls[].href'",
+    "op-desktop item get a --format=json | jq .additional_information",
+    # a renamed output may hold only a plain metadata value
+    "op-desktop item get a --format=json | jq '{title, x: .}'", "op-desktop item get a --format=json | jq '{title, x: .fields}'",
+    "op-desktop item get a --format=json | jq '{title, x: .fields[]}'",
+    "op-desktop item get a --format=json | jq '{title, x: .fields[].totp}'",
     # bare or effectively bare reads
     "op-automations read op://Automations/Example/credential",
     "op-automations read op://Automations/Example/credential 2>/dev/null",

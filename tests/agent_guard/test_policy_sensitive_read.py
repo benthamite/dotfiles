@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import sys
 import tempfile
@@ -9,14 +10,30 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib/python"))
 
-# Private names come from a local file read at import; give the module a synthetic one.
-_NAMES = tempfile.NamedTemporaryFile("w", suffix=".private-names", delete=False)
-_NAMES.write("# comment\nSyntheticVault\nnot a name\n")
-_NAMES.close()
-os.environ["AGENT_GUARD_PRIVATE_NAMES"] = _NAMES.name
-
+import agent_guard.policies  # noqa: E402
 from agent_guard.core import Call, HookFailure  # noqa: E402
-from agent_guard.policies import sensitive_read  # noqa: E402
+
+
+def _policy_with_synthetic_names():
+    """A copy of the policy that read a synthetic private-names file.
+
+    The module reads the file when it is imported, and in a run of the whole
+    suite another test module has already imported it with the real file (or
+    none), so setting the variable and importing it here came too late: the
+    private-name cases passed alone and failed in bin/test-guards (2026-12-06).
+    The copy has its own module name, so the shared one is left alone."""
+    path = Path(agent_guard.policies.__file__).with_name("sensitive_read.py")
+    spec = importlib.util.spec_from_file_location("agent_guard.policies.sensitive_read_synthetic", path)
+    module = importlib.util.module_from_spec(spec)
+    with tempfile.TemporaryDirectory() as directory:
+        names = Path(directory) / "private-names"
+        names.write_text("# comment\nSyntheticVault\nnot a name\n")
+        with mock.patch.dict(os.environ, AGENT_GUARD_PRIVATE_NAMES=str(names)):
+            spec.loader.exec_module(module)
+    return module
+
+
+sensitive_read = _policy_with_synthetic_names()
 
 HOME = "/Users/tester"
 ENV = {"HOME": HOME, "PWD": "/"}
@@ -342,7 +359,7 @@ class FailureTests(unittest.TestCase):
     trap did (or, where the shell swallowed the failure and allowed, stricter)."""
 
     def test_helper_failures_propagate(self):
-        for helper in ("mask_heredoc_bodies", "mask_git_commit_messages", "sed", "grep"):
+        for helper in ("mask_inert_text", "mask_git_commit_messages", "sed", "grep"):
             with self.subTest(helper=helper), mock.patch.object(sensitive_read, helper, side_effect=RuntimeError):
                 with self.assertRaises(RuntimeError):
                     bash("claude", "cat notes.txt")
@@ -362,7 +379,8 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(reasons, ["BLOCKED: sensitive read: environment secrets file — a program fed to an "
                                    "interpreter through a heredoc names this file and the guard cannot prove the "
                                    "program does not read it; write the program to a file and run that, or drop the "
-                                   "mention."])
+                                   "mention (for plain text with an unquoted delimiter and a substitution, quote the "
+                                   "delimiter: <<'EOF')."])
 
     def test_other_reasons_and_context_match_hook(self):
         for command in ("cat .env", "ls .env | x", "source .env && make", "ls"):

@@ -43,7 +43,9 @@ WRAPPER_VALUES = {
 MANAGER_VALUES = {"--prefix", "--cache", "--userconfig", "--registry", "--dir", "-C", "--cwd", "--directory", "--project", "--package", "-p"}
 READERS = {"cat", "head", "tail", "wc", "ls", "stat", "file", "readlink", "pwd", "grep", "rg", "ripgrep", "echo", "printf", "true", "false"}
 # Commands whose quoted heredoc is data or a non-shell program (commit messages, PR bodies, scripts).
-HEREDOC_CONSUMERS = READERS | {"tee", "node", "ruby", "perl", "jq", "git", "gh"}
+# The last three are agent_guard's HANDOFF_SINKS (lib/python/agent_guard/shell_text.py).
+HEREDOC_CONSUMERS = READERS | {"tee", "node", "ruby", "perl", "jq", "git", "gh",
+                               "copy-slack-draft", "kill-ring-put", "agent-send"}
 INTERPRETERS = SHELLS | {"node", "nodejs", "ruby", "perl", "source", ".", "eval"}
 CODE_ENV = {"PATH", "PYTHONPATH", "NODE_PATH", "NODE_OPTIONS", "BASH_ENV", "ENV", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"}
 
@@ -96,6 +98,15 @@ DIRECTORY_ADVICE = (". If this is trusted host execution, rewrite it in one of t
 PARSE_ADVICE = (". If this is trusted host execution, make it parseable: balance its quotes, or pass text in a file "
                 "or in a quoted-delimiter heredoc (<<'EOF' ending its line) read by a data command such as cat, "
                 "tee, git or gh. " + UNTRUSTED_ADVICE)
+
+
+# For a command the classifier cannot read, which says nothing about its source.
+UNCLASSIFIED_ADVICE = (". The guard could not parse this; that does not mean the code is untrusted. If it is your own, "
+                       "put it in a file and run the file by its literal path. " + UNTRUSTED_ADVICE)
+# The default, also ADVICE in agent_guard/policies/untrusted_execution.py.
+RUNNER_ADVICE = (". Use the canonical dotfiles bin/untrusted-run with explicit minimal inputs and a fresh output "
+                 "directory. If the required VM or runtime is unavailable, stop this execution; do not retry it on the host.")
+TRANSIENT_ADVICE = ". For a binary the project already installed, use ./node_modules/.bin/TOOL or npm run" + RUNNER_ADVICE
 
 
 def expanded_home(value: str) -> str:
@@ -181,10 +192,10 @@ def unwrap(words, cwd):
                 words.pop(0)
                 break
             if value.startswith("-S") or value == "--split-string" or value.startswith("--split-string="):
-                raise Denied("a split-string command wrapper cannot be classified")
+                raise Denied("a split-string command wrapper cannot be classified", UNCLASSIFIED_ADVICE)
             if value in WRAPPER_VALUES.get(wrapper, set()):
                 if len(words) < 2:
-                    raise Denied("a command wrapper has a missing option value")
+                    raise Denied("a command wrapper has a missing option value", UNCLASSIFIED_ADVICE)
                 if ((wrapper == "env" and value in {"-C", "--chdir"})
                         or (wrapper == "sudo" and value in {"-D", "--chdir"})):
                     cwd = normalized(words[1].text, cwd)
@@ -335,7 +346,7 @@ def literal_heredocs(source):
 
 def classify(source: str, cwd: Path, depth=0):
     if depth > 5:
-        raise Denied("nested execution exceeds the routing guard's limit")
+        raise Denied("nested execution exceeds the routing guard's limit", UNCLASSIFIED_ADVICE)
     try:
         source = literal_heredocs(source)
         lifted, captures, process_substitution = TOKENS._lift_substitutions(source)
@@ -347,7 +358,7 @@ def classify(source: str, cwd: Path, depth=0):
             raise Denied(f"a relevant shell command could not be parsed ({error})", PARSE_ADVICE) from None
         return
     if process_substitution and relevant(source, cwd):
-        raise Denied("a relevant process substitution cannot be safely routed")
+        raise Denied("a relevant process substitution cannot be safely routed", UNCLASSIFIED_ADVICE)
     if (staged(str(cwd), cwd) or "agent-untrusted" in source) and any(token in {"(", ")", "{", "}", "&"} for token in tokens if isinstance(token, str)):
         raise Denied("grouped or background execution involving untrusted staging requires an explicit runner command")
     literals = literal_assignments(tokens)
@@ -395,7 +406,7 @@ def classify(source: str, cwd: Path, depth=0):
                        for capture in captures):
                     raise Denied("downloaded or staged input is being executed through a host here-string")
             if literal_text(head) is None and relevant(source, invocation_dir):
-                raise Denied("an indirect executable in a relevant command cannot be classified")
+                raise Denied("an indirect executable in a relevant command cannot be classified", UNCLASSIFIED_ADVICE)
             if base == "untrusted-run":
                 if normalized(head.text, invocation_dir) != RUNNER:
                     raise Denied("use the canonical untrusted-run executable")
@@ -404,13 +415,16 @@ def classify(source: str, cwd: Path, depth=0):
                 continue
             metadata = arguments and all(word.text in {"--help", "-h", "--version", "-V", "-v"} for word in arguments)
             if base in TRANSIENT and not metadata:
-                raise Denied("a transient package executable requires isolation")
+                raise Denied("a transient package executable requires isolation", TRANSIENT_ADVICE)
             command = subcommand(arguments)
             values = [word.text for word in command]
             if ((base == "npm" and values[:1] in (["exec"], ["x"]))
                     or (base in {"pnpm", "yarn"} and values[:1] == ["dlx"])
                     or (base == "uv" and values[:2] == ["tool", "run"])):
-                raise Denied("a transient package executable requires isolation")
+                # `uv tool run --help` is the manager's own help; a word in between is a package.
+                if values[2 if base == "uv" else 1:] in (["--help"], ["-h"]):
+                    continue
+                raise Denied("a transient package executable requires isolation", TRANSIENT_ADVICE)
             if base == "cd":
                 target = None
                 if len(arguments) == 1:
@@ -465,14 +479,14 @@ def main():
             raise ValueError("contexts")
         for context in contexts:
             if not isinstance(context, dict) or context.get("ambiguous"):
-                raise Denied("a nested execution context cannot be classified")
+                raise Denied("a nested execution context cannot be classified", UNCLASSIFIED_ADVICE)
             command, cwd = context.get("cmd"), context.get("workdir")
             if not isinstance(command, str) or not isinstance(cwd, str) or not cwd:
                 raise ValueError("context fields")
             classify(command, Path(cwd).resolve(strict=False))
     except Denied as error:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-              "permissionDecisionReason": "BLOCKED: " + str(error) + (error.advice or ". Use the canonical dotfiles bin/untrusted-run with explicit minimal inputs and a fresh output directory. If the required VM or runtime is unavailable, stop this execution; do not retry it on the host.")}}))
+              "permissionDecisionReason": "BLOCKED: " + str(error) + (error.advice or RUNNER_ADVICE)}}))
         return 0
     except (ValueError, TypeError, KeyError, OSError):
         print("Security hook failed; tool execution denied.", file=sys.stderr)

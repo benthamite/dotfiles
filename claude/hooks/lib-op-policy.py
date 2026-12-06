@@ -70,8 +70,18 @@ GLOBAL_FLAGS_NO_VALUE = {"--status", "--stop", "--version", "--help", "-h", "--n
 META_JQ_KEYS = {
     "id", "title", "category", "vault", "name", "created_at", "updated_at",
     "last_edited_by", "tags", "version", "fields", "label", "purpose", "type",
-    "section",
+    "section", "state",
 }
+# Not here on purpose: `urls`/`href` (a URL field held a service-account key,
+# docs/secret-guard.md 08-20) and `additional_information` (the username).
+
+# `{labels: [.fields[].label]}`: the name is the output's, so only the path on
+# its right must be metadata. The path must end in a plain value, because an
+# object such as `.fields[]` carries the field's value with it.
+_JQ_RENAMED_SCALAR = re.compile(
+    r"[A-Za-z_][A-Za-z0-9_]*\s*:\s*(\[\s*)?(?:\.[a-z_]+(?:\[\])?)*\.(?:id|title|category|name|created_at|updated_at|version"
+    r"|label|purpose|type|state)\s*(?(1)\])")
+_JQ_ACCOUNT_STATE = re.compile(r"\{?\s*\.?(?:state|type|name)(?:\s*,\s*\.?(?:state|type|name))*\s*\}?")
 JQ_FORBIDDEN = ("..", "to_entries", "tojson", "tostring", "@", "env", "input", "value", "password", "$__loc__", "getpath", "paths", "leaf_paths", "keys", "with_entries", "map_values")
 
 
@@ -423,19 +433,20 @@ def _flag_value(words: list[str], names: tuple[str, ...]) -> str | None:
     return None
 
 
-def _jq_filter_is_metadata(filter_text: str) -> bool:
+def _jq_filter_problem(filter_text: str) -> str:
+    """Why a jq filter may print more than item metadata, or ""."""
     text = filter_text.strip()
     if text in ("", ".", ".[]", ".[ ]"):
-        return False
+        return "it selects whole items"
     lowered = text.lower()
-    for bad in JQ_FORBIDDEN:
-        if bad in lowered:
-            return False
+    refused = [bad for bad in JQ_FORBIDDEN if bad in lowered]
+    if refused:
+        return "it contains " + ", ".join(f"`{bad}`" for bad in refused)
     keys = set(re.findall(r"\.([A-Za-z_][A-Za-z0-9_]*)", text))
     for group in re.findall(r"\{([^{}]*)\}", text):
         for part in group.split(","):
             part = part.strip()
-            if not part:
+            if not part or _JQ_RENAMED_SCALAR.fullmatch(part):
                 continue
             name = part.split(":", 1)[0].strip()
             if name.startswith("."):
@@ -443,8 +454,9 @@ def _jq_filter_is_metadata(filter_text: str) -> bool:
             if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name or ""):
                 keys.add(name)
     if not keys:
-        return False
-    return keys <= META_JQ_KEYS
+        return "it names no metadata key"
+    refused = sorted(keys - META_JQ_KEYS)
+    return "not on the metadata list: " + ", ".join(f"`{key}`" for key in refused) if refused else ""
 
 
 def _matches_consumer(words: list[Word]) -> bool:
@@ -517,6 +529,11 @@ def classify_invocation(
         raise Deny("1Password command without a recognized subcommand")
     sub = rest[0]
     args = rest[1:]
+    # `item get --help`: the help text of a subcommand, nothing after it.
+    # `cache` is the broker's own verb, which has no help.
+    if (not flags and sub in SUBCOMMANDS - {"cache"} and len(args) in (1, 2) and args[-1] in ("--help", "-h")
+            and all(re.fullmatch(r"[a-z-]+", arg) for arg in args) and (len(args) == 1 or not args[0].startswith("-"))):
+        return
     stdout = _stdout_redirect(simple, captured)
     if stdout == "bad":
         raise Deny(f"`{sub}` output redirected somewhere visible or unresolvable")
@@ -581,9 +598,13 @@ def classify_invocation(
                 nw = _strip_wrappers(next_in_pipeline.words)
                 if nw and _basename(nw[0].text) == "jq":
                     filters = [w.text for w in nw[1:] if not w.text.startswith("-")]
-                    if filters and _jq_filter_is_metadata(filters[0]) and _stdout_redirect(next_in_pipeline, captured) != "bad":
+                    problem = _jq_filter_problem(filters[0]) if filters else "it has no filter"
+                    if not problem and _stdout_redirect(next_in_pipeline, captured) == "bad":
+                        problem = "its output is redirected somewhere visible or unresolvable"
+                    if not problem:
                         return
-                    raise Deny("`item` output piped to a jq filter that is not limited to metadata keys")
+                    raise Deny(f"`item` output piped to a jq filter that is not limited to metadata keys ({problem}; "
+                               f"allowed keys: {', '.join(sorted(META_JQ_KEYS))})")
             raise Deny(f"`item {verb}` output would reach agent output; redirect to a regular file or select metadata keys with jq")
         if verb in ("create", "edit"):
             if any(a == "--format" or a.startswith("--format=") for a in rest_args + flags):
@@ -646,6 +667,15 @@ def classify_invocation(
         return
     if sub == "account" and args[:1] == ["list"]:
         return
+    # `account get` prints the account's name, domain, type, state and dates.
+    if sub == "account" and args[:1] == ["get"] and next_in_pipeline is not None:
+        nw = _strip_wrappers(next_in_pipeline.words)
+        if nw and _basename(nw[0].text) == "jq":
+            filters = [w.text for w in nw[1:] if w.text not in ("-r", "-c", "-e")]
+            if (len(filters) == 1 and _JQ_ACCOUNT_STATE.fullmatch(filters[0].strip())
+                    and _stdout_redirect(next_in_pipeline, captured) != "bad"):
+                return
+        raise Deny("`account get` is allowed only piped to jq with `.state`, `.type` or `.name`")
     # Rate-limit usage prints request counters and reset times, never a token.
     if sub == "service-account" and args[:1] == ["ratelimit"]:
         return
@@ -687,6 +717,11 @@ def classify(command: str, *, context: str = "command", depth: int = 0) -> None:
                             captured.add(name)
                 if _basename(value.text) in BROKERS:
                     broker_valued_vars.add(name)
+            # `command -v BROKER` prints a path. `which` and `type` stay denied:
+            # they print the body of a shell function (docs/secret-guard.md 09-30).
+            if (context == "command" and len(pipeline) == 1 and len(simple.words) == 3
+                    and [w.text for w in simple.words[:2]] == ["command", "-v"] and simple.words[2].text in BROKERS):
+                continue
             words = _strip_wrappers(simple.words)
             if not words:
                 continue
@@ -739,7 +774,8 @@ def classify(command: str, *, context: str = "command", depth: int = 0) -> None:
                 if _basename(w.text) in BROKERS and not w.quoted:
                     if base in DATA_COMMANDS | TEXT_READERS and not _feeds_interpreter(nxt):
                         continue
-                    raise Deny(f"1Password broker passed as an argument to `{base}`")
+                    hint = "; use `command -v`" if base in ("which", "type", "whence", "where") else ""
+                    raise Deny(f"1Password broker passed as an argument to `{base}`{hint}")
 
 
 def _feeds_interpreter(nxt: Simple | None) -> bool:

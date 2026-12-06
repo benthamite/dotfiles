@@ -19,16 +19,18 @@ import re
 import sys
 import traceback
 
+from . import codex_payload
 from .core import CLAUDE, CODEX, CODEX_SHELL_TOOLS, Call, HookFailure, Result
 from .policies import (ahrefs, codex_wrap, destructive, dirty_tree, dispatcher, elisp_cookie, emacs_tree_traversal, elisp_skill, elpaca_dotfiles_edit, elpaca_rebuild,
-                       github_write, hookspath, launchagent, named_agent, retired_secrets, search_root, secret_leak,
-                       scheduled_job, security_controls, sensitive_read, stale_team, texi_edit, time_machine,
+                       github_write, hookspath, launchagent, masked_failure, named_agent, retired_secrets, search_root, secret_leak,
+                       scheduled_job, security_controls, sensitive_read, shared_checkout_git, stale_team, texi_edit, time_machine,
                        untrusted_execution, walk_list)
+from .shell_grammar import runs_several_commands
 
 CHAINS = {
     CLAUDE: [
         ("Bash", (dispatcher, dirty_tree, launchagent, security_controls, time_machine, retired_secrets, search_root,
-                  emacs_tree_traversal, elisp_cookie)),
+                  emacs_tree_traversal, elisp_cookie, shared_checkout_git, masked_failure)),
         ("Read", (sensitive_read, walk_list)),
         ("Edit|Write|NotebookEdit", (secret_leak, retired_secrets, elpaca_dotfiles_edit, elisp_skill, texi_edit, walk_list,
                                      launchagent, elisp_cookie, security_controls, scheduled_job)),
@@ -41,19 +43,36 @@ CHAINS = {
         ("|".join(re.escape(t) for t in CODEX_SHELL_TOOLS),
          (sensitive_read, secret_leak, ahrefs, github_write, destructive, walk_list, elpaca_rebuild, dirty_tree,
           launchagent, security_controls, time_machine, untrusted_execution, hookspath, retired_secrets, search_root, emacs_tree_traversal,
-          elisp_cookie, codex_wrap)),
+          elisp_cookie, shared_checkout_git, masked_failure, codex_wrap)),
         ("apply_patch|Edit|Write", (secret_leak, elpaca_dotfiles_edit, texi_edit, walk_list, launchagent, retired_secrets,
                                     elisp_cookie, security_controls, scheduled_job)),
     ],
 }
 
 FAILED = "Security hook failed; tool execution denied."
+NOTHING_RAN = "No part of this command ran; re-run the other steps on their own."
 
 
 def policies_for(runtime: str, tool: str):
     for matcher, chain in CHAINS[runtime]:
         if re.fullmatch(matcher, tool):
             yield from chain
+
+
+def _compound(call: Call) -> bool:
+    """Whether CALL is a shell call with several commands, or a Codex program
+    with several nested ones. It only chooses the wording of a denial, so a
+    call it cannot read counts as compound rather than raising."""
+    if not call.is_shell:
+        return False
+    try:
+        command = call.shell_command()
+        if call.tool_name != "functions.exec":
+            return runs_several_commands(command)
+        contexts = codex_payload.nested_exec_contexts(command)
+        return len(contexts) != 1 or runs_several_commands(contexts[0]["cmd"])
+    except Exception:  # noqa: BLE001 - see above
+        return True
 
 
 def decide(call: Call) -> Result:
@@ -86,6 +105,9 @@ def decide(call: Call) -> Result:
     if reasons:
         if crash is not None:
             reasons.append(f"(Another guard policy also crashed: {_crash_cause(crash)}.)")
+        if _compound(call):
+            # Agents took the other steps of a denied command for done (2026-12-06).
+            reasons.append(NOTHING_RAN)
         return Result.deny("\n\n".join(reasons))
     if crash is not None:
         raise crash

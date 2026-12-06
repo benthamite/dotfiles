@@ -40,7 +40,14 @@ Reasons 2 to 5 are often accidents of how a job was first written; say which rea
 
 ## Unattended sessions on the Mac
 
-A repair session on the Mac runs as Pablo with nobody watching, on input (a failure log) that may carry text from the web or from mail. A CI runner is disposable and holds a few scoped secrets; the Mac holds everything. So Mac sessions do not get the access Pablo's own sessions have. Chosen level (2026-12-05, the recommended option; not yet built, the responder still runs the stricter sandbox): the repository's instructions apply, the network is readable, a trusted probe reruns the failing step with real credentials and returns redacted output; credentials stay unreadable, and a fix is deployed only by the responder after its checks.
+A repair session on the Mac runs as Pablo with nobody watching, on input (a failure log) that may carry text from the web or from mail. A CI runner is disposable and holds a few scoped secrets; the Mac holds everything. So Mac sessions do not get the access Pablo's own sessions have. Built on 2026-12-06 (`~/repos/launchd/README.md`, "Session access"), after three adversarial reviews:
+
+- **Reads by allow list.** A session reads only its incident: a one-commit copy of the job's repositories, its work directory, the job's declared logs and state, and a minimal system list. Each declared repository states its private paths, which stay denied. If the list cannot be built, no session starts and the incident goes to Pablo. Never replace this with a deny list.
+- **Nothing of Pablo's Claude configuration is loaded**, the session runs only on the CLI build the confinement drill passed, and no process outlives it.
+- **Fixes by allow list.** A fix may touch only the failing job's declared `code` paths; a job without a narrow `code` is diagnose-only.
+- **Held by default** (Pablo, 2026-12-06): a fix that passes the checks is deployed, and a daemon restarted for it, only after Pablo approves it with `bin/launchd-fix approve INCIDENT`; the email shows the diff. A job deploys by itself only when its registry entry says `deploy: auto`. Reason: nearly every job takes outside text as input, and an injected session's fix would otherwise run as Pablo before he saw it.
+
+Not built: a network policy per job and a trusted probe that reruns the failing step with real credentials.
 
 ## Adding or changing a job
 
@@ -52,7 +59,7 @@ A repair session on the Mac runs as Pablo with nobody watching, on input (a fail
 
 ## Instances
 
-- Personal responder: meets 2, 5 and most of 6. The coverage check of 4 is in place since 2026-12-05 (`~/repos/launchd/responder/coverage.py`, run by the audit, the installer and the repository's pre-commit hook), so no job can be registered uncovered; 44 jobs carry the baseline opt-out "not yet onboarded", due 2027-01-31. Not yet (TODO; plan and its review in `~/repos/launchd/plans/2026-12-05-responder-covers-every-job.md`): onboarding those 44, 1 (sessions are sandboxed without network or project instructions), 3 (email with decisions, no reply path), grouping of simultaneous failures.
+- Personal responder: meets 1 in part (confined sessions; no network, no rerun probe), 2, 3 (a decision email; approval by command, no reply path), 4 and 5, and most of 6. Since 2026-12-06 it handles 38 of 51 jobs, 10 of them for diagnosis only; 13 carry a dated opt-out with its specific reason (TangoDB's six until session copies can be sparse; `home`, which tracks private notes; jobs with no repository of their own). Not yet (TODO; `~/repos/launchd/plans/2026-12-05-responder-covers-every-job.md`): those 13, the network policy and rerun probe, grouping of simultaneous failures.
 - ph-ps watchdog (audited from its code on 2026-12-05): meets 1 and 5, and most of 4 (`scripts/check-automations` fails a push that adds an unregistered workflow). Gaps (TODO, proposal to Peter drafted in `~/repos/launchd/plans/2026-12-05-peter-watchdog-proposal.md`, not sent): 2, "Verified" is not tied to the fix commit, which is stored and never compared; 3, a needs-human reply is free text and only `retry` and `close` are accepted; 6, only an exhausted Anthropic spend limit is grouped; 4, cancelled runs open no incident and reconcile looks back one day. It does some things better than the reference, worth adopting elsewhere: per-workflow rules for which success covers a failure, coverage enforced before merge, a session that never holds a write token.
 - Epoch's alert-responder: the reference.
 - Personal GitHub workflows (The Hinge's daily issue, stafforini.com's filing watcher): alert only (TODO).

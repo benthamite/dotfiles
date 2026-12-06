@@ -33,7 +33,7 @@ The elpaca clone tracks git history, not the filesystem.  *Uncommitted edits in 
 - After =git commit=: elpaca clone is up to date, =elpaca-rebuild= compiles the new code.
 - Before =git commit=: elpaca clone is stale, =elpaca-rebuild= compiles old code.
 
-The =load-elisp-after-edit.sh= Claude Code hook fires on every Edit/Write of an =.el= file and schedules =elpaca-extras-rebuild-and-reload=.  But if the edit hasn't been committed yet, the rebuild compiles from the stale elpaca source.  This is harmless because the =post-commit= hook triggers a second rebuild from the correct source.  But it means that *between editing and committing, the running Emacs may have stale code*.
+An agent's edit does not touch the running Emacs: nothing is rebuilt or reloaded until the commit, when the =post-commit= hook rebuilds from the correct source.  *Between editing and committing, the running Emacs keeps the old code.*
 
 * Batch testing (=emacs --batch=)
 
@@ -88,13 +88,12 @@ If you edit a file and immediately check whether Emacs picked up the change (e.g
 * Full lifecycle of a change
 
 1. Edit =~/repos/dotfiles/emacs/extras/foo-extras.el=
-2. =load-elisp-after-edit.sh= fires on a direct edit or on changed paths recovered from a composed Codex patch; for extras this pre-commit rebuild can still use the committed mirror
-3. In agent sessions, the global =pre-commit= hook in =claude/git-hooks= blocks the commit until a successful runner has recorded evidence for the exact Elisp contents being committed
-4. Run =batch-test.sh=, which loads the canonical source path rather than package bytecode
-5. =git commit= -> =post-commit= hook -> =sync-elpaca-clone.sh=:
+2. In agent sessions, the global =pre-commit= hook in =claude/git-hooks= blocks the commit until a successful runner has recorded evidence for the exact Elisp contents being committed
+3. Run =batch-test.sh=, which loads the canonical source path rather than package bytecode
+4. =git commit= -> =post-commit= hook -> =sync-elpaca-clone.sh=:
    a. Fetches committed changes into elpaca clone
    b. =reset --hard FETCH_HEAD=
    c. Writes a =pending= state keyed by commit and package
    d. Starts bounded =elpaca-rebuild-wait= processing, which records =finished= or =failed=
-6. Run =elisp-live-verify foo-extras -- '(foo-extras-CHECK)'=; it waits for that exact post-commit result and then exercises the named live path
-7. Only its repository/package/commit-bound evidence pays the live check the agent Stop hook requires before the turn ends; an unrelated live evaluation does not
+5. Run =elisp-live-verify foo-extras -- '(foo-extras-CHECK)'=; it waits for that exact post-commit result and then exercises the named live path
+6. Only its repository/package/commit-bound evidence pays the live check the agent Stop hook requires before the turn ends; an unrelated live evaluation does not

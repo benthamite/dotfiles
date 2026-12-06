@@ -1240,10 +1240,13 @@ the hook's result. Plain PostToolUse stdout reaches only the transcript, never
 the model: =remind-plan-review.sh= and =remind-claude-readme-update.sh= printed
 plain text until 2026-09-26, and their reminders were never seen. Every
 reminder therefore returns =additionalContext= JSON. =tests/test_hook_output_contract.py= exercises every output
-branch of =load-elisp-after-edit.sh= and =regenerate-manual-after-edit.sh= and
-scans both hook trees for the invalid shape. The live registration gives
-=load-elisp-after-edit.sh= a 150 s timeout, matching Codex, because the script
-waits up to 120 s for the Elpaca rebuild before reporting.
+branch of =regenerate-manual-after-edit.sh= and scans both hook trees for the
+invalid shape.
+
+An edit to an =.el= file does not reload its package into the running Emacs.
+A hook, =load-elisp-after-edit.sh=, did so until 2026-12-06 and loaded
+half-finished code; by Pablo's decision packages are now reloaded only after a
+commit, through =elpaca-rebuild-wait= and =elisp-live-verify=.
 
 The Trajectory CR hooks are no longer registered globally. Their source and
 project history are retained, but new sessions do not run Trajectory sync,

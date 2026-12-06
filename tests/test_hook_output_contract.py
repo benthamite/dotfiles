@@ -6,8 +6,9 @@ Claude Code validates hook JSON: ``hookSpecificOutput`` must carry
 alongside a non-zero exit is ignored as well, so failure branches that want
 Claude to react must exit 0 and use top-level ``decision``/``reason``.
 
-These tests exercise every output branch of the two hooks that regressed
-(``load-elisp-after-edit.sh`` and ``regenerate-manual-after-edit.sh``) and
+These tests exercise every output branch of
+``regenerate-manual-after-edit.sh``, one of the two hooks that regressed (the
+other, ``load-elisp-after-edit.sh``, was retired on 2026-12-06), and
 add a static guard over every tracked hook so the invalid shape cannot be
 reintroduced by either copy of a paired script.
 """
@@ -22,32 +23,11 @@ import unittest
 from pathlib import Path
 
 DOTFILES = Path(__file__).resolve().parents[1]
-CLAUDE_RELOAD = DOTFILES / "claude/hooks/load-elisp-after-edit.sh"
 MANUAL_HOOKS = (
     DOTFILES / "claude/hooks/regenerate-manual-after-edit.sh",
     DOTFILES / "codex/hooks/regenerate-manual-after-edit.sh",
 )
 HOOK_DIRS = (DOTFILES / "claude/hooks", DOTFILES / "codex/hooks")
-
-FAKE_EMACSCLIENT = r"""#!/bin/sh
-case "$FAKE_MODE" in
-  resolve-error) echo "emacsclient: can't find socket" >&2; exit 1 ;;
-esac
-case "$*" in
-  *format-build-reload-status*)
-    case "$FAKE_MODE" in
-      finished) printf '"finished:loaded"\n' ;;
-      failed) printf '"failed:byte-compile error"\n' ;;
-      *) printf '"queued:Build queued"\n' ;;
-    esac ;;
-  *)
-    case "$FAKE_MODE" in
-      nil) printf 'nil\n' ;;
-      no-token) printf '"slack"\n' ;;
-      *) printf '"slack:token-1"\n' ;;
-    esac ;;
-esac
-"""
 
 FAKE_EMACS = r"""#!/bin/sh
 if [ "$MANUAL_EXPORT_MODE" = names ]; then
@@ -85,71 +65,6 @@ def assert_posttooluse_context(test: unittest.TestCase, result, needle: str):
     test.assertEqual(specific["hookEventName"], "PostToolUse")
     test.assertNotIn("message", specific)
     test.assertIn(needle, specific["additionalContext"])
-
-
-def assert_posttooluse_failure(test: unittest.TestCase, result, needle: str):
-    test.assertEqual(result.returncode, 0, result.stderr)
-    payload = json.loads(result.stdout)
-    test.assertEqual(payload["decision"], "block")
-    test.assertIn(needle, payload["reason"])
-    test.assertNotIn("hookSpecificOutput", payload)
-
-
-class ReloadHookOutputContractTests(unittest.TestCase):
-    def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp_dir.cleanup)
-        root = Path(self.temp_dir.name)
-        self.repo = root / "repo"
-        self.repo.mkdir()
-        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
-        self.elisp_file = self.repo / "elpaca/sources/emacs-slack/slack-feed.el"
-        self.elisp_file.parent.mkdir(parents=True)
-        self.elisp_file.write_text("(provide 'slack-feed)\n")
-        self.fake_bin = root / "bin"
-        self.fake_bin.mkdir()
-        emacsclient = self.fake_bin / "emacsclient"
-        emacsclient.write_text(FAKE_EMACSCLIENT)
-        emacsclient.chmod(0o755)
-
-    def run_hook(self, mode: str, **extra_env):
-        env = os.environ.copy()
-        env["FAKE_MODE"] = mode
-        env["PATH"] = f"{self.fake_bin}:{env['PATH']}"
-        env["ELPACA_RELOAD_POLL_INTERVAL_SECONDS"] = "0"
-        env.update(extra_env)
-        payload = {"tool_input": {"file_path": str(self.elisp_file)}}
-        return subprocess.run(
-            ["bash", str(CLAUDE_RELOAD)],
-            input=json.dumps(payload),
-            text=True,
-            capture_output=True,
-            check=False,
-            env=env,
-        )
-
-    def test_completed_rebuild_is_additional_context(self):
-        assert_posttooluse_context(self, self.run_hook("finished"), "Completed rebuild+reload of slack")
-
-    def test_unresolved_package_is_additional_context(self):
-        assert_posttooluse_context(self, self.run_hook("nil"), "no elpaca package was resolved")
-
-    def test_missing_token_is_additional_context(self):
-        assert_posttooluse_context(self, self.run_hook("no-token"), "no completion token")
-
-    def test_git_operation_skip_is_additional_context(self):
-        (self.repo / ".git" / "MERGE_HEAD").touch()
-        assert_posttooluse_context(self, self.run_hook("finished"), "Git operation is in progress")
-
-    def test_failed_rebuild_prompts_claude_with_exit_zero(self):
-        assert_posttooluse_failure(self, self.run_hook("failed"), "Failed rebuild+reload of slack")
-
-    def test_timeout_prompts_claude_with_exit_zero(self):
-        result = self.run_hook("queued", ELPACA_RELOAD_TIMEOUT_SECONDS="0")
-        assert_posttooluse_failure(self, result, "Timed out after 0s")
-
-    def test_resolve_error_prompts_claude_with_exit_zero(self):
-        assert_posttooluse_failure(self, self.run_hook("resolve-error"), "Failed to resolve the edited Elisp package")
 
 
 class ManualHookOutputContractTests(unittest.TestCase):

@@ -72,8 +72,11 @@ After an authorized `emacs/config.org` change, once preflight is satisfied, tang
 the intended running profile with:
 
 ```bash
-emacsclient -e '(init-build-profile (file-name-directory user-init-file))'
+EMACSCLIENT_EVAL_LIMIT=120 emacsclient -e '(init-build-profile (file-name-directory user-init-file))'
 ```
+
+The `emacsclient` shim stops an agent evaluation that waits longer than 15 s;
+the prefix names a limit long enough for a tangle. Use it for no other call.
 
 Do not use `org-babel-tangle-file` directly. It does not know the active profile
 and can write to the wrong target.

@@ -11,251 +11,39 @@ from pathlib import Path
 
 
 DOTFILES = Path(__file__).resolve().parents[1]
-HOOKS = (
-    DOTFILES / "claude/hooks/load-elisp-after-edit.sh",
-    DOTFILES / "codex/hooks/load-elisp-after-edit.sh",
-)
+CODEX_HOOK = DOTFILES / "codex/hooks/load-elisp-after-edit.sh"
 EVIDENCE = DOTFILES / "claude/bin/elisp-evidence"
 CHECK_SYNC_HOOK = DOTFILES / "claude/bin/check-elpaca-sync-hook"
 
 
-class ElispReloadHookTests(unittest.TestCase):
-    def run_hook(self, hook: Path, file_path: Path, marker: Path):
-        payload = {"tool_input": {"file_path": str(file_path)}}
-        env = os.environ.copy()
-        env["EMACSCLIENT_CALLED"] = str(marker)
-        env["PATH"] = f"{self.fake_bin}:{env['PATH']}"
-        return subprocess.run(
-            ["bash", str(hook)],
-            input=json.dumps(payload),
-            text=True,
-            capture_output=True,
-            check=False,
-            env=env,
-        )
+class RetiredReloadHookTests(unittest.TestCase):
+    """No agent edit reloads a package into the running Emacs (2026-12-06)."""
 
-    def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp_dir.cleanup)
-        root = Path(self.temp_dir.name)
-        self.repo = root / "repo"
-        self.repo.mkdir()
-        subprocess.run(
-            ["git", "init", "-q", str(self.repo)],
-            check=True,
-        )
-        self.elisp_file = self.repo / "elpaca/sources/example/example.el"
-        self.elisp_file.parent.mkdir(parents=True)
-        self.elisp_file.write_text("(provide 'example)\n")
-        self.fake_bin = root / "bin"
-        self.fake_bin.mkdir()
-        emacsclient = self.fake_bin / "emacsclient"
-        emacsclient.write_text(
-            "#!/bin/sh\n"
-            ": > \"$EMACSCLIENT_CALLED\"\n"
-            "printf 'nil\\n'\n"
-        )
-        emacsclient.chmod(0o755)
-
-    def test_codex_registers_reload_for_direct_and_composed_edits(self):
-        config = json.loads((DOTFILES / "codex/hooks.json").read_text())
-        registrations = config["hooks"]["PostToolUse"]
-        matching = []
-        for registration in registrations:
-            for hook in registration["hooks"]:
-                if hook["command"].endswith("codex/hooks/load-elisp-after-edit.sh"):
-                    matching.append((registration["matcher"], hook["timeout"]))
-        self.assertIn(("Bash|exec_command|functions.exec|functions.exec_command", 150), matching)
-        self.assertIn(("apply_patch|Edit|Write", 150), matching)
-
-    def test_skips_reload_during_git_operation(self):
-        operations = (
-            ("rebase-merge", True),
-            ("rebase-apply", True),
-            ("MERGE_HEAD", False),
-            ("CHERRY_PICK_HEAD", False),
-            ("REVERT_HEAD", False),
-        )
-        for operation, is_directory in operations:
-            operation_path = self.repo / ".git" / operation
-            operation_path.mkdir() if is_directory else operation_path.touch()
-            try:
-                for hook in HOOKS:
-                    with self.subTest(operation=operation, hook=hook):
-                        marker = (
-                            Path(self.temp_dir.name)
-                            / f"{operation}-{hook.parents[1].name}-called"
-                        )
-                        result = self.run_hook(hook, self.elisp_file, marker)
-                        self.assertEqual(result.returncode, 0, result.stderr)
-                        self.assertFalse(marker.exists())
-                        self.assertIn("Git operation is in progress", result.stdout)
-            finally:
-                operation_path.rmdir() if is_directory else operation_path.unlink()
-
-    def test_skips_reload_for_markerless_unmerged_index(self):
-        relative_path = self.elisp_file.relative_to(self.repo)
-
-        def write_blob(contents: str) -> str:
+    def test_claude_hook_is_gone_and_codex_hook_never_calls_emacs(self):
+        self.assertFalse((DOTFILES / "claude/hooks/load-elisp-after-edit.sh").exists())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "elpaca/sources/example/example.el"
+            source.parent.mkdir(parents=True)
+            source.write_text("(provide 'example)\n")
+            marker = root / "called"
+            fake = root / "bin/emacsclient"
+            fake.parent.mkdir()
+            fake.write_text(f"#!/bin/sh\n: > '{marker}'\n")
+            fake.chmod(0o755)
             result = subprocess.run(
-                ["git", "-C", str(self.repo), "hash-object", "-w", "--stdin"],
-                input=contents,
-                text=True,
-                capture_output=True,
-                check=True,
+                ["bash", str(CODEX_HOOK)], text=True, capture_output=True, check=False,
+                input=json.dumps({"tool_input": {"file_path": str(source)}}),
+                env={**os.environ, "PATH": f"{fake.parent}:{os.environ['PATH']}"},
             )
-            return result.stdout.strip()
+            self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+            self.assertFalse(marker.exists())
 
-        base = write_blob("(provide 'base)\n")
-        ours = write_blob("(provide 'ours)\n")
-        theirs = write_blob("(provide 'theirs)\n")
-        index_entries = "".join(
-            f"100644 {blob} {stage}\t{relative_path}\n"
-            for stage, blob in ((1, base), (2, ours), (3, theirs))
-        )
-        subprocess.run(
-            ["git", "-C", str(self.repo), "update-index", "--index-info"],
-            input=index_entries,
-            text=True,
-            check=True,
-        )
-
-        for hook in HOOKS:
-            with self.subTest(hook=hook):
-                marker = (
-                    Path(self.temp_dir.name)
-                    / f"unmerged-{hook.parents[1].name}-called"
-                )
-                result = self.run_hook(hook, self.elisp_file, marker)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertFalse(marker.exists())
-                self.assertIn("Git operation is in progress", result.stdout)
-
-    def test_reload_still_runs_outside_git_operation(self):
-        for hook in HOOKS:
-            with self.subTest(hook=hook):
-                marker = Path(self.temp_dir.name) / f"{hook.parents[1].name}-called"
-                result = self.run_hook(hook, self.elisp_file, marker)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertTrue(marker.exists())
-
-    def test_repository_name_mismatch_uses_shared_package_resolver(self):
-        source = self.repo / "elpaca/sources/emacs-slack/slack-feed.el"
-        source.parent.mkdir(parents=True)
-        source.write_text("(provide 'slack-feed)\n")
-        emacsclient = self.fake_bin / "emacsclient"
-        log = Path(self.temp_dir.name) / "resolver.log"
-        emacsclient.write_text(
-            "#!/bin/sh\n"
-            "printf '%s\\034' \"$*\" >> \"$FAKE_EMACSCLIENT_LOG\"\n"
-            "case \"$*\" in\n"
-            "  *format-build-reload-status*) printf '\"finished:loaded\"\\n' ;;\n"
-            "  *) printf '\"slack:token-1\"\\n' ;;\n"
-            "esac\n"
-        )
-        emacsclient.chmod(0o755)
-        for hook in HOOKS:
-            with self.subTest(hook=hook):
-                marker = Path(self.temp_dir.name) / f"{hook.parents[1].name}-called"
-                payload = {"tool_input": {"file_path": str(source)}}
-                env = os.environ.copy()
-                env["EMACSCLIENT_CALLED"] = str(marker)
-                env["FAKE_EMACSCLIENT_LOG"] = str(log)
-                env["ELPACA_RELOAD_POLL_INTERVAL_SECONDS"] = "0"
-                env["PATH"] = f"{self.fake_bin}:{env['PATH']}"
-                result = subprocess.run(
-                    ["bash", str(hook)], input=json.dumps(payload), text=True,
-                    capture_output=True, check=False, env=env
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("slack", result.stdout)
-        calls = log.read_text()
-        self.assertIn("elpaca-extras-resolve-package file", calls)
-        self.assertNotIn("elpaca--queued", calls)
-
-    def test_codex_reload_recovers_path_from_nested_patch(self):
-        marker = Path(self.temp_dir.name) / "nested-patch-called"
-        payload = {
-            "tool_name": "functions.exec",
-            "tool_input": (
-                "const result = await tools.apply_patch(`*** Begin Patch\n"
-                f"*** Update File: {self.elisp_file}\n"
-                "@@\n-(provide 'old)\n+(provide 'example)\n"
-                "*** End Patch`);"
-            ),
-        }
-        env = os.environ.copy()
-        env["EMACSCLIENT_CALLED"] = str(marker)
-        env["PATH"] = f"{self.fake_bin}:{env['PATH']}"
-        result = subprocess.run(
-            ["bash", str(DOTFILES / "codex/hooks/load-elisp-after-edit.sh")],
-            input=json.dumps(payload),
-            text=True,
-            capture_output=True,
-            check=False,
-            env=env,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(marker.exists())
-
-    def test_skips_elisp_files_in_test_directories(self):
-        for directory in ("test", "tests"):
-            test_file = self.elisp_file.parent / directory / "helpers.el"
-            test_file.parent.mkdir()
-            test_file.write_text("(provide 'helpers)\n")
-            for hook in HOOKS:
-                with self.subTest(directory=directory, hook=hook):
-                    marker = (
-                        Path(self.temp_dir.name)
-                        / f"{directory}-{hook.parents[1].name}-called"
-                    )
-                    result = self.run_hook(hook, test_file, marker)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertFalse(marker.exists())
-
-    def test_skips_all_supported_test_filename_patterns(self):
-        for filename in ("example-test.el", "example-tests.el", "test-example.el"):
-            test_file = self.elisp_file.parent / filename
-            test_file.write_text("(provide 'example-test)\n")
-            for hook in HOOKS:
-                with self.subTest(filename=filename, hook=hook):
-                    marker = (
-                        Path(self.temp_dir.name)
-                        / f"{filename}-{hook.parents[1].name}-called"
-                    )
-                    result = self.run_hook(hook, test_file, marker)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertFalse(marker.exists())
-
-    def test_test_named_ancestor_does_not_suppress_production_reload(self):
-        repo = Path(self.temp_dir.name) / "test" / "production-repo"
-        source = repo / "elpaca/sources/example/example.el"
-        source.parent.mkdir(parents=True)
-        source.write_text("(provide 'example)\n")
-        subprocess.run(["git", "init", "-q", str(repo)], check=True)
-        for hook in HOOKS:
-            with self.subTest(hook=hook):
-                marker = (
-                    Path(self.temp_dir.name)
-                    / f"ancestor-{hook.parents[1].name}-called"
-                )
-                result = self.run_hook(hook, source, marker)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertTrue(marker.exists())
-
-    def test_parent_components_do_not_disguise_production_source_as_test(self):
-        test_directory = self.elisp_file.parent / "test"
-        test_directory.mkdir()
-        disguised_path = test_directory / ".." / self.elisp_file.name
-        for hook in HOOKS:
-            with self.subTest(hook=hook):
-                marker = (
-                    Path(self.temp_dir.name)
-                    / f"parent-component-{hook.parents[1].name}-called"
-                )
-                result = self.run_hook(hook, disguised_path, marker)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertTrue(marker.exists())
+    def test_codex_registrations_keep_their_positions(self):
+        # Codex trusts hooks by position; see the retired hook's header.
+        groups = json.loads((DOTFILES / "codex/hooks.json").read_text())["hooks"]["PostToolUse"]
+        for group in groups[:2]:
+            self.assertTrue(group["hooks"][0]["command"].endswith("codex/hooks/load-elisp-after-edit.sh"))
 
 
 def documented_hook(name: str, directory: Path) -> Path:

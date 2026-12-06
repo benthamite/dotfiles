@@ -451,7 +451,7 @@
       "claude": null,
       "codex": "codex/hooks/lib-codex-paths.sh",
       "status": "codex-only",
-      "note": "Codex apply_patch/Edit/Write path extraction for the remaining shell hooks (load-elisp-after-edit.sh, regenerate-manual-after-edit.sh, remind-claude-readme-update.sh). The guard engine uses its Python port, agent_guard.codex_paths."
+      "note": "Codex apply_patch/Edit/Write path extraction for the remaining shell hooks (regenerate-manual-after-edit.sh, remind-claude-readme-update.sh). The guard engine uses its Python port, agent_guard.codex_paths."
     },
     {
       "name": "lib-python-heredoc.py",
@@ -497,10 +497,10 @@
     },
     {
       "name": "load-elisp-after-edit.sh",
-      "claude": "claude/hooks/load-elisp-after-edit.sh",
+      "claude": null,
       "codex": "codex/hooks/load-elisp-after-edit.sh",
-      "status": "paired",
-      "note": "Runtime-specific apply_patch/Edit/Write path adapters share the bounded manual export behavior. Both emit PostToolUse hookSpecificOutput with hookEventName and additionalContext, including sanitized partial-failure counts; a bare message field is invalid. Export failures use visible context with exit 0 because JSON accompanying a nonzero exit is ignored. No hook registration change is needed for the export-boundary repair."
+      "status": "codex-only",
+      "note": "Retired on 2026-12-06 and inert: agent edits no longer reload packages into the running Emacs. The Claude hook and its registration are gone; the Codex file stays as a no-op because Codex trusts hooks by their position in codex/hooks.json."
     },
     {
       "name": "regenerate-manual-after-edit.sh",
@@ -700,7 +700,7 @@
       "tool": "Claude Code",
       "path": "~/.claude/settings.json",
       "tracked": false,
-      "note": "Mutable live global settings; hook registrations are added in place. load-elisp-after-edit.sh is registered with timeout 150 (matching codex/hooks.json) because it waits up to 120 s for the Elpaca rebuild before reporting. Stop forwards turn-end state to Emacs, while session-learning capture belongs to the Emacs agent-before-exit path because Stop is not true process exit. Ahrefs, GitHub and Elisp Stop hook registration: claude/hooks/README.org. Since 2026-10-01 one PreToolUse registration, agent-guard.sh, runs every guard; chains in lib/python/agent_guard/engine.py."
+      "note": "Mutable live global settings; hook registrations are added in place. Stop forwards turn-end state to Emacs, while session-learning capture belongs to the Emacs agent-before-exit path because Stop is not true process exit. Ahrefs, GitHub and Elisp Stop hook registration: claude/hooks/README.org. Since 2026-10-01 one PreToolUse registration, agent-guard.sh, runs every guard; chains in lib/python/agent_guard/engine.py."
     },
     {
       "tool": "Claude Code",

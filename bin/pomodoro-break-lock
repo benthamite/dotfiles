@@ -195,7 +195,7 @@ def drain(gate, answers):
 
 
 def run_interface(gate, reader, place):
-    """Show the warning and the cover as GATE directs; return when it is done."""
+    """Show the warning and the cover as GATE directs, then print the outcome."""
     import AppKit
     import objc
     from PyObjCTools import AppHelper
@@ -288,6 +288,8 @@ def run_interface(gate, reader, place):
                 self.hide_cover()
                 if gate.outcome == "unreachable":
                     self.explain_unreachable()
+                # Stopping the event loop can end the process, so report first.
+                print(gate.outcome, flush=True)
                 AppHelper.stopEventLoop()
 
         @objc.python_method
@@ -495,7 +497,6 @@ def main(arguments=None):
         time.monotonic(), started, options.warning, options.postpone, options.grace
     )
     run_interface(gate, reader, options.place)
-    print(gate.outcome)
     return 0
 
 

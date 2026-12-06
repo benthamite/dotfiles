@@ -7,6 +7,7 @@ import io
 import json
 import queue
 import subprocess
+import sys
 import unittest
 import urllib.error
 from datetime import datetime, timedelta, timezone
@@ -199,6 +200,25 @@ class DrainTests(unittest.TestCase):
         answers.put((2, AFTER, None))
         lock.drain(gate, answers)
         self.assertEqual(gate.outcome, "tapped")
+
+
+
+class ProgramTests(unittest.TestCase):
+    def test_reports_the_outcome_when_the_event_loop_ends(self):
+        """Run the real event loop; a tap is already waiting, so nothing is shown."""
+        program = f"""
+import sys
+from datetime import datetime, timedelta, timezone
+sys.path.insert(0, {str(SCRIPT.parents[1])!r})
+from tests.test_pomodoro_break_lock import lock
+tap = datetime.now(timezone.utc) + timedelta(hours=1)
+lock.TagReader.last_tap = lambda self: tap
+sys.exit(lock.main([]))
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", program], capture_output=True, text=True, timeout=60
+        )
+        self.assertEqual((result.returncode, result.stdout), (0, "tapped\n"), result.stderr)
 
 
 if __name__ == "__main__":

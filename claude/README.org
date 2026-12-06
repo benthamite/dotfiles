@@ -273,7 +273,7 @@ positives are tuned with the =autoMode= block, whose source of truth is
 =claude/auto-mode.json= (git-crypt encrypted; unlock the checkout before
 using =apply-auto-mode=): =environment= entries describe the trust boundary
 (single-user laptop, the user's repositories as project scope, 1Password via the
-brokers for Epoch, personal and Tlon secrets, the Epoch services the user administers, Emacs agent orchestration) and
+brokers, Emacs agent orchestration) and
 =allow= entries name the built-in soft-deny rules that misfire on that work.
 Both lists begin with ="$defaults"= so the built-in rules stay and keep
 updating. =claude/bin/apply-auto-mode= copies the block into the live settings
@@ -283,7 +283,9 @@ permissions. Add an entry only for a class of false positive that has actually
 recurred, and phrase it as the action and why it is inside the boundary.
 Change the tracked file, not the live block: an entry added only to the live
 settings is deleted by the next =apply-auto-mode= (the dotfiles-publication
-entry was recovered into the tracked file on 2026-10-01 for this reason).
+entry was recovered into the tracked file on 2026-10-01 for this reason). On
+2026-12-06 Pablo approved entries for deploys of his own projects, repository
+creation under his own account, and read-only SSH to his own servers.
 
 The secret guard inspects replacement text and notebook cell source as well
 as whole-file writes. Security-hook bootstrap and unexpected runtime failures

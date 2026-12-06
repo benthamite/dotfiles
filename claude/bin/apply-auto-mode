@@ -14,6 +14,7 @@ Usage:
 Run it yourself, not from an agent session: the classifier's Self-Modification
 rule refuses to let a session widen its own permission config.
 """
+import argparse
 import json
 import os
 import shutil
@@ -34,10 +35,17 @@ def load(path):
 
 
 def main(argv):
+    # Any other argument is an error: until 2026-12-06 `--help' was ignored and
+    # installed the block.
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--check", action="store_true",
+                        help="report whether live and tracked blocks match; change nothing")
+    args = parser.parse_args(argv)
     tracked = load(TRACKED)
     settings = load(os.path.realpath(SETTINGS))
     live = settings.get("autoMode")
-    if "--check" in argv:
+    if args.check:
         if live == tracked:
             print("auto-mode block: live matches tracked")
             return 0

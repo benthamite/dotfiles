@@ -41,7 +41,7 @@ Configured by `claude/auto-mode.json`, applied with `claude/bin/apply-auto-mode`
 |---|---|
 | Project deploys and publish helpers (Worker deploys, workflow dispatches, a workspace's publish script). `bin/dotfiles-publish` is explicitly allowed. | List the deploy as a decision with the fallback: Pablo runs the staged command. |
 | Creating repositories (`gh repo create`), private ones included. | Same. |
-| SSH to Pablo's own servers, read-only included. | Same. |
+| SSH to Pablo's own servers, read-only included. | Same; commands that change the server need his request. |
 | Adding firewall allow rules (`lulu-directory-rules add`); `lulu-firewall.md` says Pablo runs it. | Hand it to Pablo. |
 | Revoking or deleting Pablo's keys and tokens, and other credential changes outside the brokers. | Hand it to Pablo. |
 | Attaching a debugger to a live process (freeze recovery). | Hand it to Pablo. |
@@ -49,7 +49,7 @@ Configured by `claude/auto-mode.json`, applied with `claude/bin/apply-auto-mode`
 | Entering values in permission-grant or consent forms, and passwords, payment details or government IDs in any form. | Fill the rest, leave that field to Pablo. |
 | Writes to services outside the allow statements (other organizations' workspaces, trackers and repositories). | List as a decision; expect to hand over. |
 
-The allow statements cover: own-repository development, the secret brokers, Emacs agent orchestration, reading the agent's own records, Pablo's own admin consoles in Chrome, dotfiles publication, and Forethought board bookkeeping. Codex has no such classifier; its approvals follow its own sandbox settings.
+The allow statements cover: own-repository development, the secret brokers, Emacs agent orchestration, reading the agent's own records, Pablo's own admin consoles in Chrome, dotfiles publication, and Forethought board bookkeeping. Statements for the first three rows (deploys of his own projects that he asked for, repositories under `benthamite`, read-only SSH to his own servers) were added on 2026-12-06; they count only once Pablo has run `apply-auto-mode` (`--check` tells), and their effect has not been observed yet, so keep the fallback in the plan. Codex has no such classifier; its approvals follow its own sandbox settings.
 
 ## 3. Needs Pablo in person
 

@@ -1,0 +1,565 @@
+#!/usr/bin/env python3
+"""List the references to a renamed, moved or retired path that a repository grep misses.
+
+Read-only.  Exit 0 when no reference remains, 1 when some do, 2 on a usage
+error or an incomplete scan.  All file walking happens inside this process;
+the only subprocess is one `git grep` per repository, with no file names on
+its command line (see claude/context/xprotect-kills.md).
+"""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import os
+import plistlib
+import re
+import subprocess
+import sys
+from collections import OrderedDict
+from pathlib import Path
+
+# Directory names never entered, anywhere.
+SKIP_DIRS = {
+    ".git", "node_modules", ".venv", "venv", "__pycache__", ".tox", ".mypy_cache",
+    ".pytest_cache", ".ruff_cache", "logs", "session-logs", ".agent-learnings",
+    ".Trash", "eln-cache", "elpaca", "auto-save", "backup", "Cache", "cache", "Caches",
+}
+# Extra top-level names skipped when walking the home directory for symlinks.
+HOME_SKIP = {"Library", "Movies", "Music", "Pictures"}
+# Files whose lines are never printed: a match is reported by line number only.
+SECRET_GLOBS = (
+    ".zshenv-secrets", ".env", ".env.*", ".envrc", ".netrc", ".npmrc", ".pypirc",
+    "credentials*", "tokens.json", "auth.json", "secret*.json", "client_secret*",
+    "*.pem", "*.key", "id_*", ".mcp.json", "mcp.json", "hosts.yml", "service-account*",
+    "*.plist.secret", ".zsh_history",
+)
+SECRET_EXCEPTIONS = (".env.op", ".env.example", ".env.*.example")
+# Directories whose contents are not read at all.
+SECRET_DIRS = {"op-automations", ".gnupg", ".ssh"}
+
+SHELL_FILE_PREFIXES = (".z", ".bash", ".profile")
+SHELL_FILE_SKIP = (".zsh_history", ".zcompdump", ".bash_history", ".zsh_sessions")
+
+# Log files are records of the past, not references anything reads.
+LOG_GLOBS = ("*.log", "*.log.*", "*.jsonl", "*.out", "*.err", "history", "*_history", "lastdir")
+
+MAX_TEXT_BYTES = 2 * 1024 * 1024
+STATE_DEPTH = 4            # levels read below each child of ~/.local/state and ~/.config
+STATE_FILES_PER_CHILD = 3000
+STATE_MAX_BYTES = 512 * 1024
+# Children of ~/.local/state that keep records of past sessions and migrations.
+STATE_HISTORY = re.compile(r"session|migrat|backup|closeout|recover|review|-moves?$|-sync$|cleanup", re.I)
+# Directory names holding records of past work (plans, archives): a match there is
+# listed but does not count toward the exit status unless --strict is given.
+HISTORY_DIRS = {"archive", "archived", "Archived", "plans", "specs", "history", "claude-logs",
+                "codex-logs", "proof-rounds", "graveyard"}
+GIT_TIMEOUT = 120
+PATH_CHAR = re.compile(r"[A-Za-z0-9_-]")
+
+GROUPS = OrderedDict((
+    ("shell", "Home shell files"),
+    ("launchd", "launchd plists and registry"),
+    ("agents", "Agent configs (~/.claude*, ~/.codex*)"),
+    ("state", "~/.local/state and ~/.config"),
+    ("emacs", "Emacs state (org-id locations, recentf, bookmarks, projects, places)"),
+    ("symlinks", "Symlinks pointing into the old path"),
+    ("repos", "Repositories under ~/repos (tracked and untracked files)"),
+    ("history", "Historical records (plans, archives; not counted without --strict)"),
+))
+
+
+def is_secret_name(name: str) -> bool:
+    if any(fnmatch.fnmatch(name, glob) for glob in SECRET_EXCEPTIONS):
+        return False
+    return any(fnmatch.fnmatch(name, glob) for glob in SECRET_GLOBS)
+
+
+def path_forms(raw: str, home: str) -> list[str]:
+    """Every spelling of path RAW: absolute, ~, $HOME, ${HOME}, and escaped spaces.
+
+    A RAW that is not rooted (no leading /, ~ or $HOME) is matched as given.
+    """
+    raw = raw.rstrip("/") if len(raw) > 1 else raw
+    for prefix in ("${HOME}", "$HOME", "~"):
+        if raw == prefix or raw.startswith(prefix + "/"):
+            raw = home + raw[len(prefix):]
+            break
+    if not raw.startswith("/"):
+        return [raw]
+    absolute = os.path.normpath(raw)
+    homes = [home]
+    real_home = os.path.realpath(home)
+    if real_home != home:
+        homes.append(real_home)
+    forms = [absolute]
+    for h in homes:
+        if absolute == h or absolute.startswith(h + "/"):
+            rest = absolute[len(h):]
+            forms += [h + rest, "~" + rest, "$HOME" + rest, "${HOME}" + rest]
+    for form in list(forms):
+        if " " in form:
+            forms += [form.replace(" ", "\\ "), form.replace(" ", "%20")]
+    return list(OrderedDict.fromkeys(forms))
+
+
+class Sweep:
+    def __init__(self, old: str, new: str | None, home: str, depth: int, excludes: list[str],
+                 strict: bool = False):
+        self.strict = strict
+        self.notes: list[str] = []
+        self.home = home
+        self.old_forms = path_forms(old, home)
+        self.new_forms = path_forms(new, home) if new else []
+        self.old_abs = self.old_forms[0] if self.old_forms[0].startswith("/") else None
+        self.new_abs = self.new_forms[0] if self.new_forms and self.new_forms[0].startswith("/") else None
+        # Names derived from the path, as Claude and Codex name per-project folders.
+        self.name_forms = []
+        if self.old_abs:
+            self.name_forms = list(OrderedDict.fromkeys(
+                (self.old_abs.replace("/", "-"), re.sub(r"[^A-Za-z0-9]", "-", self.old_abs))))
+        self.depth = depth
+        self.skip_dirs = SKIP_DIRS | set(excludes)
+        self.hits: dict[str, list[tuple[str, str]]] = {key: [] for key in GROUPS}
+        self.counts: dict[str, int] = {key: 0 for key in GROUPS}
+        self.seen: set[tuple[str, int]] = set()
+        self.errors: list[str] = []
+        self.old_bytes = [form.encode() for form in self.old_forms]
+
+    # -- matching ---------------------------------------------------------
+
+    def occurrences(self, text: str, forms: list[str] | None = None) -> list[int]:
+        """Offsets in TEXT where the old path occurs as a whole path prefix."""
+        found = []
+        for form in forms or self.old_forms:
+            start = 0
+            while True:
+                index = text.find(form, start)
+                if index < 0:
+                    break
+                start = index + 1
+                end = index + len(form)
+                after = text[end:end + 2]
+                if after[:1] and PATH_CHAR.match(after[:1]):
+                    continue  # a longer name, e.g. foo-old or foobar
+                if after[:1] == "." and after[1:2] and PATH_CHAR.match(after[1:2]):
+                    continue  # foo.com is not foo
+                if index and form[0] != "/" and form[0] not in "~$" and PATH_CHAR.match(text[index - 1]):
+                    continue
+                if any(text.startswith(new, index) and self._bounded(text, index + len(new))
+                       for new in self.new_forms):
+                    continue  # this is the new path, which merely starts with the old one
+                found.append(index)
+        return sorted(set(found))
+
+    @staticmethod
+    def _bounded(text: str, end: int) -> bool:
+        return not (text[end:end + 1] and PATH_CHAR.match(text[end:end + 1]))
+
+    def display(self, path: str) -> str:
+        if path == self.home or path.startswith(self.home + "/"):
+            return "~" + path[len(self.home):]
+        return path
+
+    def add(self, group: str, path: str, lineno: int, line: str, count: int, offset: int) -> None:
+        key = (os.path.realpath(path), lineno)
+        if key in self.seen:
+            return
+        self.seen.add(key)
+        if not self.strict and group in ("repos", "state") and self._historical(path):
+            group = "history"
+        self.counts[group] += count
+        if is_secret_name(os.path.basename(path)) or is_secret_name(os.path.basename(key[0])):
+            shown = "[line not shown: secret-bearing file]"
+        else:
+            begin = max(0, offset - 60)
+            shown = line[begin:offset + 140].strip()
+            if begin:
+                shown = "…" + shown
+            if offset + 140 < len(line):
+                shown += "…"
+        times = f" (x{count})" if count > 1 else ""
+        self.hits[group].append((self.display(path), f"{lineno}: {shown}{times}"))
+
+    def _historical(self, path: str) -> bool:
+        parts = path[len(self.home):].strip("/").split("/")[:-1]
+        if HISTORY_DIRS & set(parts):
+            return True
+        return parts[:2] == [".local", "state"] and len(parts) > 2 and bool(STATE_HISTORY.search(parts[2]))
+
+    def scan_text(self, group: str, path: str, text: str) -> None:
+        if not any(form in text for form in self.old_forms):
+            return
+        for lineno, line in enumerate(text.split("\n"), 1):
+            offsets = self.occurrences(line)
+            if offsets:
+                self.add(group, path, lineno, line, len(offsets), offsets[0])
+
+    def scan_file(self, group: str, path: str, max_bytes: int | None = MAX_TEXT_BYTES) -> None:
+        """Search regular text file PATH; binary and oversized files are skipped."""
+        try:
+            if not os.path.isfile(path):
+                return
+            if max_bytes is not None and os.path.getsize(path) > max_bytes:
+                return
+            with open(path, "rb") as stream:
+                data = stream.read()
+        except OSError as error:
+            self.errors.append(f"cannot read {self.display(path)}: {error.strerror}")
+            return
+        if data.startswith(b"bplist"):
+            try:
+                data = plistlib.dumps(plistlib.loads(data))
+            except Exception:
+                return
+        elif b"\0" in data[:8192]:
+            return
+        if not any(form in data for form in self.old_bytes):
+            return
+        self.scan_text(group, path, data.decode("utf-8", "replace"))
+
+    def scan_name(self, group: str, path: str, name: str) -> None:
+        for form in self.name_forms:
+            index = name.find(form)
+            if index >= 0 and self._bounded(name, index + len(form)):
+                key = (os.path.realpath(path), 0)
+                if key not in self.seen:
+                    self.seen.add(key)
+                    self.counts[group] += 1
+                    self.hits[group].append((self.display(path), "name: derived from the old path"))
+                return
+
+    def walk(self, root: str, max_depth: int, skip: set[str] | None = None):
+        """Yield (entry, depth) below ROOT without following symlinked directories."""
+        stack = [(root, 1)]
+        while stack:
+            directory, depth = stack.pop()
+            try:
+                with os.scandir(directory) as entries:
+                    entries = sorted(entries, key=lambda entry: entry.name)
+            except OSError:
+                continue
+            for entry in entries:
+                yield entry, depth
+                try:
+                    is_dir = entry.is_dir(follow_symlinks=False)
+                except OSError:
+                    continue
+                if not is_dir or depth >= max_depth:
+                    continue
+                if entry.name in self.skip_dirs or entry.name in SECRET_DIRS:
+                    continue
+                if skip and depth == 1 and entry.name in skip:
+                    continue
+                stack.append((entry.path, depth + 1))
+
+    # -- locations --------------------------------------------------------
+
+    def shell_files(self) -> None:
+        try:
+            names = sorted(os.listdir(self.home))
+        except OSError:
+            return
+        for name in names:
+            if name.startswith(SHELL_FILE_PREFIXES) and not name.startswith(SHELL_FILE_SKIP):
+                self.scan_file("shell", os.path.join(self.home, name))
+
+    def launchd(self) -> None:
+        roots = [
+            os.path.join(self.home, "Library/LaunchAgents"),
+            os.path.join(self.home, "repos/launchd/agents"),
+            os.path.join(self.home, "repos/launchd/registry"),
+        ]
+        for root in roots:
+            for entry, _ in self.walk(root, 4):
+                if entry.is_file():
+                    self.scan_file("launchd", entry.path)
+
+    def agent_configs(self) -> None:
+        try:
+            names = sorted(os.listdir(self.home))
+        except OSError:
+            return
+        for name in names:
+            directory = os.path.join(self.home, name)
+            if not os.path.isdir(directory):
+                continue
+            if name == ".claude" or name.startswith(".claude-"):
+                wanted = lambda f: fnmatch.fnmatch(f, "settings*.json")
+            elif name == ".codex" or name.startswith(".codex-"):
+                wanted = lambda f: f in ("config.toml", "hooks.json")
+            else:
+                continue
+            try:
+                files = sorted(os.listdir(directory))
+            except OSError:
+                continue
+            for file in files:
+                if wanted(file):
+                    self.scan_file("agents", os.path.join(directory, file))
+
+    def state_dirs(self) -> None:
+        for root in (os.path.join(self.home, ".local/state"), os.path.join(self.home, ".config")):
+            try:
+                children = sorted(os.listdir(root))
+            except OSError:
+                continue
+            for child in children:
+                path = os.path.join(root, child)
+                self.scan_name("state", path, child)
+                if os.path.islink(path) or child in self.skip_dirs or child in SECRET_DIRS:
+                    continue
+                if os.path.isfile(path):
+                    self._state_file(path, child)
+                    continue
+                read = 0
+                for entry, _ in self.walk(path, STATE_DEPTH):
+                    self.scan_name("state", entry.path, entry.name)
+                    try:
+                        regular = entry.is_file(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if not regular:
+                        continue
+                    read += 1
+                    if read > STATE_FILES_PER_CHILD:
+                        self.notes.append(
+                            f"{self.display(path)}: only the first {STATE_FILES_PER_CHILD} files read")
+                        break
+                    self._state_file(entry.path, entry.name)
+
+    def _state_file(self, path: str, name: str) -> None:
+        if not any(fnmatch.fnmatch(name, glob) for glob in LOG_GLOBS):
+            self.scan_file("state", path, STATE_MAX_BYTES)
+
+    def emacs_state(self) -> None:
+        # Locations from emacs/config.org: no-littering's var directory is
+        # ~/.config/emacs-profiles/var; bookmarks are `paths-file-bookmarks'.
+        var = os.path.join(self.home, ".config/emacs-profiles/var")
+        files = [
+            os.path.join(var, "org/id-locations.el"),
+            os.path.join(var, "recentf-save.el"),
+            os.path.join(var, "bookmark-default.el"),
+            os.path.join(var, "project-list.el"),
+            os.path.join(var, "save-place.el"),
+            os.path.join(self.home, "My Drive/Misc/bookmarks"),
+            os.path.join(self.home, ".emacs.d/.org-id-locations"),
+        ]
+        for file in files:
+            self.scan_file("emacs", file, max_bytes=None)
+
+    def _points_into_old(self, link: str) -> str | None:
+        try:
+            target = os.readlink(link)
+        except OSError:
+            return None
+        for prefix in ("${HOME}", "$HOME", "~"):
+            if target.startswith(prefix + "/"):
+                target = self.home + target[len(prefix):]
+        resolved = os.path.normpath(os.path.join(os.path.dirname(link), target))
+        for candidate in (resolved, target):
+            for old in [form for form in self.old_forms if form.startswith("/")]:
+                if candidate == old or candidate.startswith(old + "/"):
+                    if self.new_abs and (candidate == self.new_abs or candidate.startswith(self.new_abs + "/")):
+                        continue
+                    return target
+        return None
+
+    def _under_old(self, path: str) -> bool:
+        return bool(self.old_abs) and (path == self.old_abs or path.startswith(self.old_abs + "/"))
+
+    def symlinks(self, repos: list[str]) -> None:
+        if not self.old_abs:
+            return
+
+        def check(path: str) -> None:
+            if self._under_old(path):
+                return
+            target = self._points_into_old(path)
+            if target is not None and (path, -1) not in self.seen:
+                self.seen.add((path, -1))
+                self.counts["symlinks"] += 1
+                self.hits["symlinks"].append((self.display(path), f"-> {target}"))
+
+        for entry, _ in self.walk(self.home, self.depth, HOME_SKIP):
+            if entry.is_symlink():
+                check(entry.path)
+        for root in [os.path.join(self.home, "Library/LaunchAgents")] + \
+                [os.path.join(repo, ".git/hooks") for repo in repos]:
+            for entry, _ in self.walk(root, 1):
+                if entry.is_symlink():
+                    check(entry.path)
+
+    def find_repos(self) -> list[str]:
+        root = os.path.join(self.home, "repos")
+        repos = []
+        loose = []
+        stack = [(root, 1)]
+        while stack:
+            directory, depth = stack.pop()
+            try:
+                with os.scandir(directory) as entries:
+                    entries = sorted(entries, key=lambda entry: entry.name)
+            except OSError:
+                continue
+            names = {entry.name for entry in entries}
+            if ".git" in names and directory != root:
+                repos.append(directory)
+                continue
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    if depth < 3 and entry.name not in self.skip_dirs and entry.name != ".worktrees":
+                        stack.append((entry.path, depth + 1))
+                elif depth == 1 and entry.is_file(follow_symlinks=False):
+                    loose.append(entry.path)
+        for path in loose:  # files directly in ~/repos, outside any repository
+            self.scan_file("repos", path)
+        return sorted(repos)
+
+    def repo_grep(self, repo: str, ignored: bool) -> None:
+        command = [
+            "git", "-c", "core.fsmonitor=false", "-c", "submodule.recurse=false",
+            "-C", repo, "grep", "-n", "-I", "-F", "--null", "--untracked",
+        ]
+        if ignored:
+            command.append("--no-exclude-standard")
+        for form in self.old_forms:
+            command += ["-e", form]
+        command += ["--", "."]
+        command += [f":(exclude,glob)**/{name}/**" for name in sorted(self.skip_dirs)]
+        environment = dict(os.environ, GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
+        try:
+            result = subprocess.run(command, capture_output=True, timeout=GIT_TIMEOUT, env=environment)
+        except subprocess.TimeoutExpired:
+            self.errors.append(f"git grep timed out in {self.display(repo)}")
+            return
+        except OSError as error:
+            self.errors.append(f"cannot run git: {error}")
+            return
+        if result.returncode not in (0, 1):
+            message = result.stderr.decode("utf-8", "replace").strip().splitlines()
+            self.errors.append(f"git grep failed in {self.display(repo)}: {message[-1] if message else '?'}")
+            return
+        for record in result.stdout.decode("utf-8", "replace").split("\n"):
+            parts = record.split("\0", 2)
+            if len(parts) != 3 or not parts[1].isdigit():
+                continue
+            relative, lineno, line = parts
+            offsets = self.occurrences(line)
+            if offsets:
+                self.add("repos", os.path.join(repo, relative), int(lineno), line, len(offsets), offsets[0])
+
+    def run(self, ignored: bool) -> None:
+        self.shell_files()
+        self.launchd()
+        self.agent_configs()
+        self.emacs_state()
+        self.state_dirs()
+        repos = self.find_repos()
+        self.symlinks(repos)
+        for repo in repos:
+            if self._under_old(repo):
+                continue  # still at the old path: its own files are not stale references
+            self.repo_grep(repo, ignored)
+        self.repo_count = len(repos)
+        for key in ("repos", "state", "history"):
+            self.hits[key].sort(key=lambda hit: hit[0])
+
+
+def report(sweep: Sweep, limit: int | None) -> int:
+    total = sum(count for key, count in sweep.counts.items() if key != "history")
+    print(f"Old path: {sweep.old_forms[0]}")
+    if len(sweep.old_forms) > 1:
+        print("  also matched as: " + ", ".join(sweep.old_forms[1:]))
+    if sweep.new_forms:
+        exists = "" if not sweep.new_abs or os.path.lexists(sweep.new_abs) else "  (does not exist)"
+        print(f"New path: {sweep.new_forms[0]}{exists}")
+    if sweep.old_abs and os.path.lexists(sweep.old_abs):
+        print("Note: the old path still exists.")
+    print()
+    for key, title in GROUPS.items():
+        hits = sweep.hits[key]
+        extra = f", {sweep.repo_count} searched" if key == "repos" else ""
+        print(f"== {title}: {sweep.counts[key]}{extra}")
+        by_file: OrderedDict[str, list[str]] = OrderedDict()
+        for path, detail in hits:
+            by_file.setdefault(path, []).append(detail)
+        if key == "history" and limit is not None:
+            folders: OrderedDict[str, list[int]] = OrderedDict()
+            for path, details in by_file.items():
+                tally = folders.setdefault("/".join(path.split("/")[:4 if path.startswith("~/.") else 3]), [0, 0])
+                tally[0] += 1
+                tally[1] += len(details)
+            for folder, (files, lines) in folders.items():
+                print(f"  {folder}: {lines} line(s) in {files} file(s)")
+            continue
+        if key == "state" and limit is not None:
+            # One block per child folder: such folders often hold hundreds of like files.
+            children: OrderedDict[str, list[tuple[str, list[str]]]] = OrderedDict()
+            for path, details in by_file.items():
+                children.setdefault("/".join(path.split("/")[:4]), []).append((path, details))
+            for child, files in children.items():
+                lines = sum(len(details) for _, details in files)
+                print(f"  {child}: {lines} line(s) in {len(files)} file(s)")
+                for path, details in files[:3]:
+                    print(f"    {path}")
+                    print(f"      {details[0]}")
+                if len(files) > 3:
+                    print(f"    … {len(files) - 3} more files (--all shows them)")
+            continue
+        for path, details in by_file.items():
+            print(f"  {path}")
+            shown = details if limit is None else details[:limit]
+            for detail in shown:
+                print(f"    {detail}")
+            if len(details) > len(shown):
+                print(f"    … {len(details) - len(shown)} more lines (--all shows them)")
+    print()
+    print("Not checked: environments of running processes (Emacs, agent sessions, shells keep"
+          " the old value until restarted), linked worktrees, git-ignored files (--ignored),"
+          " log files and session logs.")
+    for note in sweep.notes:
+        print(f"Partly read: {note}")
+    sys.stdout.flush()
+    for error in sweep.errors:
+        print(f"ERROR: {error}", file=sys.stderr)
+    if sweep.errors:
+        print(f"Incomplete scan; {total} reference(s) found so far.")
+        return 2
+    if total:
+        print(f"{total} reference(s) to the old path remain.")
+        return 1
+    print("Clean: no reference to the old path remains.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="stale-path-sweep",
+        description="After a rename, move or retirement, list every remaining reference to OLD. "
+                    "Read-only. Exit 0 clean, 1 references remain, 2 error or incomplete scan.")
+    parser.add_argument("old", metavar="OLD", help="the path as it was (absolute, ~/… or $HOME/…)")
+    parser.add_argument("new", metavar="NEW", nargs="?",
+                        help="where it went; references to NEW are not reported when NEW starts with OLD")
+    parser.add_argument("--depth", type=int, default=4,
+                        help="how deep below ~ to look for symlinks (default 4)")
+    parser.add_argument("--exclude", action="append", default=[], metavar="DIRNAME",
+                        help="directory name to skip everywhere, repeatable")
+    parser.add_argument("--ignored", action="store_true",
+                        help="also search git-ignored files in each repository (slower)")
+    parser.add_argument("--strict", action="store_true",
+                        help="count matches in plans, archives and other historical records too")
+    parser.add_argument("--all", action="store_true", help="print every matching line (default 5 per file)")
+    args = parser.parse_args(argv)
+
+    home = os.environ.get("HOME") or str(Path.home())
+    home = home.rstrip("/") or "/"
+    if not args.old.strip("/ ") or path_forms(args.old, home)[0] in (home, "/", os.path.join(home, "repos")):
+        parser.error("OLD is too broad")
+    sweep = Sweep(args.old, args.new, home, args.depth, args.exclude, args.strict)
+    sweep.run(args.ignored)
+    return report(sweep, None if args.all else 5)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

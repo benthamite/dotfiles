@@ -40,6 +40,13 @@ refreshed.
   timer fires later against unbound symbols and opens the debugger in Pablo's
   Emacs (`void-variable restore--current`, 2026-11-19).
 - Add comments only when the code cannot make the reason clear.
+- `json-serialize` returns a unibyte string of UTF-8 bytes. Never `insert` it
+  into a multibyte buffer: the bytes become raw bytes that no coding system
+  can write, and Emacs asks for one in the minibuffer. Never pass it to a bare
+  `write-region` either, which encodes with the current buffer's coding
+  system. Write it directly with `coding-system-for-write` bound to `binary`,
+  or use `json-insert` and write the buffer as `utf-8-unix`
+  (`ebib-extras--pdf-queue-write-json`, 2026-12-06).
 - Keep the echo area for things the user must see. Code that runs without a
   command (hooks, timers, sentinels) logs routine progress and success to
   `*Messages*` only, with `inhibit-message` bound to t, and echoes only

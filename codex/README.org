@@ -781,6 +781,8 @@ Such a script cancels its timers and removes its hooks and advice before it
 unbinds its symbols, so no pending timer fires against them afterwards.
 Code that runs without a command logs routine progress to =*Messages*= only and
 echoes only failures and requests the user must act on.
+The bytes =json-serialize= returns are written as they are or produced with
+=json-insert=, never inserted into a buffer, where no coding system can write them.
 
 The documentation guard reads generated-output declarations from the proposed
 commit's manual bytes, including explicit selections and inherited amendments.

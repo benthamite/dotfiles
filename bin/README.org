@@ -237,13 +237,11 @@ Mail activation and credential lookup are documented further in
 
 | Command | Contract |
 |---------+----------|
-| =auto-subtitle= | Transcribes media with WhisperX and post-processes the resulting SRT. |
 | =ci-after-push= | Requires an explicit repository/SHA/branch; observes Actions without pushing and reports JSON snapshots, failures and incomplete coverage. |
 | =compressPDF= | Replaces a PDF only when OCR and compression produce a worthwhile valid result. |
 | =git-move= | Replays a path’s first-parent patch history into another repository. |
 | =move-files-recursively= | Flattens descendant files into the current directory, prefixing collisions. |
 | =opentopage= | Opens a PDF in Preview and navigates to a requested page. |
-| =srt-tighten= | Splits dense subtitles, caps lingering captions, and removes empty segments. |
 | =stale-path-sweep= | =stale-path-sweep OLD [NEW]=: the done-check after a file, folder or repository is renamed, moved or retired. Read-only. Lists what still names =OLD= (absolute, =~=, =$HOME= and escaped-space spellings are one path; longer names such as =OLD-bak=, and =NEW= when it starts with =OLD=, do not match), grouped with a count: home shell files, launchd plists and the launchd registry, =~/.claude*/settings*.json= and =~/.codex*/{config.toml,hooks.json}=, =~/.local/state= and =~/.config= (text files up to 512 KB, 4 levels and 3,000 files per child folder, plus folder names derived from the path), Emacs state (org-id locations, recentf, bookmarks, project list, saved places; files only, never the running Emacs), symlinks under =~= (=--depth=, default 4) and in =.git/hooks=, and tracked plus untracked files of every repository under =~/repos= (one =git grep= each; =--ignored= adds git-ignored files). Lines of secret-bearing files (=.zshenv-secrets=, =.env=, credential files) are never printed, only their number. Skipped: =logs/=, session logs, log files, =node_modules=, virtualenvs, linked worktrees, and =--exclude DIRNAME=. Matches in records of the past (=plans=, =archive=, =history= folders; session, migration and backup folders in =~/.local/state=) are listed as counts and do not affect the exit status unless =--strict=. Exit 0 clean, 1 references remain, 2 usage error or incomplete scan. It cannot see the environment of running processes. |
 
 * Regenerating the inventory

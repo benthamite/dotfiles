@@ -1127,6 +1127,25 @@ way back to the contents of one killed by accident."
             (should (equal (plist-get state :gc_cons_threshold) 800000))))
       (delete-directory dir t))))
 
+;; `write-region' encodes a string with the current buffer's coding system,
+;; and the timer runs in whatever buffer is current.
+(ert-deftest simple-extras-test-server-write-state-writes-utf-8-bytes ()
+  "A prompt outside ASCII is written as UTF-8 whatever the buffer's coding."
+  (let* ((dir (make-temp-file "sx-state" t))
+         (simple-extras-server-state-file (expand-file-name "state.json" dir)))
+    (unwind-protect
+        (cl-letf (((symbol-function 'minibuffer-prompt)
+                   (lambda () "Select ‘café’: ")))
+          (with-temp-buffer
+            (setq buffer-file-coding-system 'iso-latin-1)
+            (simple-extras-server-write-state))
+          (let ((state (with-temp-buffer
+                         (let ((coding-system-for-read 'utf-8))
+                           (insert-file-contents simple-extras-server-state-file))
+                         (json-parse-buffer :object-type 'plist))))
+            (should (equal (plist-get state :prompt) "Select ‘café’: "))))
+      (delete-directory dir t))))
+
 ;; With `debug-on-error' set, an error in the timer would enter the
 ;; debugger and park the server whose state the file is meant to explain.
 (ert-deftest simple-extras-test-server-write-state-swallows-errors ()

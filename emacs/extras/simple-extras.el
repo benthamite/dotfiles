@@ -1302,7 +1302,8 @@ Errors are swallowed rather than signaled: with `debug-on-error' set, an
 error in a timer enters the debugger, which would park the server this
 state exists to explain."
   (condition-case nil
-      (let ((temp (concat simple-extras-server-state-file ".tmp")))
+      (let ((temp (concat simple-extras-server-state-file ".tmp"))
+            (coding-system-for-write 'binary))
         (make-directory (file-name-directory simple-extras-server-state-file) t)
         (write-region (json-serialize (simple-extras--server-state)) nil
                       temp nil 'silent)

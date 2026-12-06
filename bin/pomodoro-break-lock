@@ -13,7 +13,7 @@ screens. The cover goes away when:
 The last line of standard output is the outcome: tapped, emergency or
 unreachable.
 
-Usage: pomodoro-break-lock [--entity tag.toilette] [--place "the toilet"]
+Usage: pomodoro-break-lock [--entity tag.toilette] [--place "the toilette"]
        pomodoro-break-lock --check    (report the last tap, show nothing)
 """
 
@@ -471,7 +471,7 @@ def parse_arguments(arguments):
         description="Cover every screen until an NFC tag is tapped with the phone."
     )
     parser.add_argument("--entity", default="tag.toilette", help="Home Assistant tag entity")
-    parser.add_argument("--place", default="the toilet", help="where the tag is, as shown")
+    parser.add_argument("--place", default="the toilette", help="where the tag is, as shown")
     parser.add_argument("--url", default=URL, help="Home Assistant address")
     parser.add_argument("--warning", type=int, default=30, help="seconds of warning")
     parser.add_argument("--postpone", type=int, default=300, help="seconds one postponement lasts")

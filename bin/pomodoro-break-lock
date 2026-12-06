@@ -1,0 +1,503 @@
+#!/usr/bin/env python3
+"""Cover every screen until an NFC tag is tapped with the phone.
+
+Emacs starts this when a Pomodoro finishes (`org-pomodoro-extras-break-lock-mode').
+It shows a short warning, which can be postponed once, and then covers all
+screens. The cover goes away when:
+
+- Home Assistant records a tap of the tag later than this program's start;
+- the emergency passage is typed in full; or
+- Home Assistant has not given a usable answer for --grace seconds. A network
+  fault must not lock the Mac (Pablo, 2026-12-06). This is announced.
+
+The last line of standard output is the outcome: tapped, emergency or
+unreachable.
+
+Usage: pomodoro-break-lock [--entity tag.toilette] [--place "the toilet"]
+       pomodoro-break-lock --check    (report the last tap, show nothing)
+"""
+
+import argparse
+import http.client
+import json
+import queue
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+URL = "http://homeassistant.local:8123"
+TOKEN_REF = "op://Automation/home-assistant-token/credential"
+BROKER = Path(__file__).resolve().parent / "op-automations"
+POLL_SECONDS = 1
+REQUEST_TIMEOUT = 5
+
+PASSAGE = (
+    "I am choosing to skip the walk that I asked this computer to make me take. "
+    "The tag is only a minute away, and my work will still be here when I return. "
+    "I am typing this because I cannot tap it now."
+)
+
+REQUEST_ERRORS = (OSError, ValueError, KeyError, http.client.HTTPException)
+
+WARNING, POSTPONED, LOCKED, DONE = "warning", "postponed", "locked", "done"
+
+
+class Unusable(Exception):
+    """Home Assistant gave no answer that says when the tag was last tapped."""
+
+
+class TagReader:
+    """Read the time of a tag's last tap from Home Assistant."""
+
+    def __init__(self, entity, url=URL, run=subprocess.run, opener=None):
+        self.entity = entity
+        self.url = url
+        self.run = run
+        self.token = None
+        # The server is on the local network, so never go through a proxy.
+        self.opener = opener or urllib.request.build_opener(
+            urllib.request.ProxyHandler({})
+        )
+
+    def last_tap(self):
+        """Return the last tap as an aware datetime, or None if never tapped."""
+        try:
+            state = self._state()
+        except urllib.error.HTTPError as error:
+            if error.code != 401:
+                raise Unusable(f"Home Assistant answered HTTP {error.code}") from error
+            try:
+                self._forget_token()
+                state = self._state()
+            except REQUEST_ERRORS as retry_error:
+                raise Unusable(f"after a new token: {retry_error}") from retry_error
+        except REQUEST_ERRORS as error:
+            raise Unusable(str(error)) from error
+        if state == "unknown":
+            return None
+        try:
+            return datetime.fromisoformat(state)
+        except ValueError as error:
+            raise Unusable(f"{self.entity} reads {state!r}") from error
+
+    def _state(self):
+        request = urllib.request.Request(
+            f"{self.url}/api/states/{self.entity}",
+            headers={"Authorization": f"Bearer {self._token()}"},
+        )
+        with self.opener.open(request, timeout=REQUEST_TIMEOUT) as response:
+            return json.load(response)["state"]
+
+    def _token(self):
+        if self.token is None:
+            self.token = self._broker("read").strip()
+        return self.token
+
+    def _forget_token(self):
+        self.token = None
+        self._broker("forget")
+
+    def _broker(self, action):
+        try:
+            return self.run(
+                [str(BROKER), "@personal", "cache", action, TOKEN_REF],
+                check=True, capture_output=True, text=True, timeout=30,
+            ).stdout
+        except subprocess.SubprocessError as error:
+            # Keep the broker's output out of the message: it may hold the token.
+            raise Unusable(f"could not {action} the token") from error
+
+
+class Gate:
+    """Decide what to show. Times are monotonic seconds passed in by the caller."""
+
+    def __init__(self, now, started, warning=30, postpone=300, grace=30):
+        self.started = started
+        self.warning = warning
+        self.postpone_seconds = postpone
+        self.grace = grace
+        self.phase = WARNING
+        self.deadline = now + warning
+        self.can_postpone = True
+        self.last_answer = now
+        self.problem = None
+        self.outcome = None
+
+    def answered(self, now, last_tap):
+        self.last_answer = now
+        self.problem = None
+        if last_tap is not None and last_tap > self.started:
+            self._finish("tapped")
+
+    def failed(self, problem):
+        self.problem = problem
+
+    def postpone(self, now):
+        if self.phase == WARNING and self.can_postpone:
+            self.can_postpone = False
+            self.phase = POSTPONED
+            self.deadline = now + self.postpone_seconds
+
+    def typed(self, text):
+        if self.phase == LOCKED and text == PASSAGE:
+            self._finish("emergency")
+
+    def tick(self, now):
+        if self.phase == POSTPONED and now >= self.deadline:
+            self.phase = WARNING
+            self.deadline = now + self.warning
+        elif self.phase == WARNING and now >= self.deadline:
+            self.phase = LOCKED
+        # An outage matters only once the screen is, or is about to be, covered.
+        if self.phase == LOCKED and now - self.last_answer >= self.grace:
+            self._finish("unreachable")
+
+    def _finish(self, outcome):
+        if self.phase != DONE:
+            self.phase = DONE
+            self.outcome = outcome
+
+
+def correct_prefix(text):
+    """Return how many leading characters of TEXT match the passage."""
+    for index, (typed, wanted) in enumerate(zip(text, PASSAGE)):
+        if typed != wanted:
+            return index
+    return min(len(text), len(PASSAGE))
+
+
+def poll(reader, answers, stop):
+    """Put (time, last tap, problem) on ANSWERS every POLL_SECONDS until STOP."""
+    while not stop.is_set():
+        try:
+            answers.put((time.monotonic(), reader.last_tap(), None))
+        except Unusable as error:
+            answers.put((time.monotonic(), None, str(error)))
+        stop.wait(POLL_SECONDS)
+
+
+def drain(gate, answers):
+    """Pass every queued answer to GATE."""
+    while True:
+        try:
+            when, last_tap, problem = answers.get_nowait()
+        except queue.Empty:
+            return
+        if problem is None:
+            gate.answered(when, last_tap)
+        else:
+            gate.failed(problem)
+
+
+def run_interface(gate, reader, place):
+    """Show the warning and the cover as GATE directs; return when it is done."""
+    import AppKit
+    import objc
+    from PyObjCTools import AppHelper
+
+    app = AppKit.NSApplication.sharedApplication()
+    app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyAccessory)
+    everywhere = (
+        AppKit.NSWindowCollectionBehaviorCanJoinAllSpaces
+        | AppKit.NSWindowCollectionBehaviorFullScreenAuxiliary
+        | AppKit.NSWindowCollectionBehaviorStationary
+    )
+    # AppKit accepts these only in this combination: each "disable" option needs
+    # the Dock hidden.
+    kiosk = (
+        AppKit.NSApplicationPresentationHideDock
+        | AppKit.NSApplicationPresentationHideMenuBar
+        | AppKit.NSApplicationPresentationDisableProcessSwitching
+        | AppKit.NSApplicationPresentationDisableForceQuit
+        | AppKit.NSApplicationPresentationDisableSessionTermination
+        | AppKit.NSApplicationPresentationDisableHideApplication
+    )
+
+    def label(text, size, frame, color=None, bold=False):
+        field = AppKit.NSTextField.wrappingLabelWithString_(text)
+        font = AppKit.NSFont.boldSystemFontOfSize_ if bold else AppKit.NSFont.systemFontOfSize_
+        field.setFont_(font(size))
+        field.setAlignment_(AppKit.NSTextAlignmentCenter)
+        field.setSelectable_(False)
+        if color is not None:
+            field.setTextColor_(color)
+        field.setFrame_(frame)
+        return field
+
+    class CoverWindow(AppKit.NSWindow):
+        def canBecomeKeyWindow(self):
+            return True
+
+        def canBecomeMainWindow(self):
+            return True
+
+    class Controller(AppKit.NSObject):
+        def init(self):
+            self = objc.super(Controller, self).init()
+            self.answers = queue.Queue()
+            self.stop = threading.Event()
+            self.panel = None
+            self.covers = []
+            self.frames = None
+            self.entry = None
+            self.progress = None
+            self.notice = None
+            self.typed_text = ""
+            return self
+
+        def start(self):
+            threading.Thread(
+                target=poll, args=(reader, self.answers, self.stop), daemon=True
+            ).start()
+            AppKit.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+                0.25, self, "tick:", None, True
+            )
+
+        def tick_(self, timer):
+            try:
+                self.update(timer)
+            except Exception:
+                # A broken cover must not stay up: leave, and let Emacs report it.
+                import os
+                import traceback
+
+                traceback.print_exc()
+                sys.stderr.flush()
+                os._exit(1)
+
+        @objc.python_method
+        def update(self, timer):
+            now = time.monotonic()
+            drain(gate, self.answers)
+            if gate.phase != DONE:
+                gate.tick(now)
+            if gate.phase == WARNING:
+                self.show_warning(max(0, round(gate.deadline - now)))
+            else:
+                self.hide_warning()
+            if gate.phase == LOCKED:
+                self.show_cover()
+            elif gate.phase == DONE:
+                timer.invalidate()
+                self.stop.set()
+                self.hide_cover()
+                if gate.outcome == "unreachable":
+                    self.explain_unreachable()
+                AppHelper.stopEventLoop()
+
+        @objc.python_method
+        def show_warning(self, seconds):
+            if self.panel is None:
+                self.build_warning()
+            self.countdown.setStringValue_(
+                f"The screen locks in {seconds} s, until you tap the tag in {place}."
+            )
+
+        @objc.python_method
+        def build_warning(self):
+            visible = AppKit.NSScreen.mainScreen().visibleFrame()
+            width, height = 400, 140
+            frame = AppKit.NSMakeRect(
+                visible.origin.x + visible.size.width - width - 20,
+                visible.origin.y + visible.size.height - height - 20,
+                width, height,
+            )
+            # Non-activating, so that it never takes the keyboard mid-sentence.
+            panel = AppKit.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
+                frame,
+                AppKit.NSWindowStyleMaskTitled | AppKit.NSWindowStyleMaskNonactivatingPanel,
+                AppKit.NSBackingStoreBuffered, False,
+            )
+            panel.setTitle_("Pomodoro finished")
+            panel.setReleasedWhenClosed_(False)
+            panel.setHidesOnDeactivate_(False)
+            panel.setLevel_(AppKit.NSStatusWindowLevel)
+            panel.setCollectionBehavior_(everywhere)
+            self.countdown = label("", 15, AppKit.NSMakeRect(20, 60, width - 40, 50))
+            panel.contentView().addSubview_(self.countdown)
+            if gate.can_postpone:
+                button = AppKit.NSButton.buttonWithTitle_target_action_(
+                    f"Postpone {gate.postpone_seconds // 60} minutes", self, "postpone:"
+                )
+                button.setFrame_(AppKit.NSMakeRect((width - 200) / 2, 16, 200, 32))
+                panel.contentView().addSubview_(button)
+            panel.orderFrontRegardless()
+            self.panel = panel
+
+        def postpone_(self, _sender):
+            gate.postpone(time.monotonic())
+
+        @objc.python_method
+        def hide_warning(self):
+            if self.panel is not None:
+                self.panel.orderOut_(None)
+                self.panel = None
+
+        @objc.python_method
+        def show_cover(self):
+            frames = [
+                (f.origin.x, f.origin.y, f.size.width, f.size.height)
+                for f in (screen.frame() for screen in AppKit.NSScreen.screens())
+            ]
+            # Displays come and go, so cover whatever is connected now.
+            if frames and frames != self.frames:
+                old = self.covers
+                self.covers = [
+                    self.build_cover(AppKit.NSMakeRect(*frame), index == 0)
+                    for index, frame in enumerate(frames)
+                ]
+                self.frames = frames
+                for window in old:
+                    window.orderOut_(None)
+                self.take_keyboard()
+            elif not app.isActive() or not self.covers[0].isKeyWindow():
+                self.take_keyboard()
+            if app.isActive() and app.presentationOptions() != kiosk:
+                app.setPresentationOptions_(kiosk)
+            self.notice.setStringValue_(
+                "" if gate.problem is None else
+                "Home Assistant is not answering. If that lasts, the screen unlocks by itself."
+            )
+
+        @objc.python_method
+        def take_keyboard(self):
+            app.activateIgnoringOtherApps_(True)
+            self.covers[0].makeKeyAndOrderFront_(None)
+            self.covers[0].makeFirstResponder_(self.entry)
+            editor = self.entry.currentEditor()
+            if editor is not None:
+                editor.setSelectedRange_((len(self.entry.stringValue()), 0))
+
+        @objc.python_method
+        def build_cover(self, frame, primary):
+            window = CoverWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+                frame, AppKit.NSWindowStyleMaskBorderless,
+                AppKit.NSBackingStoreBuffered, False,
+            )
+            window.setReleasedWhenClosed_(False)
+            window.setLevel_(AppKit.NSScreenSaverWindowLevel)
+            window.setCollectionBehavior_(everywhere)
+            window.setAppearance_(
+                AppKit.NSAppearance.appearanceNamed_(AppKit.NSAppearanceNameDarkAqua)
+            )
+            window.setBackgroundColor_(
+                AppKit.NSColor.colorWithSRGBRed_green_blue_alpha_(0.07, 0.09, 0.12, 1)
+            )
+            self.fill_cover(window.contentView(), frame.size, primary)
+            window.orderFrontRegardless()
+            return window
+
+        @objc.python_method
+        def fill_cover(self, view, size, primary):
+            width = min(900, size.width - 80)
+            left = (size.width - width) / 2
+            middle = size.height / 2
+            grey = AppKit.NSColor.secondaryLabelColor()
+
+            def row(offset, height):
+                return AppKit.NSMakeRect(left, middle + offset, width, height)
+
+            view.addSubview_(label("Time for a break", 56, row(130, 76), bold=True))
+            view.addSubview_(
+                label(f"Tap the tag in {place} with your phone to unlock.", 24, row(80, 36))
+            )
+            if not primary:
+                return
+            self.notice = label("", 16, row(40, 26), AppKit.NSColor.systemOrangeColor())
+            view.addSubview_(self.notice)
+            view.addSubview_(
+                label("Emergency exit: type this passage exactly.", 14, row(-100, 22), grey)
+            )
+            view.addSubview_(label(PASSAGE, 16, row(-180, 70), grey))
+            self.entry = AppKit.NSTextField.alloc().initWithFrame_(row(-270, 76))
+            self.entry.setFont_(AppKit.NSFont.systemFontOfSize_(16))
+            self.entry.setStringValue_(self.typed_text)
+            self.entry.setDelegate_(self)
+            self.entry.cell().setWraps_(True)
+            self.entry.cell().setScrollable_(False)
+            view.addSubview_(self.entry)
+            self.progress = label("", 14, row(-300, 22), grey)
+            view.addSubview_(self.progress)
+            self.show_progress()
+
+        def controlTextDidChange_(self, _notification):
+            self.typed_text = str(self.entry.stringValue())
+            self.show_progress()
+            gate.typed(self.typed_text)
+
+        def control_textView_doCommandBySelector_(self, _control, _view, selector):
+            # Return would select the whole text, so the next key would erase it.
+            return selector in ("insertNewline:", b"insertNewline:")
+
+        @objc.python_method
+        def show_progress(self):
+            correct = correct_prefix(self.typed_text)
+            text = f"{correct} of {len(PASSAGE)} characters"
+            if correct < len(self.typed_text):
+                text += f"; mistake at character {correct + 1}"
+            self.progress.setStringValue_(text)
+
+        @objc.python_method
+        def hide_cover(self):
+            app.setPresentationOptions_(AppKit.NSApplicationPresentationDefault)
+            for window in self.covers:
+                window.orderOut_(None)
+            self.covers = []
+
+        @objc.python_method
+        def explain_unreachable(self):
+            alert = AppKit.NSAlert.alloc().init()
+            alert.setMessageText_("Break lock skipped")
+            alert.setInformativeText_(
+                f"Home Assistant gave no usable answer for {gate.grace} seconds, so a tap "
+                f"could not be seen.\n\n{gate.problem or 'The request did not return.'}"
+            )
+            alert.window().setLevel_(AppKit.NSStatusWindowLevel)
+            app.activateIgnoringOtherApps_(True)
+            alert.runModal()
+
+    controller = Controller.alloc().init()
+    controller.start()
+    AppHelper.runEventLoop(installInterrupt=False)
+
+
+def parse_arguments(arguments):
+    parser = argparse.ArgumentParser(
+        description="Cover every screen until an NFC tag is tapped with the phone."
+    )
+    parser.add_argument("--entity", default="tag.toilette", help="Home Assistant tag entity")
+    parser.add_argument("--place", default="the toilet", help="where the tag is, as shown")
+    parser.add_argument("--url", default=URL, help="Home Assistant address")
+    parser.add_argument("--warning", type=int, default=30, help="seconds of warning")
+    parser.add_argument("--postpone", type=int, default=300, help="seconds one postponement lasts")
+    parser.add_argument("--grace", type=int, default=30, help="seconds of outage before unlocking")
+    parser.add_argument("--check", action="store_true", help="report the last tap and exit")
+    return parser.parse_args(arguments)
+
+
+def main(arguments=None):
+    started = datetime.now(timezone.utc)
+    options = parse_arguments(arguments)
+    reader = TagReader(options.entity, options.url)
+    if options.check:
+        try:
+            print(f"{options.entity} last tapped: {reader.last_tap() or 'never'}")
+        except Unusable as error:
+            print(f"pomodoro-break-lock: {error}", file=sys.stderr)
+            return 1
+        return 0
+    gate = Gate(
+        time.monotonic(), started, options.warning, options.postpone, options.grace
+    )
+    run_interface(gate, reader, options.place)
+    print(gate.outcome)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -10,7 +10,10 @@ Programmatic callers may use call_notifier() for an explicitly authorized
 Epoch Notifier private text message; it never changes the user CLI's sender.
 
 Multiple workspaces are supported via the WORKSPACES registry and the global
-`-w/--workspace` flag (or the SLACK_WORKSPACE env var; default: epoch):
+`-w/--workspace` flag, or the SLACK_WORKSPACE env var, which importing scripts
+get too. With neither, a command given a message permalink uses the workspace
+that owns the link's domain, and any other command uses forethought (epoch
+until 6 Dec 2026; Pablo left Epoch on 23 Nov):
 
   epoch       -> 1Password: op://Automations/Slack MCP - Epoch Unofficial
                  (.../xoxc_token -> Bearer token, .../xoxd_token -> 'd' cookie)
@@ -30,8 +33,10 @@ Usage:
       Fetch a channel's recent messages (conversations.history).
   slack.py replies <channel-id> <thread-ts> [--limit=N] [--cursor=...] [--no-resolve-users]
       Fetch replies in a thread (conversations.replies), resolving user IDs by default.
-  slack.py permalink <url> [--limit=N] [--cursor=...] [--no-resolve-users]
-      Fetch an exact target plus one context page, with explicit coverage.
+  slack.py read-link <url> [--limit=N] [--cursor=...] [--no-resolve-users]
+  slack.py permalink <url> ...   (the same command)
+      Read the message at a Slack link: the exact target plus one context page
+      (its thread), with explicit coverage.
       Workspace URLs are bound to the selected account; workspaces without a
       configured domain require an extra auth.test identity read.
   slack.py channels [<query>] [--types=public_channel,private_channel,im,mpim]
@@ -39,6 +44,10 @@ Usage:
       all pages; default types: public and private channels), one compact
       JSON line each. <query> keeps those whose name or purpose contains it,
       case-insensitively. stderr reports how many matched out of the total.
+  slack.py members <channel> [--names] [--guests]
+      List a conversation's members (conversations.members, all pages), one
+      JSON line each; <channel> is an ID or a channel name. --names adds each
+      member's names and guest status; --guests keeps only guests. Read-only.
   slack.py join <channel>... [--dry-run]
       Join public channels by name (#optional) or ID (conversations.join),
       printing one JSON line per channel. All names are resolved before any
@@ -224,10 +233,35 @@ WORKSPACES = {
         "cookie_field": "cookie",
     },
 }
-DEFAULT_WORKSPACE = "epoch"
+DEFAULT_WORKSPACE = "forethought"
 
-# Selected workspace key, set from --workspace / SLACK_WORKSPACE in main().
-_workspace = DEFAULT_WORKSPACE
+# Selected workspace key. A script that imports this module gets
+# SLACK_WORKSPACE too; main() sets it again from --workspace or a permalink.
+_workspace = os.environ.get("SLACK_WORKSPACE") or DEFAULT_WORKSPACE
+
+
+def _permalink_owner(url):
+    """Key of the registered workspace whose domain URL is on, or None."""
+    host = urllib.parse.urlsplit(url).netloc if isinstance(url, str) else ""
+    return next((key for key, ws in WORKSPACES.items() if host and ws.get("domain") == host), None)
+
+
+def _select_workspace(args, environ=None):
+    """The workspace a command line means: --workspace, then SLACK_WORKSPACE,
+    then, for read-link only, the owner of the permalink, then the default.
+
+    A named workspace is never overridden, so a link from another workspace
+    is still refused by parse_permalink.
+    """
+    environ = os.environ if environ is None else environ
+    named = getattr(args, "workspace", None) or environ.get("SLACK_WORKSPACE")
+    if named:
+        return named
+    # Only the read command infers; a write (send, edit, react) to another
+    # workspace still has to name it.
+    if getattr(args, "func", None) is cmd_permalink:
+        return _permalink_owner(getattr(args, "url", None)) or DEFAULT_WORKSPACE
+    return DEFAULT_WORKSPACE
 
 
 def _broker_hint(stderr):
@@ -929,6 +963,77 @@ def cmd_channels(args):
     sys.stderr.write(f"{len(rows)} of {len(conversations)} conversations {scope} ({args.types})\n")
 
 
+MEMBER_LOOKUP_LIMIT = 30  # above this, one users.list sweep replaces per-member users.info
+
+
+def _channel_id(channel):
+    """CHANNEL if it is a conversation ID, else the ID of the channel so named."""
+    if re.fullmatch(r"[CGD][A-Z0-9]{8,}", channel):
+        return channel
+    name = channel.lstrip("#")
+    found = [ch["id"] for ch in _conversations("public_channel,private_channel") if ch.get("name") == name]
+    if len(found) != 1:
+        _fail(f"No single channel named {name}; pass its ID (see `channels {name}`)", 2)
+    return found[0]
+
+
+def _member_ids(channel):
+    ids, cursor = [], None
+    for _ in range(MAX_LIST_PAGES):
+        out = call("conversations.members", channel=channel, limit="1000", cursor=cursor)
+        ids.extend(out.get("members", []) or [])
+        cursor = (out.get("response_metadata") or {}).get("next_cursor")
+        if not cursor:
+            return ids
+    _fail(f"conversations.members still had more pages after {MAX_LIST_PAGES}")
+
+
+def _users(ids):
+    """Slack user objects for IDS, keyed by ID."""
+    users = {}
+    if len(ids) > MEMBER_LOOKUP_LIMIT:
+        cursor = None
+        for _ in range(MAX_LIST_PAGES):
+            out = call("users.list", limit="200", cursor=cursor)
+            users.update((u["id"], u) for u in out.get("members", []) or [] if u.get("id"))
+            cursor = (out.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                break
+        else:
+            _fail(f"users.list still had more pages after {MAX_LIST_PAGES}")
+    for user_id in ids:     # users.list omits people from other organizations
+        if user_id not in users:
+            users[user_id] = call("users.info", user=user_id).get("user") or {"id": user_id}
+    return users
+
+
+def _member_row(user):
+    guest = ("single-channel" if user.get("is_ultra_restricted")
+             else "multi-channel" if user.get("is_restricted") else None)
+    row = {"id": user.get("id"), "name": user.get("name"), "real_name": user.get("real_name"),
+           "display_name": _user_display(user), "guest": guest,
+           "bot": True if user.get("is_bot") else None,
+           "deactivated": True if user.get("deleted") else None}
+    return {k: v for k, v in row.items() if v is not None}
+
+
+def cmd_members(args):
+    channel = _channel_id(args.channel)
+    ids = _member_ids(channel)
+    if args.names or args.guests:
+        users = _users(ids)
+        rows = [_member_row(users[user_id]) for user_id in ids]
+        if args.guests:
+            rows = [row for row in rows if row.get("guest")]
+        rows.sort(key=lambda row: ((row.get("real_name") or row.get("name") or "").lower(), row["id"]))
+    else:
+        rows = [{"id": user_id} for user_id in ids]
+    for row in rows:
+        print(json.dumps(row, ensure_ascii=False))
+    what = "guests" if args.guests else "members"
+    sys.stderr.write(f"{len(rows)} {what} listed of {len(ids)} members in {channel}\n")
+
+
 JOIN_INTERVAL = 1.2  # seconds; conversations.join is Tier 3 and calls are not retried
 
 
@@ -1322,22 +1427,22 @@ def main():
     p.add_argument(
         "-w",
         "--workspace",
-        default=os.environ.get("SLACK_WORKSPACE", DEFAULT_WORKSPACE),
         help=(
-            "Workspace key (default: %(default)s; or set SLACK_WORKSPACE). "
+            "Workspace key (or set SLACK_WORKSPACE). Without either: the workspace "
+            f"that owns the permalink given, else {DEFAULT_WORKSPACE}. "
             f"Valid: {', '.join(sorted(WORKSPACES))}."
         ),
     )
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("search")
+    s = sub.add_parser("search", help="search messages (one page of search.messages)")
     s.add_argument("query")
     s.add_argument("--max", type=int, default=20, help="Results per page (1..100)")
     s.add_argument("--page", type=int, default=1, help="Explicit result page (1..100); no automatic sweep")
     s.add_argument("--sort", choices=["score", "timestamp"], default="timestamp")
     s.set_defaults(func=cmd_search)
 
-    h = sub.add_parser("history")
+    h = sub.add_parser("history", help="read a channel's recent messages")
     h.add_argument("channel")
     h.add_argument("--limit", type=int, default=50)
     h.add_argument("--oldest")
@@ -1345,7 +1450,7 @@ def main():
     h.add_argument("--cursor")
     h.set_defaults(func=cmd_history)
 
-    r = sub.add_parser("replies")
+    r = sub.add_parser("replies", help="read a thread, given its channel ID and thread timestamp")
     r.add_argument("channel")
     r.add_argument("thread_ts")
     r.add_argument("--limit", type=int, default=200)
@@ -1359,7 +1464,8 @@ def main():
     r.set_defaults(resolve_users=True)
     r.set_defaults(func=cmd_replies)
 
-    pl = sub.add_parser("permalink")
+    pl = sub.add_parser("read-link", aliases=["permalink"],
+                        help="read the message at a Slack link, with its thread")
     pl.add_argument("url")
     pl.add_argument("--limit", type=int, default=200)
     pl.add_argument("--cursor")
@@ -1377,21 +1483,27 @@ def main():
     c.add_argument("--types", default="public_channel,private_channel")
     c.set_defaults(func=cmd_channels)
 
+    mb = sub.add_parser("members", help="list a conversation's members (read-only)")
+    mb.add_argument("channel", help="conversation ID, or a channel name")
+    mb.add_argument("--names", action="store_true", help="add each member's names and guest status")
+    mb.add_argument("--guests", action="store_true", help="list only guests (single- or multi-channel)")
+    mb.set_defaults(func=cmd_members)
+
     j = sub.add_parser("join", help="join public channels by name or ID")
     j.add_argument("channels", nargs="+")
     j.add_argument("--dry-run", action="store_true")
     j.set_defaults(func=cmd_join)
 
-    us = sub.add_parser("users-search")
+    us = sub.add_parser("users-search", help="find users by name or handle")
     us.add_argument("query")
     us.add_argument("--max", type=int, default=20)
     us.set_defaults(func=cmd_users_search)
 
-    ui = sub.add_parser("user-info")
+    ui = sub.add_parser("user-info", help="show one user's profile, given the user ID")
     ui.add_argument("user_id")
     ui.set_defaults(func=cmd_user_info)
 
-    m = sub.add_parser("mark")
+    m = sub.add_parser("mark", help="mark a channel as read up to a timestamp")
     m.add_argument("channel")
     m.add_argument("ts")
     m.set_defaults(func=cmd_mark)
@@ -1402,22 +1514,22 @@ def main():
     re_.add_argument("--remove", action="store_true")
     re_.set_defaults(func=cmd_react)
 
-    sl = sub.add_parser("saved-list")
+    sl = sub.add_parser("saved-list", help="list messages saved for Later")
     sl.add_argument("--limit", type=int, default=50)
     sl.set_defaults(func=cmd_saved_list)
 
-    un = sub.add_parser("unsave")
+    un = sub.add_parser("unsave", help="remove a message from Later")
     un.add_argument("channel")
     un.add_argument("ts")
     un.set_defaults(func=cmd_unsave)
 
-    ct = sub.add_parser("complete-todo")
+    ct = sub.add_parser("complete-todo", help="mark a saved message's to-do completed")
     ct.add_argument("channel")
     ct.add_argument("ts")
     ct.add_argument("--mark", required=True)
     ct.set_defaults(func=cmd_complete_todo)
 
-    ut = sub.add_parser("uncomplete-todo")
+    ut = sub.add_parser("uncomplete-todo", help="make a completed to-do a to-do again")
     ut.add_argument("channel")
     ut.add_argument("ts")
     ut.set_defaults(func=cmd_uncomplete_todo)
@@ -1460,7 +1572,7 @@ def main():
     dn.add_argument("--dry-run", action="store_true")
     dn.set_defaults(func=cmd_delete_notices)
 
-    u = sub.add_parser("unreads")
+    u = sub.add_parser("unreads", help="show per-channel unread counts")
     u.set_defaults(func=cmd_unreads)
 
     f = sub.add_parser("file", help="download a files.slack.com url_private to OUTPUT")
@@ -1470,7 +1582,7 @@ def main():
 
     args = p.parse_args()
     global _workspace
-    _workspace = args.workspace
+    _workspace = _select_workspace(args)
     args.func(args)
     _remind_to_react(args.func)
 

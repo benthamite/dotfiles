@@ -18,15 +18,28 @@ For the **Epoch** account (`pablo@epoch.ai`), use the local Google tools below. 
 
 | Service  | Tool | Notes |
 |----------|------|-------|
-| Docs     | `gdoc` CLI | `gdoc cat/find/edit/insert/info/share`. Always pass `--account epoch`. |
-| Drive    | `gdoc` CLI | `gdoc find --account epoch --title --plain '<query>'`. |
+| Docs     | `gdoc` CLI | `gdoc cat/find/edit/insert/info/share`. Pass the document's account; see "`gdoc` account" below. |
+| Drive    | `gdoc` CLI | `gdoc find --account ACCOUNT --title --plain '<query>'`. |
 | Gmail    | `claude/bin/gmail.py` | Subcommands: `query`, `get`, `raw`, `attachment`, `archive`, `draft`, `send`, `reply`, `send-draft`; `send`, `draft`, and `reply` support `--attach`. |
 | Sheets   | `claude/bin/sheets.py` | Subcommands: `read`, `write`, `append`, `clear`, `add-sheet`, `delete-sheet`, `create`, `info`. |
 | Calendar | `gcalcli-epoch` CLI | `gcalcli-epoch agenda/search/add/edit/delete`, with `--calendar '<name>'` to scope. |
 | Slides   | none | Rare enough to handle ad-hoc via curl + Sheets/Drive APIs if ever needed. |
 
+### `gdoc` account
+
+`gdoc` reads and writes as one account per command: `personal`, `forethought`
+or `baish` (`gdoc auth --list`). Name it with `--account NAME`, before or after
+the subcommand (`gdoc cat DOC --account forethought`), or with `GDOC_ACCOUNT`.
+Without either, a command run from `~/repos/forethought` or
+`~/repos/forethought-notes` uses `forethought` (stderr says so) and a command
+run anywhere else uses the default, `personal`. `gdoc new` and `gdoc cp` are
+the exception: in those folders they refuse until `--account` is given.
+"Document not found" usually
+means the account cannot see the document: the error names the account tried
+and the others to retry with.
+
 For the **personal** account (`pablo.stafforini@gmail.com`):
-- Docs/Drive: `gdoc --account personal` (same CLI as Epoch, separate OAuth token under `~/.config/gdoc/accounts/personal/`).
+- Docs/Drive: `gdoc SUBCOMMAND --account personal` (same CLI as Epoch, separate OAuth token under `~/.config/gdoc/accounts/personal/`).
 - Gmail: `gmail.py --account personal` (same CLI, separate refresh token; see "Auth" below).
 - Sheets: `sheets.py --account personal` (same CLI, same token as Gmail).
 - Calendar: `gcalcli-epoch` (both accounts via shared calendars; no per-account flag).
@@ -52,7 +65,7 @@ Forethought Chrome profile (browser discovery label `forethought.org`) for
 authorized browser work. Gmail and Calendar access were verified on 29 September
 2026. Forethought Gmail is synced into mu4e by `bin/gmail-maildir-sync --account
 forethought` (mail scope only, granted 10 October 2026; see "Auth" below).
-Docs/Drive: `gdoc --account forethought` (own token under
+Docs/Drive: `gdoc SUBCOMMAND --account forethought` (own token under
 `~/.config/gdoc/accounts/forethought/`, Drive and Docs scopes, granted 10 October
 2026; re-auth with `gdoc auth --account forethought --domain forethought.org`).
 Calendar: `gcalcli-epoch --calendar 'pablo@forethought.org'` (shared calendar; see above).
@@ -67,7 +80,7 @@ connectors (`disableClaudeAiConnectors`; see `mcp-servers.md`). Use the local
 tools above.
 
 For the **BAISH/FIAS** account (`pablostafforini@baish.com.ar`), use
-`gdoc --account baish` for Docs/Drive (own token under
+`gdoc SUBCOMMAND --account baish` for Docs/Drive (own token under
 `~/.config/gdoc/accounts/baish/`, Drive and Docs scopes, granted 18 October
 2026; re-auth with `gdoc auth --account baish --domain baish.com.ar`). It reads
 the BAISH Workspace and the FIAS folders Eitan shares inside `@baish.com.ar`,

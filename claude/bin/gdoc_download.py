@@ -36,6 +36,15 @@ Forethought folder made a Forethought document that way and it landed in
 Pablo's personal Drive. `new` and `cp` therefore refuse to run from a folder
 that belongs to an account (`ACCOUNT_TREES`) unless `--account` is given.
 
+Upstream takes `--account` only after the subcommand and reads every other
+document with the default account, so `gdoc --account forethought cat DOC`
+failed on its syntax and a bare `gdoc cat DOC` from a Forethought folder said
+"Document not found" (39 agent reports up to 6 Dec 2026). `route_account`
+accepts the flag before the subcommand too and, when neither the flag nor
+`GDOC_ACCOUNT` names an account, uses the working folder's account
+(`ACCOUNT_TREES`) for every subcommand except `new` and `cp`; `name_account_when_not_found` adds the
+account that was tried, and the others, to "Document not found".
+
 A document made from a local file leaves that file behind as a second copy,
 which then drifts (Pablo, 25 Nov 2026: "you should not keep duplicate documents
 laying around"). After `new --file`, a note on stderr says to delete the file.
@@ -177,6 +186,88 @@ def require_tree_account(command, name):
                 exit_code=3)
         return command(args)
     return guarded
+
+
+# Subcommands that never get the folder's account: they manage accounts or
+# settings themselves, or serve several calls.
+# `new` and `cp` are left out too: they keep refusing without an explicit
+# `--account` in an account's folder (Pablo's rule of 25 Nov 2026).
+NO_TREE_ACCOUNT = {"auth", "config", "update", "mcp", "new", "cp"}
+
+
+def _account_flag(token):
+    return token == "--account" or token.startswith("--account=")
+
+
+def route_account(argv, subparsers, directory=None, environ=None):
+    """Return ARGV (without the program name) with the account where upstream wants it.
+
+    A `--account` given before the subcommand moves to just after it. With no
+    account named by flag or `GDOC_ACCOUNT`, a command run from a folder in
+    `ACCOUNT_TREES` gets that folder's account, with a note on stderr. ARGV
+    without a known subcommand is returned unchanged, for upstream to report.
+    """
+    environ = os.environ if environ is None else environ
+    leading, index = [], 0
+    while index < len(argv) and argv[index] not in subparsers.choices:
+        token = argv[index]
+        if token == "--":
+            return list(argv)
+        takes_value = token in ("--account", "--allow-commands")
+        if _account_flag(token):
+            leading.append((index, 2 if takes_value else 1))
+        index += 2 if takes_value else 1
+    if index >= len(argv):
+        return list(argv)
+    name = argv[index]
+    moved = []
+    for start, length in leading:
+        moved.extend(argv[start:start + length])
+    skipped = {i for start, length in leading for i in range(start, start + length)}
+    before = [token for i, token in enumerate(argv[:index]) if i not in skipped]
+    rest = list(argv[index + 1:])
+    options = rest[:rest.index("--")] if "--" in rest else rest
+    if not moved and not any(_account_flag(token) for token in options):
+        account = tree_account(directory or Path.cwd())
+        accepts = "--account" in subparsers.choices[name]._option_string_actions
+        if (account and accepts and name not in NO_TREE_ACCOUNT
+                and not environ.get("GDOC_ACCOUNT")):
+            moved = ["--account", account]
+            sys.stderr.write(
+                f"account: {account} (this folder's account; pass --account NAME "
+                "for a document in another account)\n")
+    return before + [name] + moved + rest
+
+
+def _other_accounts(tried):
+    """Names of the authenticated accounts other than TRIED."""
+    return [name for name in auth.list_accounts()
+            if not name.startswith("default") and name != tried]
+
+
+def name_account_when_not_found(command):
+    """Wrap a subcommand so "Document not found" says which account looked.
+
+    Drive answers 404 both for a missing document and for one the account
+    cannot see, and the second is the common case here.
+    """
+    @functools.wraps(command)
+    def named(args):
+        try:
+            return command(args)
+        except GdocError as error:
+            message = str(error)
+            if not message.startswith("Document not found") or "(tried account" in message:
+                raise
+            from gdoc.util import resolve_account
+            tried = resolve_account()
+            others = _other_accounts(tried)
+            hint = (f"; if the document belongs to another account, retry with "
+                    f"--account {' or --account '.join(others)}" if others else "")
+            raise GdocError(
+                f"{message} (tried account: {tried or 'default'}{hint})",
+                exit_code=error.exit_code) from error
+    return named
 
 
 def note_source_is_now_a_duplicate(command):
@@ -798,8 +889,7 @@ _original_build_parser = cli.build_parser
 
 def build_parser():
     parser = _original_build_parser()
-    subparsers = next(action for action in parser._actions
-                      if isinstance(action, argparse._SubParsersAction))
+    subparsers = subcommands(parser)
     if "download" in subparsers.choices:
         raise GdocError("installed gdoc now has download; retire the local extension")
     command = subparsers.add_parser("download", help="Download an original Drive file")
@@ -839,7 +929,18 @@ def build_parser():
     cat.add_argument("--no-comments", action="store_true",
                      help="Omit the comment threads appended by default")
     cat.set_defaults(func=with_comments(cat.get_default("func")))
+    wrapped = set()
+    for subparser in subparsers.choices.values():   # aliases share one parser
+        command = subparser.get_default("func")
+        if id(subparser) not in wrapped and command is not None:
+            wrapped.add(id(subparser))
+            subparser.set_defaults(func=name_account_when_not_found(command))
     return parser
+
+
+def subcommands(parser):
+    return next(action for action in parser._actions
+                if isinstance(action, argparse._SubParsersAction))
 
 
 if __name__ == "__main__":
@@ -851,4 +952,9 @@ if __name__ == "__main__":
         with_star_bullets(drive.update_doc_content),
         lambda args, kwargs, result: args[0] if args else kwargs["doc_id"])
     cli.build_parser = build_parser
+    try:
+        sys.argv[1:] = route_account(sys.argv[1:], subcommands(build_parser()))
+    except GdocError as error:
+        print(f"ERR: {error}", file=sys.stderr)
+        raise SystemExit(error.exit_code)
     raise SystemExit(cli.main())

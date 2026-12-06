@@ -209,6 +209,12 @@ an old one is truly needed, draft a request to its sender in the project's Prote
 
 ## Slack
 
+Read a Slack link with `slack.py read-link URL` (also named `permalink`): it
+prints the message and its thread. List a channel's members with `slack.py
+members CHANNEL [--names] [--guests]`. Without `-w` or `SLACK_WORKSPACE`,
+`read-link` uses the link's workspace and every other command, writes
+included, uses `forethought`.
+
 Send with `slack.py -w WORKSPACE send --permalink URL | --channel ID
 (--thread-ts TS | --top-level) --text "..." | --stdin` (since 2026-10-28; `slack.py send
 --help`): it posts as Pablo, `--permalink` replying in that message's thread,
@@ -303,7 +309,7 @@ workspace live in Slack Connect channels and group DMs on the Epoch workspace
 Lexi, Avi and Peter. Ignore Peter's type3ltd workspace.
 
 Forethought Gmail syncs into mu4e (`gmail-maildir-sync --account forethought`);
-Docs/Drive use `gdoc --account forethought`; the other mapped Google tools have no Forethought authentication. See `google-services.md` for account routing. Discover the connected
+Docs/Drive use `gdoc SUBCOMMAND --account forethought` (the default inside `~/repos/forethought` and `~/repos/forethought-notes`); the other mapped Google tools have no Forethought authentication. See `google-services.md` for account routing. Discover the connected
 profile at runtime; browser/tab IDs are session-specific.
 
 ### Browser access rules

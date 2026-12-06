@@ -103,7 +103,8 @@ class DownloadTests(unittest.TestCase):
     def test_cli_existing_commands_and_allowlist_preserved(self):
         parser = module.build_parser()
         self.assertEqual(parser.parse_args(['download', 'id', '--output', 'x', '--account', 'personal']).account, 'personal')
-        self.assertEqual(parser.parse_args(['export', 'id', '--out', 'x.pdf']).func, module.cli.cmd_export)
+        self.assertEqual(parser.parse_args(['export', 'id', '--out', 'x.pdf']).func.__wrapped__,
+                         module.cli.cmd_export)
         with patch.object(module.cli, 'build_parser', module.build_parser):
             self.assertEqual(module.cli.run_argv(['--allow-commands', 'cat', 'download', 'id', '--out', 'x'], check_updates=False), 3)
         self.service.files.assert_not_called()
@@ -205,6 +206,101 @@ class CreateGuardTests(unittest.TestCase):
         self.upstream['cmd_new'].return_value = 3
         _, failed = self.run_in(self.tree, argv + ['--file', str(self.source)])
         self.assertEqual(failed, '')
+
+
+@unittest.skipUnless(OWN_INTERPRETER, 'runs through DelegatedRun under the gdoc interpreter')
+class AccountRoutingTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.tree = Path(self.directory.name).resolve() / 'forethought'
+        (self.tree / 'sub').mkdir(parents=True)
+        trees = patch.object(module, 'ACCOUNT_TREES', {self.tree: 'forethought'})
+        trees.start()
+        self.addCleanup(trees.stop)
+        self.parser = module.build_parser()
+        self.subparsers = module.subcommands(self.parser)
+
+    def route(self, argv, directory=None, environ=None):
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            routed = module.route_account(argv, self.subparsers,
+                                          directory=directory or self.tree.parent,
+                                          environ=environ or {})
+        return routed, stderr.getvalue()
+
+    def test_account_before_the_subcommand_is_accepted(self):
+        for argv in (['--account', 'personal', 'cat', 'DOC'],
+                     ['--account=personal', 'cat', 'DOC'],
+                     ['--json', '--account', 'personal', 'cat', 'DOC'],
+                     ['cat', 'DOC', '--account', 'personal'],
+                     ['cat', '--account', 'personal', '--', 'DOC']):
+            with self.subTest(argv=argv):
+                routed, note = self.route(argv, directory=self.tree)
+                args = self.parser.parse_args(routed)
+                self.assertEqual((args.command, args.doc, args.account),
+                                 ('cat', 'DOC', 'personal'))
+                self.assertEqual(note, '')
+
+    def test_new_and_cp_never_get_the_folder_account(self):
+        for argv in (['new', 'T'], ['cp', 'DOC', 'T']):
+            routed, note = self.route(argv, directory=self.tree)
+            self.assertIsNone(self.parser.parse_args(routed).account)
+            self.assertEqual(note, '')
+
+    def test_account_tree_supplies_the_account_for_reading_subcommands(self):
+        for argv in (['cat', 'DOC'], ['info', 'DOC'], ['find', 'x'],
+                     ['comments', '--json', '--', 'DOC'], ['download', 'DOC', '--output', 'x']):
+            for directory in (self.tree, self.tree / 'sub'):
+                with self.subTest(argv=argv, directory=directory):
+                    routed, note = self.route(argv, directory=directory)
+                    self.assertEqual(self.parser.parse_args(routed).account, 'forethought')
+                    self.assertIn('account: forethought', note)
+
+    def test_no_account_is_added_elsewhere_or_when_one_is_named(self):
+        cases = [(['cat', 'DOC'], self.tree.parent, {}),
+                 (['cat', 'DOC'], self.tree, {'GDOC_ACCOUNT': 'personal'}),
+                 (['auth'], self.tree, {}),
+                 (['auth', '--list'], self.tree, {}),
+                 (['update'], self.tree, {}),
+                 (['--help'], self.tree, {}),
+                 ([], self.tree, {})]
+        for argv, directory, environ in cases:
+            with self.subTest(argv=argv, directory=directory):
+                routed, note = self.route(argv, directory=directory, environ=environ)
+                self.assertEqual(routed, argv)
+                self.assertEqual(note, '')
+
+    def test_document_not_found_names_the_account_tried_and_the_others(self):
+        def missing(args):
+            raise module.GdocError('Document not found: DOC')
+        def denied(args):
+            raise module.GdocError('Permission denied: DOC', exit_code=4)
+        with patch('gdoc.util.resolve_account', return_value='personal'), \
+                patch.object(module.auth, 'list_accounts',
+                             return_value=['default -> personal', 'baish', 'forethought', 'personal']):
+            with self.assertRaises(module.GdocError) as caught:
+                module.name_account_when_not_found(missing)(None)
+            self.assertEqual(
+                str(caught.exception),
+                'Document not found: DOC (tried account: personal; if the document belongs '
+                'to another account, retry with --account baish or --account forethought)')
+            self.assertEqual(caught.exception.exit_code, 1)
+            with self.assertRaises(module.GdocError) as caught:
+                module.name_account_when_not_found(denied)(None)
+            self.assertEqual(str(caught.exception), 'Permission denied: DOC')
+            self.assertEqual(caught.exception.exit_code, 4)
+
+    def test_every_subcommand_reports_the_account_on_not_found(self):
+        with patch.object(module.cli, 'cmd_info',
+                          side_effect=module.GdocError('Document not found: DOC')), \
+                patch('gdoc.util.resolve_account', return_value='personal'), \
+                patch.object(module.auth, 'list_accounts', return_value=['forethought']):
+            args = module.build_parser().parse_args(['info', 'DOC'])
+            with self.assertRaises(module.GdocError) as caught:
+                args.func(args)
+        self.assertIn('tried account: personal', str(caught.exception))
+        self.assertIn('--account forethought', str(caught.exception))
 
 
 def thread(cid, quote, content='note'):

@@ -18,13 +18,18 @@ the repository is cloned.
 
 * LaunchAgents
 
-The four tracked plists under [[file:LaunchAgents/][LaunchAgents/]] are currently symlinked from
-=~/Library/LaunchAgents/=. Their schedules and entry points are:
+The tracked plists under [[file:LaunchAgents/][LaunchAgents/]] are installed into
+=~/Library/LaunchAgents/= as copies by the launchd repository's installer
+(=launchd-install.py PLIST --external-owner ~/repos/dotfiles --reregister=), so
+an edit here is not live until the plist is installed again and its job
+reloaded. Each runs its command through =~/repos/launchd/bin/launchd-run-record=,
+which keeps the run records the launchd responder confirms a fix with. Their
+schedules and entry points are:
 
 | Label | Schedule | Entry point |
 |-------+----------+-------------|
 | =com.stafforini.personal-updates.fast-brew= | 03:00 daily | =bin/personal-updates fast-brew= |
-| =com.stafforini.codex-protocol-watch= | 04:15 daily | =bin/codex-protocol-watch=, run through =~/repos/launchd/bin/launchd-run-record= |
+| =com.stafforini.codex-protocol-watch= | 04:15 daily | =bin/codex-protocol-watch= |
 | =com.stafforini.personal-updates.scan= | 02:15 daily | =bin/personal-updates scan= |
 | =com.stafforini.personal-updates.delayed= | 05:00 daily | =bin/personal-updates delayed --min-age-days 7= |
 

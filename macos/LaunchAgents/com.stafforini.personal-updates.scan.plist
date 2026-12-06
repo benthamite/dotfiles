@@ -9,6 +9,13 @@
   <key>ProgramArguments</key>
   <array>
     <string>/opt/homebrew/bin/python3</string>
+    <string>/Users/pablostafforini/repos/launchd/bin/launchd-run-record</string>
+    <string>--label</string>
+    <string>com.stafforini.personal-updates.scan</string>
+    <string>--repo</string>
+    <string>dotfiles=/Users/pablostafforini/repos/dotfiles</string>
+    <string>--</string>
+    <string>/opt/homebrew/bin/python3</string>
     <string>/Users/pablostafforini/repos/launchd/bin/launchd-network-retry</string>
     <string>--label</string>
     <string>com.stafforini.personal-updates.scan</string>

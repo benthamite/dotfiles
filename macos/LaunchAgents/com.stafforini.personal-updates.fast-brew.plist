@@ -8,6 +8,13 @@
 
   <key>ProgramArguments</key>
   <array>
+    <string>/opt/homebrew/bin/python3</string>
+    <string>/Users/pablostafforini/repos/launchd/bin/launchd-run-record</string>
+    <string>--label</string>
+    <string>com.stafforini.personal-updates.fast-brew</string>
+    <string>--repo</string>
+    <string>dotfiles=/Users/pablostafforini/repos/dotfiles</string>
+    <string>--</string>
     <string>/Users/pablostafforini/repos/dotfiles/bin/personal-updates</string>
     <string>fast-brew</string>
   </array>

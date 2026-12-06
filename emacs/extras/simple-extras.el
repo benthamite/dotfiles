@@ -1108,7 +1108,9 @@ take a single argument, the name of the function being called."
   "Call FUN verbosely from background maintenance.
 FORMAT-STRING is passed to `simple-extras-call-verbosely'.  Bind
 `debug-on-error' to nil around FUN, report errors with `message',
-and return nil when FUN fails.  Also bind `enable-local-variables'
+and return nil when FUN fails.  A quit is reported the same way: it
+is how an abandoned background question ends, and it must not take
+the rest of a hook such as `midnight-hook' with it.  Also bind `enable-local-variables'
 to `:safe', so files FUN visits apply only safe file-local and
 directory-local variables and never stop to ask about the rest:
 nobody is there to answer, and the question blocks Emacs."
@@ -1116,7 +1118,7 @@ nobody is there to answer, and the question blocks Emacs."
         (enable-local-variables :safe))
     (condition-case err
         (simple-extras-call-verbosely fun format-string)
-      (error
+      ((error quit)
        (message "%s failed: %s" fun (error-message-string err))
        nil))))
 

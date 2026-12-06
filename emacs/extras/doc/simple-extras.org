@@ -612,7 +612,9 @@ The function ~simple-extras-call-verbosely-in-background~ is the
 background-maintenance variant. It logs the function call, runs it with
 ~debug-on-error~ locally disabled, catches errors, reports them with
 ~message~, and returns ~nil~ on failure so hooks such as ~midnight-hook~
-do not enter the debugger or abort the rest of the hook. It also binds
+do not enter the debugger or abort the rest of the hook. A quit is
+handled like an error, because that is how a background question
+abandoned for lack of an answer ends. It also binds
 ~enable-local-variables~ to ~:safe~, so files the function visits apply
 only safe local variables and never stop to ask about unsafe ones: an
 unanswered local-variables question would block Emacs.

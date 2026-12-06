@@ -222,6 +222,15 @@
           (should (eq enable-local-variables t)))
       (delete-directory dir t))))
 
+(ert-deftest simple-extras-test-call-verbosely-in-background-catches-quit ()
+  "Background verbose calls survive the quit of an abandoned question."
+  (cl-letf (((symbol-function 'simple-extras-test--background-quit)
+             (lambda () (signal 'minibuffer-quit nil))))
+    (let ((inhibit-message t))
+      (should-not
+       (simple-extras-call-verbosely-in-background
+        'simple-extras-test--background-quit)))))
+
 (ert-deftest simple-extras-test-call-verbosely-in-background-catches-errors ()
   "Background verbose calls report errors without entering the debugger."
   (let (called debug-on-error-seen messages)

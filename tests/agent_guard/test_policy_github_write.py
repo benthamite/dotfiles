@@ -321,8 +321,125 @@ class CompoundCommandTests(RepositoryFixtures):
         self.assertTrue(github_write._text_only(github_write.Segment(["printf 'git push' 2>&1", "kill-ring-put"], None)))
         self.assertFalse(github_write._text_only(github_write.Segment(["printf -v X 'git push'"], None)))
 
+    def test_heredoc_commit_message_chained_with_a_push(self):
+        # Claude Code's default commit shape; denied whole until 2026-12-06.
+        substitution = "git commit -m \"$(cat <<'EOF'\nFix (it's) a \"thing\"\n\n$(git push) && git push ) ;\nEOF\n)\""
+        stdin = "git commit -F - <<'EOF'"
+        body = "\nFix it\ngit -C {} push\nEOF".format(self.foreign)
+        for command in (f"{substitution} && git push",
+                        f"git add -A && {substitution} && git push 2>&1 | tail -3",
+                        f"{substitution}\ngit push",
+                        substitution.replace("'EOF'", '"EOF"') + " && git push",
+                        substitution.replace("<<'EOF'", "<<-'EOF'").replace("\nEOF\n", "\n\tEOF\n") + " && git push",
+                        f"git -C {self.allowed} {substitution[4:]} && git push",
+                        f"{stdin} && git push{body}",
+                        f"{stdin}{body}\ngit push",
+                        # A line that only looks like the delimiter is body.
+                        f"{stdin} && git push\nFix it\n EOF\ngit -C {self.foreign} push\nEOF"):
+            self.assertAllowed(command, cwd=self.allowed)
+            self.assertDenied(command, f"git push targets non-allowlisted repo {FOREIGN}", cwd=self.foreign)
+        self.assertAllowed(f"cd {self.allowed} && {substitution} && git push", cwd=self.foreign)
+        # What follows the body is still judged.
+        for command in (f"{substitution} && git -C {self.foreign} push",
+                        f"{stdin} && git push{body}\ngit -C {self.foreign} push",
+                        f"git commit -F - <<-'EOF' && git push\nFix it\n\tEOF\ngit -C {self.foreign} push"):
+            self.assertDenied(command, f"git push targets non-allowlisted repo {FOREIGN}", cwd=self.allowed)
+
+    def test_heredoc_on_anything_but_a_plain_commit_stays_denied(self):
+        # The widening above must not let a heredoc carry code to a shell or interpreter.
+        push = f"git -C {self.foreign} push"
+        for command in (f"sh <<'EOF' && git push\n{push}\nEOF",
+                        f"bash -s <<'EOF'\n{push}\nEOF\ngit push",
+                        f"python3 - <<'EOF' && git push\nimport os; os.system('{push}')\nEOF",
+                        f"bash -c \"$(cat <<'EOF'\n{push}\nEOF\n)\" && git push",
+                        f"eval \"$(cat <<'EOF'\n{push}\nEOF\n)\" && git push",
+                        f"echo \"$(cat <<'EOF'\nx\nEOF\n)\" && git push",
+                        f"git commit -F - <<'EOF' | sh && git push\n{push}\nEOF",
+                        f"cat <<'EOF' | sh && git commit -m x && git push\n{push}\nEOF",
+                        # An option before `commit` could run the body (core.editor), as could an assignment.
+                        f"git -c core.editor='sh -s' commit -F - <<'EOF' && git push\n{push}\nEOF",
+                        f"GIT_EDITOR='sh -s' git commit -e -F - <<'EOF' && git push\n{push}\nEOF",
+                        # An unquoted delimiter expands its body.
+                        f"git commit -F - <<EOF && git push\n$({push})\nEOF",
+                        f"git commit -m \"$(cat <<EOF\n$({push})\nEOF\n)\" && git push",
+                        # Not the exact message shape.
+                        f"git commit -m \"$(sh <<'EOF'\n{push}\nEOF\n)\" && git push",
+                        f"git commit -m \"$(cat <<'EOF'\nx\nEOF\n{push})\" && git push",
+                        f"git commit -F - <<'A' <<'B' && git push\nx\nA\ny\nB",
+                        "git commit -F - <<'EOF' && git push\nno delimiter line"):
+            self.assertDenied(command, self.WHOLE, cwd=self.allowed)
+
+    def test_home_variable_in_cd(self):
+        base = str(Path(self.allowed).parent)
+        with mock.patch.dict(os.environ, HOME=base):
+            for command in ("cd $HOME/allowed && git push", 'cd "$HOME/allowed" && git push',
+                            "cd ${HOME}/allowed && git push", 'cd "${HOME}/allowed" && git fetch -q && git push',
+                            'cd "$HOME/dir with spaces" && git push'):
+                self.assertAllowed(command, cwd=self.foreign)
+            self.assertDenied("cd $HOME/foreign && git push", f"git push targets non-allowlisted repo {FOREIGN}",
+                              cwd=self.allowed)
+            # Single quotes keep it literal; another variable or an expansion after it is unknown.
+            for command in ("cd '$HOME/allowed' && git push", "cd $HOMEDIR/allowed && git push",
+                            "cd $HOME/$X && git push", 'cd "$HOME/all*" && git push', "cd $HOME/all* && git push",
+                            'cd "$HOME"/allowed && git push', "cd $HOME/nonexistent-zz && git push"):
+                self.assertDenied(command, self.UNRESOLVED, cwd=self.allowed)
+        with mock.patch.dict(os.environ, HOME=""):
+            self.assertDenied("cd $HOME/allowed && git push", self.UNRESOLVED, cwd=self.allowed)
+
+    def test_denials_name_what_broke_the_binding(self):
+        def reason(command, cwd=None):
+            result = self.decide(command, cwd or self.allowed)
+            self.assertEqual(result.decision, "deny", command)
+            return result.reason
+
+        unresolved = reason(f"cd {self.allowed} && python3 build.py --all && git push")
+        self.assertIn("`python3 build.py --all` ran before it", unresolved)
+        self.assertIn("`git push` runs in", unresolved)
+        self.assertIn("git -C /abs/path push", unresolved)
+        self.assertIn("ended at `;`", reason(f"cd {self.allowed}; git push", self.foreign))
+        self.assertIn("`cd $REPO` is not a literal existing directory", reason("cd $REPO && git push"))
+        # No cd at all: the unknown command is named, and `git -C` is the form that works.
+        self.assertIn("`npm test` ran before it", reason("npm test && git push"))
+        # With the directory unknown, a write that names its own repository is judged by it.
+        for command in (f"npm test && git -C {self.allowed} push",
+                        f"cd {self.foreign}; python3 x.py && git -C {self.allowed} push 2>&1 | tail -1",
+                        f"npm test && git push https://github.com/{self.ALLOWED}.git HEAD:topic",
+                        f"npm test && gh pr create -R {self.ALLOWED} --title T --body B"):
+            self.assertAllowed(command, cwd=self.foreign)
+        for command, target in ((f"npm test && git -C {self.foreign} push", "git push"),
+                                (f"npm test && git push https://github.com/{FOREIGN}.git HEAD:topic", "git push"),
+                                (f"npm test && gh pr create -R {FOREIGN} --title T --body B", "gh pr write operation")):
+            self.assertDenied(command, f"{target} targets non-allowlisted repo {FOREIGN}", cwd=self.allowed)
+        # Nothing ambient stands in: not the start directory, not a relative -C.
+        for command in ("npm test && git push", "npm test && git push origin master", "npm test && git -C . push",
+                        "npm test && git -C ../allowed push", "npm test && gh pr create --title T --body B",
+                        "npm test && gh api -X POST 'repos/{owner}/{repo}/issues'"):
+            self.assertDenied(command, self.UNRESOLVED, cwd=self.allowed)
+        for command, met in ((f"(cd {self.allowed} && git push)", "a subshell or group"),
+                             ("# publish\ngit push", "a `#` comment"),
+                             ("B=main && git push origin $B", "`B=main`, which can redirect a later write"),
+                             ("export X=1 && git push", "`export X=1`, which can redirect a later write"),
+                             ("sh <<'EOF' && git push\nx\nEOF", "a heredoc on something other than a plain `git commit`"),
+                             ("git commit -F - <<EOF && git push\nx\nEOF", "a heredoc whose delimiter is not quoted"),
+                             ('git commit -m "$(date)" && git push', "a command substitution")):
+            with self.subTest(command=command):
+                text = reason(command)
+                self.assertTrue(text.startswith(f"BLOCKED: {self.WHOLE}.\n\n"), text)
+                self.assertIn(met, text)
+                self.assertIn("git -C /abs/path push", text)
+
     def test_shell_segments(self):
         split = github_write.shell_segments
+        self.assertEqual([(s.stages, s.connector, s.heredoc) for s in
+                          split("git commit -m \"$(cat <<'EOF'\na && b | c\nEOF\n)\" && git push")],
+                         [(["git commit -m COMMIT_MESSAGE"], "&&", True), (["git push"], None, False)])
+        self.assertEqual([(s.stages, s.connector, s.heredoc) for s in
+                          split("git commit -F - <<'EOF' && git push\na; b\nEOF\nls")],
+                         [(["git commit -F -"], "&&", True), (["git push"], ";", False), (["ls"], None, False)])
+        for command in ("cat <<'EOF'\nx\nEOF", "git commit -F - <<'EOF'", "git commit -F - <<<'x' && ls",
+                        "git commit -F - <<'EOF' -m 'a\nb'\nx\nEOF"):
+            with self.subTest(command=command):
+                self.assertIsNone(split(command))
         self.assertEqual([(s.stages, s.connector) for s in split('cd "a b" && git push 2>&1 | tail -1; ls\nx &')],
                          [(['cd "a b"'], "&&"), (["git push 2>&1", "tail -1"], ";"), (["ls"], ";"), (["x"], "&")])
         self.assertEqual([s.stages for s in split("echo 'a && b | c'")], [["echo 'a && b | c'"]])
@@ -330,6 +447,118 @@ class CompoundCommandTests(RepositoryFixtures):
                         "| a", "a && && b", "$'a'", "'a", "a \\\nb", "case x in a) ;; esac"):
             with self.subTest(command=command):
                 self.assertIsNone(split(command))
+
+
+class GhApiEndpointTests(RepositoryFixtures):
+    """A `gh api` write is authorized by the repository its endpoint names.
+    Until 2026-12-06 an endpoint naming none took the current directory's
+    repository, so org, user and notification writes passed from any
+    allowlisted checkout."""
+
+    NOT_SCOPED = "gh api write operation is not repository-scoped"
+
+    def test_writes_outside_a_repository_endpoint_are_denied(self):
+        for command in ("gh api -X PATCH orgs/epoch-research/settings -f x=y",
+                        "gh api -X POST user/repos -f name=foo",
+                        "gh api -X PATCH notifications/threads/123",
+                        "gh api --method PUT /user/starred/a/b",
+                        "gh api user/repos -f name=foo",
+                        "gh api -XDELETE orgs/o/members/u 2>&1 | tail -1",
+                        "gh api -X POST https://api.github.com/user/repos -f name=foo",
+                        # A repository mentioned in a field is not the endpoint.
+                        f"gh api --method DELETE orgs/o/members/u -f note=repos/{self.ALLOWED}",
+                        f"gh api -X POST repos/{self.ALLOWED}/../../../orgs/o/hooks",
+                        f"gh api -X POST repositories/1/issues -f title=repos/{self.ALLOWED}",
+                        "GH_REPO=" + self.ALLOWED + " gh api -X POST user/repos -f name=foo",
+                        "sh -c 'gh api -X POST user/repos -f name=foo'",
+                        'echo "$(gh api -X POST user/repos -f name=foo)"'):
+            self.assertDenied(command, self.NOT_SCOPED, cwd=self.allowed)
+        for command in (f"gh api --future-option repos/{self.ALLOWED}/issues user/repos -X POST",
+                        f"gh api -X POST repos/{self.ALLOWED}/issues user/repos",
+                        "gh api -X POST"):
+            self.assertDenied(command, "gh api write operation whose endpoint cannot be read", cwd=self.allowed)
+
+    def test_repository_endpoints_and_reads_still_work(self):
+        for command in (f"gh api -X POST repos/{self.ALLOWED}/issues -f title=T",
+                        f"gh api --method POST /repos/{self.ALLOWED}/issues -f title=T 2>&1 | tail -1",
+                        f"gh api -XPATCH 'repos/{self.ALLOWED}/issues/1?x=1' --input body.json --jq .number",
+                        f"gh api https://api.github.com/repos/{self.ALLOWED}/issues -f title=T",
+                        f"gh api -X PUT repos/{self.ALLOWED}",
+                        f"sh -c 'gh api -X POST repos/{self.ALLOWED}/issues -f title=T'"):
+            self.assertAllowed(command, cwd=self.foreign)
+        self.assertDenied(f"gh api -X POST repos/{FOREIGN}/issues -f title=T",
+                          f"gh api write operation targets non-allowlisted repo {FOREIGN}", cwd=self.allowed)
+        for command in ("gh api orgs/epoch-research/repos", "gh api user", "gh api notifications --paginate",
+                        "gh api -X GET search/issues -f q=x", "gh api -XGET search/issues -f q=x", "gh api graphql -f query='query{viewer{login}}'"):
+            self.assertAllowed(command, cwd=self.foreign)
+
+    def test_gh_placeholders_bind_to_the_repository_gh_fills_in(self):
+        # gh replaces {owner}/{repo} with GH_REPO or the directory's repository.
+        command = "gh api -X POST 'repos/{owner}/{repo}/issues' -f title=T"
+        self.assertAllowed(command, cwd=self.allowed)
+        self.assertDenied(command, f"gh api write operation targets non-allowlisted repo {FOREIGN}", cwd=self.foreign)
+        self.assertDenied(f"GH_REPO={FOREIGN} {command}",
+                          f"gh api write operation targets non-allowlisted repo {FOREIGN}", cwd=self.allowed)
+        self.assertDenied("gh api -X POST 'orgs/{owner}/hooks'", self.NOT_SCOPED, cwd=self.allowed)
+
+    def test_graphql_mutations_keep_the_ambient_repository_for_now(self):
+        mutation = "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"x\"}) { clientMutationId } }'"
+        self.assertAllowed(mutation, cwd=self.allowed)
+        self.assertDenied(mutation, f"gh api write operation targets non-allowlisted repo {FOREIGN}", cwd=self.foreign)
+        with mock.patch.object(github_write, "GRAPHQL_MUTATION_USES_AMBIENT_REPO", False):
+            self.assertDenied(mutation, self.NOT_SCOPED, cwd=self.allowed)
+
+    def test_endpoints(self):
+        endpoints = github_write.gh_api_endpoints
+        self.assertEqual(endpoints("GH_REPO=a/b gh api --method=POST -H 'A: b' x/y --jq '.[] | .z' > out"), ["x/y"])
+        self.assertEqual(endpoints("gh api \\\n -X POST \\\n repos/a/b/issues"), ["repos/a/b/issues"])
+        self.assertEqual(endpoints('echo " gh api -X POST x"'), [])
+        self.assertIsNone(endpoints("gh api -X POST x \\"))
+        self.assertIsNone(endpoints("gh api 'x"))
+
+
+class PushParsingTests(RepositoryFixtures):
+    def test_line_continued_push_reads_its_remote(self):
+        # `_push_words` recursed without end on a trailing backslash
+        # (2026-11-28 to 2026-12-06): "Security hook failed" with no message.
+        subprocess.run(["git", "-C", self.allowed, "remote", "add", "elsewhere", f"https://github.com/{FOREIGN}.git"],
+                       check=True)
+        self.addCleanup(subprocess.run, ["git", "-C", self.allowed, "remote", "remove", "elsewhere"], check=True)
+        for command in ("git push \\\n  origin master", "git push origin \\\n  master \\\n  2>&1 | tail -1"):
+            self.assertAllowed(command, cwd=self.allowed)
+            self.assertDenied(command, f"git push targets non-allowlisted repo {FOREIGN}", cwd=self.foreign)
+        # A backslash with nothing after it is not a command the guard can
+        # split: an ordinary denial now, in place of the crash.
+        for command in ("git push origin master \\", "git push \\"):
+            self.assertDenied(command, "GitHub write in shell text the guard cannot parse", cwd=self.allowed)
+        # The remote on the continuation line decides, not the default one.
+        self.assertDenied("git push \\\n  elsewhere master", f"git push targets non-allowlisted repo {FOREIGN}",
+                          cwd=self.allowed)
+        words = github_write._push_words
+        self.assertEqual(words("git push \\\n origin master"), ["origin", "master"])
+        self.assertEqual(words("git push origin master \\"), ["origin", "master"])
+        self.assertEqual(words("git push origin 'a b \\"), ["origin"])
+        self.assertIsNone(words("git status"))
+
+    def test_publish_only_repository_points_at_its_workflow(self):
+        # dotfiles: pushurl `dotfiles-blocked::origin`. The denial used to
+        # advise naming the GitHub URL, which goes around the publish workflow.
+        subprocess.run(["git", "-C", self.other, "config", "remote.origin.pushurl", "dotfiles-blocked::origin"],
+                       check=True)
+        self.addCleanup(subprocess.run, ["git", "-C", self.other, "config", "--unset", "remote.origin.pushurl"],
+                        check=True)
+        for command, cwd in (("git push", self.other), ("git push origin master", self.other),
+                             (f"git -C {self.other} push", self.plain),
+                             (f"cd {self.other} && git add -A && git commit -m x && git push", self.plain)):
+            self.assertDenied(command, "git push in a repository that publishes only through its publish workflow",
+                              cwd=cwd)
+            reason = self.decide(command, cwd).reason
+            self.assertIn("bin/dotfiles-publish", reason)
+            self.assertNotIn("https://github.com/", reason)
+            self.assertNotIn("Name the target explicitly", reason)
+        # Other repositories keep the generic advice.
+        self.assertDenied("git push nonexistent master", "git push has no unambiguous repository target",
+                          cwd=self.allowed)
 
 
 class HiddenCommandTests(RepositoryFixtures):

@@ -1774,7 +1774,19 @@ outside that grammar (substitutions, subshells, groups, heredocs, =eval=,
 command is refused before any repository check. A scoped grant must match
 the whole command. Read-only GitHub commands may be piped or chained freely.
 =CompoundCommandTests= in =tests/agent_guard/test_policy_github_write.py=
-covers the binding. A single write
+covers the binding. Since 2026-12-06: one heredoc shape is inside the grammar,
+the message of a plain =git commit= written as =-m "$(cat <<'EOF' … EOF)"= or
+fed as =-F - <<'EOF'= with a quoted delimiter (the same heredoc on a shell,
+an interpreter or a pipeline stays refused); =cd $HOME/…= and =cd "${HOME}/…"=
+resolve as =cd ~/…= does; where the directory is unknown, a write that names
+its own repository (=git -C /abs/path push=, a GitHub URL, =gh … -R=) is
+judged by that target; and each refusal names the element that broke the
+binding and that working form. A =gh api= write is authorized only by a
+=repos/OWNER/REPO/…= endpoint (or gh's ={owner}/{repo}= placeholder): =orgs/…=,
+=user/repos=, =notifications/…= no longer borrow the checkout's repository.
+GraphQL mutations still do (=GRAPHQL_MUTATION_USES_AMBIENT_REPO=). In a
+repository whose push URL is =dotfiles-blocked::…=, a push is refused with a
+pointer to =bin/dotfiles-publish=, not to the URL form. A single write
 piped only into =tail=, =head=, =grep=, =wc= or =cat=, optionally after
 =2>&1=, keeps its one target and is judged like the bare write. The one other
 piped write accepted is the sanctioned secret-provisioning pipeline

@@ -30,6 +30,7 @@ import os
 import re
 import shlex
 import subprocess
+import tempfile
 from dataclasses import dataclass
 
 from .. import classifiers, codex_payload, ere, repo
@@ -76,6 +77,10 @@ _EPOCH_PUSH_ADVICE = (
 _PUSH_VALUE_OPTIONS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 _PUSH_REFUSED_OPTIONS = {"-f", "--force", "--all", "--branches", "--mirror", "-d", "--delete", "--tags", "--prune",
                          "--force-if-includes"}
+
+# The helper transport of a repository whose pushes go through a publish
+# workflow (bin/git-remote-dotfiles-blocked).
+_PUBLISH_ONLY_TRANSPORT = "dotfiles-blocked::"
 
 _ALLOWLIST_PATH = "agents/github-write-allowlist.txt"
 _DECLARED_REPOS_PATH = "data/automations.json"
@@ -131,12 +136,28 @@ _GH_UNSCOPED = ere.ere(_GH + r"(codespace[[:space:]]+(create|delete|edit|rebuild
                          r"|field-create|field-delete|item-add|item-archive|item-create|item-delete|item-edit|link"
                          r"|mark-template|unlink)|repo[[:space:]]+fork)\b")
 _GH_API = ere.ere(_GH + r"api\b")
-_WRITE_METHOD = ere.ere(r"(^|[[:space:]])(--method|-X)(=|[[:space:]]+)(POST|PUT|PATCH|DELETE)\b")
+# `-XPOST`, the value attached to the short option, was not read as a method
+# until 2026-12-06, so such a write passed as a read.
+_WRITE_METHOD = ere.ere(r"(^|[[:space:]])(--method(=|[[:space:]]+)|-X(=|[[:space:]]*))(POST|PUT|PATCH|DELETE)\b")
 _WRITE_WORD = ere.ere(r"(^|[[:space:]])(DELETE|PATCH|POST|PUT)\b")
 _GRAPHQL = ere.ere(r"(^|[[:space:]])graphql([[:space:]]|$)")
 _MUTATION = ere.ere(r"\bmutation\b")
 _FIELD = ere.ere(r"(^|[[:space:]])(-f|-F|--field|--raw-field|--input)(=|[[:space:]]+)")
-_GET_METHOD = ere.ere(r"(^|[[:space:]])(--method|-X)(=|[[:space:]]+)GET\b")
+_GET_METHOD = ere.ere(r"(^|[[:space:]])(--method(=|[[:space:]]+)|-X(=|[[:space:]]*))GET\b")
+
+# `gh api` (gh 2.x `gh api --help`): options that take a value, and flags.
+_API_VALUE_OPTIONS = {"-H", "--header", "-f", "--raw-field", "-F", "--field", "-X", "--method", "--input", "-q", "--jq",
+                      "-t", "--template", "--hostname", "-p", "--preview", "--cache"}
+_API_FLAGS = {"-i", "--include", "--paginate", "--slurp", "--silent", "--verbose"}
+_API_REPO_ENDPOINT = re.compile(
+    rf"(?:https://api\.github\.com)?/?repos/([{_REPO_CHARS}]+)/([{_REPO_CHARS}]+)(?:[/?].*)?", re.DOTALL)
+_API_PLACEHOLDER_ENDPOINT = re.compile(r"/?repos/(?:\{owner\}/\{repo\}|:owner/:repo)(?:[/?].*)?", re.DOTALL)
+# A GraphQL mutation names no repository in its endpoint. It still takes the
+# target a `gh pr` command would (-R, GH_REPO, the directory's repository),
+# which does not bind what the mutation changes. Left as it was on
+# 2026-12-06, pending Pablo's decision; False denies every mutation that has
+# no scoped grant.
+GRAPHQL_MUTATION_USES_AMBIENT_REPO = True
 
 # compound_shell_command_p: a write piped only into these readers keeps one target.
 _OUTPUT_FILTERS = {"tail", "head", "grep", "wc", "cat"}
@@ -274,6 +295,44 @@ def broker_secret_pipeline_repo(source: str) -> str:
     return repos[0].lower()
 
 
+def gh_api_endpoints(command: str) -> list[str] | None:
+    """The endpoint of each `gh api` command among COMMAND's words; [] when
+    it has none, None when an endpoint cannot be told from the options (an
+    unknown option, no endpoint or more than one, unsplittable quoting)."""
+    lexer = shlex.shlex(command.replace("\\\n", ""), posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        words = list(lexer)
+    except ValueError:
+        return None
+    endpoints = []
+    for start, word in enumerate(words):
+        if os.path.basename(word) != "gh" or words[start + 1:start + 2] != ["api"]:
+            continue
+        positionals, index = [], start + 2
+        while index < len(words):
+            word = words[index]
+            if word and set(word) <= set("();<>|&"):
+                if ("<" in word or ">" in word) and positionals and positionals[-1].isdigit():
+                    positionals.pop()  # the descriptor of `2>&1`
+                break
+            index += 1
+            if word in _API_VALUE_OPTIONS:
+                index += 1
+            elif word in _API_FLAGS or word.split("=", 1)[0] in _API_VALUE_OPTIONS:
+                continue
+            elif word[:1] == "-" and word[:2] in _API_VALUE_OPTIONS and len(word) > 2:
+                continue  # -XPOST, -fname=value
+            elif word.startswith("-"):
+                return None
+            else:
+                positionals.append(word)
+        if len(positionals) != 1:
+            return None
+        endpoints.append(positionals[0])
+    return endpoints
+
+
 def _authorization_status(command: str) -> int:
     """The exit status of `github-operation-authorization check`: 0 for a
     committed scoped grant, 1 for none, 2 for an invalid grant. An exception
@@ -325,11 +384,18 @@ def _push_words(command: str) -> list[str] | None:
     """The words after the first `git ... push` in COMMAND, up to its first
     shell operator or redirection; None when there is no such push. A quote
     the push does not close (it sits inside a `sh -c "..."` string, judged
-    separately as a hidden command) ends the words."""
+    separately as a hidden command) ends the words. A backslash-newline joins
+    its lines, as the shell does, so a remote named on a continuation line is
+    read; a backslash that ends the text is dropped."""
+    command = command.replace("\\\n", "")
     match = next((m for line in command.split("\n") for m in [_GIT_PUSH.search(line)] if m), None)
     if match is None:
         return None
-    rest = match.string[match.end():]
+    return _push_arguments(match.string[match.end():])
+
+
+def _push_arguments(rest: str) -> list[str]:
+    """The words of REST, the text after `git ... push` on its line."""
     lexer = shlex.shlex(rest, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     words = []
@@ -342,13 +408,13 @@ def _push_words(command: str) -> list[str] | None:
                 break
             words.append(token)
     except ValueError:
+        # shlex gave up on an unclosed quote or on a backslash with nothing
+        # after it. Reading again from the same text recursed without end
+        # (2026-11-28 to 2026-12-06), so each retry must be shorter.
         quote = min((i for i in (rest.find('"'), rest.find("'")) if i >= 0), default=len(rest))
-        return _push_words_plain(rest[:quote])
+        shorter = rest[:quote] if quote < len(rest) else rest.rstrip(BASH_SPACE).rstrip("\\")
+        return _push_arguments(shorter) if len(shorter) < len(rest) else words
     return words
-
-
-def _push_words_plain(rest: str) -> list[str]:
-    return _push_words("git push " + rest) or []
 
 
 def push_repository(command: str) -> str | None:
@@ -507,7 +573,8 @@ def _working_directory(path: str):
 #   resolved, and after an element whose command word may change the
 #   directory (anything outside _CWD_PRESERVING, such as zoxide's `z`), the
 #   directory is unknown until the next resolvable `cd`, and a write there is
-#   denied. A later `cd` replaces the binding.
+#   denied unless it names its own repository (`git -C /abs/path push`, a
+#   GitHub URL, `gh … -R OWNER/REPO`). A later `cd` replaces the binding.
 # - An element whose every pipeline stage is a text-only command
 #   (_TEXT_ONLY) with no file redirection runs no write, whatever it quotes.
 #
@@ -516,7 +583,16 @@ def _working_directory(path: str):
 # subshells and groups, heredocs, comments, `$'…'`, line continuations,
 # unbalanced quotes, empty pipeline stages, a `cd` inside a pipeline, and the
 # commands in _STATEFUL or an assignment-only element, which could redirect a
-# later write through the environment or the directory stack.
+# later write through the environment or the directory stack. The denial names
+# which of these it met (2026-12-06).
+#
+# One heredoc shape is inside the grammar (2026-12-06): the message of a plain
+# `git commit`, written as `-m "$(cat <<'EOF' … EOF)"` or fed on standard
+# input (`-F - <<'EOF'`), with a quoted delimiter, so the shell expands nothing
+# in it. It is Claude Code's default commit shape, and chained with a push it
+# was denied whole. The body is dropped as the inert text it is. The same
+# heredoc on any other command (a shell, an interpreter, a pipeline) stays
+# outside the grammar: there the body may be code.
 
 @dataclass
 class Segment:
@@ -524,6 +600,8 @@ class Segment:
     connector after it ("&&", "||", ";" for `;` or a newline, "&", or None)."""
     stages: list[str]
     connector: str | None
+    # The element takes a quoted-delimiter heredoc, whose body was dropped.
+    heredoc: bool = False
 
     @property
     def text(self) -> str:
@@ -541,16 +619,69 @@ _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
 # Redirections that write no file: fd duplication and /dev/null.
 _HARMLESS_REDIRECT = re.compile(r"[0-9]*>&[0-9]+-?|&>/dev/null|[0-9]*>>?/dev/null")
 _GLOB_OR_EXPANSION = set("$`*?[~")
+# `<<'WORD'` or `<<"WORD"`: a heredoc whose body the shell does not expand.
+_QUOTED_HEREDOC = r"""<<(-?)[ \t]*(?:'([A-Za-z_][A-Za-z0-9_]*)'|"([A-Za-z_][A-Za-z0-9_]*)")"""
+_HEREDOC_OPERATOR = re.compile(_QUOTED_HEREDOC + rf"(?=\Z|[{re.escape(BASH_SPACE)};&|])")
+_MESSAGE_SUBSTITUTION = re.compile(r'"\$\([ \t]*cat[ \t]+' + _QUOTED_HEREDOC + r"[ \t]*\n")
+_MESSAGE_SUBSTITUTION_END = re.compile(r'\n[ \t\n]*\)"')
+
+
+class _OutsideGrammar(Exception):
+    """What put a command outside the grammar of shell_segments."""
+
+
+def _heredoc_end(command: str, start: int, delimiter: str, strip: bool) -> int | None:
+    """The index after the delimiter line of the heredoc body that starts at
+    START (at that line's newline, or the end of COMMAND); None without one."""
+    while True:
+        newline = command.find("\n", start)
+        line = command[start:len(command) if newline < 0 else newline]
+        if (line.lstrip("\t") if strip else line) == delimiter:
+            return start + len(line)
+        if newline < 0:
+            return None
+        start = newline + 1
+
+
+def _plain_commit(segment: Segment) -> bool:
+    """SEGMENT is one `git commit` or `git -C DIR commit` command: no pipe,
+    no assignment before it and no other option before `commit` (`-c
+    core.editor=sh` would run its standard input)."""
+    if len(segment.stages) != 1 or _ASSIGNMENT.match(segment.stages[0]):
+        return False
+    try:
+        words = shlex.split(segment.stages[0])
+    except ValueError:
+        return False
+    if words[:1] != ["git"]:
+        return False
+    rest = words[3:] if words[1:2] == ["-C"] else words[1:]
+    return rest[:1] == ["commit"]
 
 
 def shell_segments(command: str) -> list[Segment] | None:
     """COMMAND split at its unquoted `&&`, `||`, `;`, `&` and newlines, each
     element at its pipes (`|`, `|&`); None outside the grammar described above."""
+    try:
+        return _parse_segments(command)
+    except _OutsideGrammar:
+        return None
+
+
+def _parse_segments(command: str) -> list[Segment]:
+    """shell_segments, raising _OutsideGrammar with what it met."""
     segments: list[Segment] = []
     stages: list[str] = []
     current: list[str] = []
     quote = None
     index, end = 0, len(command)
+    pending: tuple[str, bool] | None = None  # a heredoc whose body starts at the next newline
+    heredoc = False  # the element being read takes a heredoc
+
+    def outside(what: str):
+        raise _OutsideGrammar(what)
+
+    empty = "an empty pipeline stage or list element"
 
     def close_stage() -> bool:
         stage = "".join(current).strip(BASH_SPACE)
@@ -568,13 +699,19 @@ def shell_segments(command: str) -> list[Segment] | None:
             # An empty element is a blank line or a trailing `;` or `&`.
             return not segments or segments[-1].connector in (";", "&")
         close_stage()
-        segments.append(Segment(list(stages), connector))
+        nonlocal heredoc
+        segments.append(Segment(list(stages), connector, heredoc))
+        heredoc = False
         stages.clear()
         return True
 
+    substitution = ("a command substitution (`$(…)` or backticks) other than a `git commit` message written as "
+                    "`\"$(cat <<'EOF' … EOF)\"`")
     while index < end:
         char = command[index]
         following = command[index + 1:index + 2]
+        if quote is not None and char == "\n" and pending:
+            outside("a quoted newline on a heredoc's line")
         if quote == "'":
             current.append(char)
             quote = None if char == "'" else quote
@@ -586,68 +723,109 @@ def shell_segments(command: str) -> list[Segment] | None:
                 index += 2
                 continue
             if char == "`" or (char == "$" and following == "("):
-                return None
+                outside(substitution)
             current.append(char)
             quote = None if char == '"' else quote
             index += 1
             continue
         if char == "\\":
             if following in ("", "\n"):
-                return None
+                outside("a backslash line continuation")
             current.append(command[index:index + 2])
             index += 2
             continue
         if char in ("'", '"'):
             if char == "'" and current and current[-1] == "$":
-                return None  # $'…'
+                outside("`$'…'` quoting")
+            if char == '"' and (opener := _MESSAGE_SUBSTITUTION.match(command, index)):
+                # "$(cat <<'EOF' … EOF)": its value is the body, unexpanded.
+                body_end = _heredoc_end(command, opener.end(), opener.group(2) or opener.group(3),
+                                        bool(opener.group(1)))
+                closer = None if body_end is None else _MESSAGE_SUBSTITUTION_END.match(command, body_end)
+                if closer:
+                    current.append("COMMIT_MESSAGE")
+                    heredoc = True
+                    index = closer.end()
+                    continue
             quote = char
             current.append(char)
         elif char == "{" and current and current[-1] == "$":
             close = command.find("}", index)
             if close < 0 or any(c in command[index:close] for c in "`'\"(\\$"):
-                return None
+                outside("a `${…}` expansion the guard cannot follow")
             current.append(command[index:close + 1])
             index = close + 1
             continue
         elif char in "`(){}":
-            return None
+            outside("a backtick substitution" if char == "`" else "a subshell or group (`( … )`, `{ … }`)")
         elif char == "$" and following == "(":
-            return None
-        elif char in "<>" and (following == "(" or (char == "<" and following == "<")):
-            return None  # process substitution, heredoc, here-string
+            outside(substitution)
+        elif char in "<>" and following == "(":
+            outside("a process substitution")
+        elif char == "<" and following == "<":
+            operator = _HEREDOC_OPERATOR.match(command, index)
+            if command[index + 2:index + 3] == "<":
+                outside("a here-string")
+            if not operator or pending:
+                outside("a heredoc whose delimiter is not quoted (`<<'EOF'`), or more than one heredoc")
+            pending = (operator.group(2) or operator.group(3), bool(operator.group(1)))
+            heredoc = True
+            index = operator.end()
+            continue
         elif char == "#" and (not current or current[-1] in BASH_SPACE):
-            return None
+            outside("a `#` comment")
         elif char == "|":
             if following == "|":
                 if not close_segment("||"):
-                    return None
+                    outside(empty)
                 index += 2
                 continue
             if not close_stage():
-                return None
+                outside(empty)
             index += 2 if following == "&" else 1
             continue
         elif char == "&":
             if following == "&":
                 if not close_segment("&&"):
-                    return None
+                    outside(empty)
                 index += 2
                 continue
             if (current and current[-1] in "<>") or following == ">":
                 current.append(char)  # 2>&1, >&2, &>file
             elif not close_segment("&"):
-                return None
+                outside(empty)
         elif char in ";\n":
             if char == ";" and following in (";", "&"):
-                return None  # case-statement terminators
+                outside("a `case` statement")
             if not close_segment(";"):
-                return None
+                outside(empty)
+            if char == "\n" and pending:
+                # The heredoc body: every line up to the delimiter.
+                body_end = _heredoc_end(command, index + 1, *pending)
+                if body_end is None:
+                    outside("a heredoc with no closing delimiter line")
+                pending = None
+                index = body_end
+                continue
         else:
             current.append(char)
         index += 1
-    if quote is not None or not close_segment(None):
-        return None
+    if quote is not None:
+        outside("an unbalanced quote")
+    if pending:
+        outside("a heredoc with no body")
+    if not close_segment(None):
+        outside(empty)
+    for segment in segments:
+        if segment.heredoc and not _plain_commit(segment):
+            outside("a heredoc on something other than a plain `git commit` (there its body may be code)")
     return segments
+
+
+def _brief(text: str, limit: int = 80) -> str:
+    """TEXT on one line, cut to LIMIT characters, for a denial message."""
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
 def _command_words(stage: str) -> list[str] | None:
@@ -1244,7 +1422,43 @@ class _Guard:
         return self.repo_from_gh_repo_flag() or self.repo_from_gh_repo_env() or self.repo_from_local_git()
 
     def target_repo_for_api(self) -> str:
-        return self.repo_from_gh_api_endpoint() or self.target_repo_for_gh()
+        """The repository a `gh api` write acts on, read from its endpoint.
+        Until 2026-12-06 an endpoint that named no repository (`orgs/…`,
+        `user/repos`, `notifications/…`) took the current directory's
+        repository as its target, so it was allowed from any allowlisted
+        checkout. Now only `repos/OWNER/REPO[/…]` names a target; gh's own
+        `repos/{owner}/{repo}` placeholder is the repository gh fills in
+        (GH_REPO, else the directory's), and anything else is denied."""
+        endpoints = gh_api_endpoints(self.command)
+        if endpoints is None:
+            self.deny("gh api write operation whose endpoint cannot be read",
+                      "The guard could not tell which argument is the endpoint (an option it does not know, more "
+                      "than one endpoint, or quoting it cannot split). Write it as `gh api --method METHOD "
+                      "repos/OWNER/REPO/… [fields]`.")
+        if not endpoints:
+            # `gh api` is not a command of its own here: it sits in a string
+            # (judged again as hidden code where it is one) or in quoted text.
+            if found := self.repo_from_gh_api_endpoint():
+                return found
+            self.deny("gh api write operation is not repository-scoped",
+                      "The command names no `repos/OWNER/REPO/…` endpoint, so the repo allowlist cannot authorize "
+                      "it, and the current directory's repository does not stand in for it.")
+        targets = set()
+        for endpoint in endpoints:
+            if match := _API_REPO_ENDPOINT.fullmatch(endpoint):
+                if ".." not in endpoint.split("?", 1)[0].split("/"):
+                    targets.add(normalize_repo(match.group(1) + "/" + match.group(2)))
+                    continue
+            elif _API_PLACEHOLDER_ENDPOINT.fullmatch(endpoint):
+                targets.add(self.repo_from_gh_repo_env() or self.repo_from_local_git())
+                continue
+            elif endpoint == "graphql" and GRAPHQL_MUTATION_USES_AMBIENT_REPO:
+                targets.add(self.target_repo_for_gh())
+                continue
+            self.deny("gh api write operation is not repository-scoped",
+                      f"The endpoint `{endpoint}` is not `repos/OWNER/REPO/…`, so the repo allowlist cannot authorize "
+                      "it, and the current directory's repository does not stand in for it.")
+        return targets.pop() if len(targets) == 1 else ""
 
     def resolved_run_dir(self) -> tuple[int, str]:
         """The single literal directory the command runs in: (0, path), (1, "")
@@ -1290,8 +1504,13 @@ class _Guard:
 
     def deny_if_compound(self):
         if compound_shell_command(self.command):
+            # compound() names what kept it from judging the elements one by one.
+            met = getattr(self, "ungrammatical", "")
             self.deny("compound GitHub command has no segment-local repository target",
-                      "Run each GitHub write in a separate tool call so the guard can bind it to exactly one repository.")
+                      (f"The guard binds each write of a compound command to its repository only in plain "
+                       f"`&&`/`;` chains, and this command has {met}. " if met else "")
+                      + "Run each GitHub write in a separate tool call so the guard can bind it to exactly one "
+                      "repository (`git -C /abs/path push` names it in the write itself).")
 
     def require_allowed_repo(self, action: str, target: str):
         self.deny_if_compound()
@@ -1352,8 +1571,14 @@ class _Guard:
         if len(words) != 2 or _ASSIGNMENT.match(stage):
             return None  # `cd`, `cd -P DIR`, `cd A B`, `CDPATH=x cd DIR`
         target, raw = words[1], stage[2:].lstrip(BASH_SPACE)
+        home = self.env.get("HOME", "")
+        # $HOME or ${HOME} at the start, bare or in double quotes (2026-12-06).
+        variable = next((name for name in ("$HOME", "${HOME}") if target == name or target.startswith(name + "/")), "")
         if target == raw and (raw == "~" or raw.startswith("~/")) and not _GLOB_OR_EXPANSION & set(raw[1:]):
-            target = self.env.get("HOME", "") + raw[1:]  # an unquoted ~ is HOME
+            target = home + raw[1:]  # an unquoted ~ is HOME
+        elif (variable and home and raw in (target, f'"{target}"')
+              and not (_GLOB_OR_EXPANSION | {"\\"}) & set(target[len(variable):])):
+            target = home + target[len(variable):]
         elif not target or target.startswith("-") or _GLOB_OR_EXPANSION & set(target):
             return None
         if not target.startswith("/"):
@@ -1384,33 +1609,57 @@ class _Guard:
     def compound(self) -> Result | None:
         """The decision for a compound command judged element by element (see
         shell_segments), or None to keep the whole-command rule."""
-        segments = shell_segments(self.command)
-        if segments is None or any(_stateful(segment) for segment in segments):
+        try:
+            segments = _parse_segments(self.command)
+        except _OutsideGrammar as error:
+            self.ungrammatical = str(error)
+            return None
+        if stateful := next((segment for segment in segments if _stateful(segment)), None):
+            self.ungrammatical = (f"`{_brief(stateful.text)}`, which can redirect a later write through the "
+                                  "environment, the directory stack or a pipeline")
             return None
         start = self.context_dir()
         here, targets = start, set()
+        lost = "the directory this command starts in does not exist"  # why `here` is None
         for segment in segments:
             words = _command_words(segment.stages[0])
             if len(segment.stages) == 1 and words[0] == "cd":
                 here = self.cd_target(segment.stages[0], words, here)
+                if here is None:
+                    lost = (f"`{_brief(segment.text)}` is not a literal existing directory (the guard reads an "
+                            "absolute path, a path relative to a known directory, `~/…` and `$HOME/…`)")
             elif not _text_only(segment):
                 text = segment.text
                 if _Guard(self.call, self.tool, text, segment=True).writes():
                     if here is None:
-                        self.deny("GitHub write target directory cannot be resolved",
-                                  "An earlier `cd` in this command is not a literal existing directory, or its "
-                                  "`&&` chain ended (`;`, a newline, `||`, `&`) or ran a command that may change "
-                                  "directory. Bind the write with `cd DIR && …` in one `&&` chain, or run it in a "
-                                  "separate tool call.")
-                    result, found = self.judge_segment(text, here)
+                        # The directory is unknown, so only a write that names
+                        # its own repository can pass (2026-12-06): judged in
+                        # an empty directory, nothing ambient stands in for it.
+                        with tempfile.TemporaryDirectory() as nowhere:
+                            result, found = self.judge_segment(text, nowhere)
+                        if result.decision == "deny" and re.search(
+                                "no unambiguous repository target|target directory cannot be resolved", result.reason):
+                            self.deny("GitHub write target directory cannot be resolved",
+                                      f"The guard cannot tell which directory `{_brief(text)}` runs in: {lost}. Name "
+                                      "the repository in the write itself, `git -C /abs/path push` (for gh, `-R "
+                                      "OWNER/REPO`), which works anywhere in the command; or keep `cd DIR && … && "
+                                      "git push` in one `&&` chain; or run the write in its own tool call.")
+                    else:
+                        result, found = self.judge_segment(text, here)
                     if result.decision == "deny":
                         return result
                     targets |= found
-                if any((stage_words := _command_words(stage)) is None or stage_words[0] not in _CWD_PRESERVING
-                       for stage in segment.stages):
-                    here = None
-            if segment.connector not in ("&&", None) and here != start:
+                for stage in segment.stages:
+                    stage_words = _command_words(stage)
+                    if stage_words is None or stage_words[0] not in _CWD_PRESERVING:
+                        here = None
+                        lost = (f"`{_brief(stage)}` ran before it, and the guard does not know that "
+                                f"`{stage_words[0] if stage_words else stage}` leaves the directory unchanged")
+                        break
+            if segment.connector not in ("&&", None) and here is not None and here != start:
                 here = None
+                lost = (f"the `&&` chain of the earlier `cd` ended at `{segment.connector}` (`;` also stands for a "
+                        f"newline) after `{_brief(segment.text)}`")
         if len(targets) > 1:
             self.deny("compound GitHub command writes to more than one repository",
                       "Targets: " + ", ".join(sorted(targets)) + ". Run each repository's writes in a separate tool "
@@ -1503,6 +1752,16 @@ class _Guard:
                               "tell which repo the push goes to without evaluating the shell. Name the target "
                               "explicitly, e.g. git push https://github.com/OWNER/REPO.git HEAD:BRANCH.")
                 targets = self.push_remote_repos()
+                if not targets and any(url.startswith(_PUBLISH_ONLY_TRANSPORT) for url in self.push_urls()):
+                    # dotfiles: pushurl is `dotfiles-blocked::origin`. The advice
+                    # below (name the URL) pointed agents around its publish
+                    # workflow (2026-12-06).
+                    raise _Exit(Result.deny(
+                        "BLOCKED: git push in a repository that publishes only through its publish workflow.\n\n"
+                        f"This repository's push URL uses the `{_PUBLISH_ONLY_TRANSPORT}` transport: it publishes "
+                        "only through `bin/dotfiles-publish` (skill publish-dotfiles), which reviews the outgoing "
+                        "history first. Do not push it directly, by remote name or by URL; leave the commits local "
+                        "and say they are not pushed."))
                 if not targets:
                     self.deny("git push has no unambiguous repository target",
                               "The guard could not resolve the remote this push goes to (a remote name with no "
@@ -1551,7 +1810,8 @@ class _Guard:
             self.deny("non-repository-scoped gh write operation",
                       "This operation has no single existing repository target that the repo allowlist can authorize.")
         if self.gh_api_write():
-            self.require_allowed_repo("gh api write operation", self.target_repo_for_api())
+            self.deny_if_compound()
+            self.require_allowed_segment_repo("gh api write operation", self.target_repo_for_api())
         self.check_hidden()
         return Result.allow()
 
@@ -1571,6 +1831,11 @@ class _Guard:
         git chooses: the named remote, else the current branch's pushRemote,
         remote.pushDefault, the branch's remote, then origin; every push URL of
         that remote. Empty when any of them is not a GitHub repository."""
+        repos = [repo_from_urlish(url) for url in self.push_urls()]
+        return repos if repos and all(repos) else []
+
+    def push_urls(self) -> list[str]:
+        """Every push URL of the remote a push without a GitHub URL goes to."""
         directory = self.push_directory()
         repository = push_repository(self.scan)
         if directory is None or repository is None:
@@ -1587,9 +1852,7 @@ class _Guard:
                 if remote := git_out("config", "--get", key):
                     break
             remote = remote or "origin"
-        urls = git_out("remote", "get-url", "--push", "--all", remote).split("\n")
-        repos = [repo_from_urlish(url) for url in urls if url]
-        return repos if repos and all(repos) else []
+        return [url for url in git_out("remote", "get-url", "--push", "--all", remote).split("\n") if url]
 
     def check_epoch_push(self, target: str):
         """Allow an agent push to epoch-research only for named non-default

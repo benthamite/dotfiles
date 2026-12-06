@@ -4832,6 +4832,14 @@ quit, which the asking code sees as a refusal. It is a time limit rather than
 an outright refusal because questions that =emacsclient= starts, such as an
 org-protocol capture, also run with no command, and I answer those at once.
 
+The time limit lives in the minibuffer, so a question shown as a native
+dialog box escapes it. Emacs shows a dialog when the last input event was a
+mouse event (=use-dialog-box-p=), whoever asks. On 2026-12-06 the midnight
+save asked whether to create a removed worktree's directory in such a dialog,
+which waited from 05:19 until I answered at 08:17. A question asked while no
+command is running therefore never uses a dialog, and goes to the minibuffer
+where the limit applies.
+
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-feature minibuffer
   :config
@@ -4867,6 +4875,14 @@ only the background question is abandoned."
                  seconds (string-trim prompt))
          :warning)
         (abort-recursive-edit))))
+
+  (defun minibuffer-extras-no-background-dialog (fun &rest args)
+    "Call FUN with ARGS, but return nil when no command is running.
+Advice around `use-dialog-box-p', so that a background question goes to
+the minibuffer, where `minibuffer-extras-limit-background-question' can
+abandon it, and never to a native dialog box, which waits forever."
+    (and this-command (apply fun args)))
+  (advice-add 'use-dialog-box-p :around #'minibuffer-extras-no-background-dialog)
 
   :custom
   (enable-recursive-minibuffers t)

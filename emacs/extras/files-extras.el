@@ -129,31 +129,62 @@ Matches the pattern `Screenshot YYYY-MM-DD at HH.MM.SS.EXT'.")
 	   (switch-to-buffer buffer-name nil 'force-same-window)))))
 
 (defun files-extras-save-all-buffers ()
-  "Save all file-visiting buffers, skipping any that would raise a coding prompt.
-A buffer containing characters that its coding system cannot encode
-makes `basic-save-buffer' prompt for a coding system; from unattended
-contexts such as the midnight hook, that prompt blocks Emacs until
-answered.  Skip such buffers and report them instead."
+  "Save all file-visiting buffers, skipping any whose save would ask a question.
+Saving can stop to ask: for a coding system, when the buffer has
+characters its coding system cannot encode; whether to create the
+file's directory, when it no longer exists; whether to overwrite a
+file that changed on disk; or whether to write a write-protected
+file.  From unattended contexts such as the midnight hook, that
+question blocks Emacs until answered.  Skip such buffers and report
+them instead."
   (interactive)
   (save-some-buffers '(4) #'files-extras--save-would-not-prompt-p))
 
 (defun files-extras--save-would-not-prompt-p ()
-  "Return t if saving the current buffer cannot raise a coding prompt.
+  "Return t if saving the current buffer cannot ask a question.
 Return nil for buffers not visiting a file, preserving the
 `save-some-buffers' default of considering only file-visiting buffers.
-When the buffer contains a character that its coding system cannot
-encode, message the buffer name and offending position and return nil."
+When saving would ask, message the buffer name and the reason and
+return nil."
   (when buffer-file-name
-    (let* ((coding (or buffer-file-coding-system
-		       (default-value 'buffer-file-coding-system)))
-	   (pos (when coding
-		  (unencodable-char-position (point-min) (point-max) coding))))
-      (if pos
+    (let ((reason (files-extras--save-prompt-reason)))
+      (if reason
 	  (progn
-	    (message "files-extras: not saving `%s': char at position %d cannot be encoded by `%s'"
-		     (buffer-name) pos coding)
+	    (when (buffer-modified-p)
+	      (message "files-extras: not saving `%s': %s" (buffer-name) reason))
 	    nil)
 	t))))
+
+(defun files-extras--save-prompt-reason ()
+  "Return why saving the current file-visiting buffer would ask a question.
+Return nil when it would not.  The reasons mirror the questions in
+`basic-save-buffer' and `basic-save-buffer-2'.  Remote files are not
+checked for the file-system reasons, to avoid opening a connection."
+  (or (files-extras--unencodable-char-reason)
+      (unless (file-remote-p buffer-file-name)
+	(files-extras--file-system-prompt-reason))))
+
+(defun files-extras--unencodable-char-reason ()
+  "Return a description of a character the buffer's coding system cannot encode.
+Return nil when every character can be encoded."
+  (let* ((coding (or buffer-file-coding-system
+		     (default-value 'buffer-file-coding-system)))
+	 (pos (when coding
+		(unencodable-char-position (point-min) (point-max) coding))))
+    (when pos
+      (format "char at position %d cannot be encoded by `%s'" pos coding))))
+
+(defun files-extras--file-system-prompt-reason ()
+  "Return a description of the file's state on disk that makes a save ask.
+Return nil when the state on disk raises no question."
+  (let ((directory (file-name-directory buffer-file-name)))
+    (cond ((not (or (file-exists-p buffer-file-name) (file-exists-p directory)))
+	   (format "directory `%s' does not exist" directory))
+	  ((not (file-exists-p buffer-file-name)) nil)
+	  ((not (verify-visited-file-modtime (current-buffer)))
+	   "the file changed on disk since it was visited")
+	  ((not (file-writable-p buffer-file-name))
+	   "the file is write-protected"))))
 
 (defun files-extras-save-buffer-no-hooks ()
   "Save the current buffer without running any hooks."

@@ -170,11 +170,14 @@ reflects both your unsaved changes and the file's current state on disk.
 The command @code{files-extras-save-all-buffers} saves all file-visiting
 buffers without prompting for confirmation.  It passes a prefix argument
 of 4 to @code{save-some-buffers}@comma{} which bypasses the per-buffer confirmation
-that the default behavior would require.  A buffer containing characters
-that its coding system cannot encode is skipped with a message rather
-than saved@comma{} because saving it would raise a coding-system prompt; this
-keeps unattended callers@comma{} such as the midnight hook@comma{} from blocking on
-the minibuffer.
+that the default behavior would require.  A buffer whose save would ask
+a question is skipped with a message rather than saved: one containing
+characters that its coding system cannot encode@comma{} one whose directory no
+longer exists (a removed Git worktree@comma{} for example)@comma{} one whose file
+changed on disk since it was visited@comma{} and one whose file is
+write-protected.  This keeps unattended callers@comma{} such as the midnight
+hook@comma{} from blocking on a question nobody is there to answer.  Save such
+a buffer by hand with @code{save-buffer} to get the question.
 
 The command @code{files-extras-save-buffer-no-hooks} saves the current buffer
 while temporarily disabling both @code{before-save-hook} and

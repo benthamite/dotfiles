@@ -11,6 +11,64 @@
 (defconst files-extras-test--directory
   (file-name-directory (or load-file-name buffer-file-name)))
 
+;;;; save-all-buffers (skip buffers whose save would ask)
+
+(defmacro files-extras-test--with-visited-file (content &rest body)
+  "Run BODY in a buffer visiting a temporary file holding CONTENT.
+BODY can refer to the file as `file' and its directory as `dir'."
+  (declare (indent 1))
+  `(let* ((dir (make-temp-file "files-extras-test" t))
+	  (file (expand-file-name "sub/note.txt" dir)))
+     (make-directory (file-name-directory file))
+     (write-region ,content nil file nil 'silent)
+     (let ((buffer (find-file-noselect file)))
+       (unwind-protect
+	   (with-current-buffer buffer ,@body)
+	 (with-current-buffer buffer (set-buffer-modified-p nil))
+	 (kill-buffer buffer)
+	 (delete-directory dir t)))))
+
+(ert-deftest files-extras-test-save-predicate-plain-buffer ()
+  "A modified buffer whose file is intact can be saved."
+  (files-extras-test--with-visited-file "text\n"
+    (insert "more")
+    (should (files-extras--save-would-not-prompt-p))))
+
+(ert-deftest files-extras-test-save-all-skips-missing-directory ()
+  "A buffer whose directory was removed is skipped without a question."
+  (files-extras-test--with-visited-file "text\n"
+    (insert "more")
+    (delete-directory (file-name-directory file) t)
+    (should-not (files-extras--save-would-not-prompt-p))
+    (cl-letf (((symbol-function 'y-or-n-p)
+	       (lambda (&rest _) (error "Asked a question")))
+	      ((symbol-function 'yes-or-no-p)
+	       (lambda (&rest _) (error "Asked a question"))))
+      (files-extras-save-all-buffers))
+    (should (buffer-modified-p))
+    (should-not (file-exists-p (file-name-directory file)))))
+
+(ert-deftest files-extras-test-save-predicate-changed-on-disk ()
+  "A buffer whose file changed on disk is skipped."
+  (files-extras-test--with-visited-file "text\n"
+    (let ((inhibit-modification-hooks t)) (insert "more"))
+    (set-file-times file (time-add (current-time) 100))
+    (should-not (files-extras--save-would-not-prompt-p))))
+
+(ert-deftest files-extras-test-save-predicate-write-protected ()
+  "A buffer whose file is write-protected is skipped."
+  (files-extras-test--with-visited-file "text\n"
+    (let ((inhibit-read-only t)) (insert "more"))
+    (set-file-modes file #o444)
+    (should-not (files-extras--save-would-not-prompt-p))))
+
+(ert-deftest files-extras-test-save-predicate-deleted-file-kept-directory ()
+  "A buffer whose file was deleted but whose directory remains can be saved."
+  (files-extras-test--with-visited-file "text\n"
+    (insert "more")
+    (delete-file file)
+    (should (files-extras--save-would-not-prompt-p))))
+
 ;;;; bollp (beginning of last line predicate)
 
 (ert-deftest files-extras-test-bollp-at-last-line ()

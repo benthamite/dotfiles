@@ -53,6 +53,9 @@ def run_emacs_eval(expr: str, socket: str) -> str:
             ["emacsclient", "--socket-name", socket,
              "--alternate-editor", "false", "--eval", expr],
             check=False, capture_output=True, text=True, timeout=65,
+            # Staging can wait on a Slack fetch for longer than the shim's
+            # default limit on agent evaluations.
+            env={**os.environ, "EMACSCLIENT_EVAL_LIMIT": "60"},
         )
     except subprocess.TimeoutExpired:
         # Emacs answers server requests whenever it waits for input, so only

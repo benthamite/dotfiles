@@ -11,6 +11,8 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import math
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -97,7 +99,12 @@ def main() -> int:
         command += ["--socket-name", args.socket_name]
     command += ["--eval", wrapped_expression(expression)]
     try:
-        run = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout)
+        # The shim limits how long an agent evaluation may wait (15 s unless
+        # told otherwise); a caller who asked for a longer --timeout means the
+        # evaluation to have that long.
+        environment = {**os.environ, "EMACSCLIENT_EVAL_LIMIT": str(max(1, math.ceil(args.timeout)))}
+        run = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout,
+                             env=environment)
         if run.returncode:
             print(json.dumps({"ok": False, "error": (run.stderr or run.stdout)[:2000]}))
             return 1

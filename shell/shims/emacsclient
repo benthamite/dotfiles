@@ -25,10 +25,15 @@
 # In a Claude Code or Codex session, the first expression of an --eval call runs
 # with `inhibit-interaction', `inhibit-debugger' and `inhibit-debug-on-entry'
 # set, so a prompt or the debugger signals an error back to the agent instead,
-# and inside `with-timeout' of EMACSCLIENT_EVAL_LIMIT seconds (default 120);
-# the client gets a matching --timeout unless it passed one. 0 disables all of
-# this. `with-timeout' cannot interrupt Lisp that never waits. Later expressions
-# are left alone, since hooks pass data there for the first one to read.
+# and inside `with-timeout' of EMACSCLIENT_EVAL_LIMIT seconds (default 15);
+# the client gets a --timeout 10 s longer unless it passed one. 0 disables all
+# of this. `with-timeout' cannot interrupt Lisp that never waits. Later
+# expressions are left alone, since hooks pass data there for the first one to
+# read. The default was 120 until 2026-12-06: evaluations that waited on a
+# process or the network kept holding the server for minutes. A helper whose
+# evaluation is legitimately long (a profile tangle, a live check after a
+# rebuild) sets EMACSCLIENT_EVAL_LIMIT itself; an agent's ad-hoc evaluation
+# does not get to.
 #
 # The server pretty-prints the result after all of the above has ended, with
 # no timeout, and `pp-fill' on a large structure (on 2026-11-04, a Slack
@@ -122,7 +127,7 @@ loads_init_file() {
 		printf '%s' "$1" | grep -Eq '(^|[^[:alnum:]_-])((early|late)-)?init\.elc?([^[:alnum:]_.-]|$)|user-init-file|early-init-file'
 }
 
-limit=${EMACSCLIENT_EVAL_LIMIT:-120}
+limit=${EMACSCLIENT_EVAL_LIMIT:-15}
 maxprint=${EMACSCLIENT_EVAL_MAX_PRINT:-4000}
 if [ "$eval_mode" = 1 ] && [ "$limit" != 0 ] &&
 	{ [ -n "$CLAUDECODE" ] || [ -n "$CODEX_BUFFER_NAME" ] || [ -n "$CODEX_THREAD_ID" ]; }; then

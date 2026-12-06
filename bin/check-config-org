@@ -188,7 +188,9 @@ else
     (init-build-profile (file-name-directory user-init-file))
     t)"
 fi
-if emacsclient -e "$form" >/dev/null; then
+# A profile tangle takes far longer than the shim's default limit on agent
+# evaluations, so this check names its own.
+if EMACSCLIENT_EVAL_LIMIT=${CHECK_CONFIG_ORG_EVAL_LIMIT:-120} emacsclient -e "$form" >/dev/null; then
   echo "config.org: profile tangle completed (snapshot=$snapshot)"
 else
   echo "config.org: profile tangle failed" >&2

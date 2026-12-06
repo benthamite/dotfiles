@@ -4,9 +4,11 @@ import base64
 import importlib.machinery
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
@@ -34,6 +36,21 @@ class BoundedResponses(unittest.TestCase):
         result = json.loads(base64.b64decode(run.stdout).decode("utf-8"))
         self.assertTrue(result["ok"])
         self.assertEqual(result["result"], "3")
+
+    def test_client_timeout_is_passed_to_the_shim_as_the_eval_limit(self):
+        # The shim's default limit on agent evaluations is 15 s; a caller that
+        # asks emacs-eval for longer must get that long.
+        with tempfile.TemporaryDirectory() as directory:
+            seen = Path(directory) / "limit"
+            fake = Path(directory) / "emacsclient"
+            fake.write_text(f'#!/bin/sh\nprintf %s "$EMACSCLIENT_EVAL_LIMIT" > "{seen}"\nexit 1\n')
+            fake.chmod(0o755)
+            env = {**os.environ, "EMACSCLIENT_SHIM_REAL": str(fake)}
+            env.pop("EMACSCLIENT_EVAL_LIMIT", None)
+            for arguments, expected in (([], "15"), (["--timeout", "60"], "60"), (["--timeout", "0.5"], "1")):
+                subprocess.run([str(ROOT / "bin/emacs-eval"), *arguments, "(+ 1 2)"],
+                               env=env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(seen.read_text(), expected)
 
     def test_unicode_and_control_characters_roundtrip(self):
         result = self.evaluate('(list t "Valéry’s Cahiers" "line\\nnext\\r")')

@@ -20,8 +20,8 @@ LIMIT_FORM = ('(let ((inhibit-interaction t) (inhibit-debugger t) (inhibit-debug
               'exactly one Lisp expression, but text follows it")) (end-of-file nil) '
               '(invalid-read-syntax (error "Agent evaluation must be exactly one balanced Lisp '
               'expression, but unbalanced text follows it"))) (let ((agent-eval--value '
-              '(with-timeout (120 (error "Agent evaluation exceeded EMACSCLIENT_EVAL_LIMIT (%ss)" '
-              '120)) (eval (car agent-eval--read) t)))) (if (or (stringp agent-eval--value) '
+              '(with-timeout (15 (error "Agent evaluation exceeded EMACSCLIENT_EVAL_LIMIT (%ss)" '
+              '15)) (eval (car agent-eval--read) t)))) (if (or (stringp agent-eval--value) '
               '(numberp agent-eval--value) (symbolp agent-eval--value)) agent-eval--value '
               '(let ((agent-eval--size (length (prin1-to-string agent-eval--value)))) '
               '(if (> agent-eval--size 4000) (error "Agent evaluation result too large to print '
@@ -54,7 +54,7 @@ class ShimTest(unittest.TestCase):
 
     def test_agent_eval_is_time_limited(self):
         self.assertEqual(self.run_shim(["--eval", "(foo)"], CLAUDECODE="1"),
-                         ["--timeout=130", "--eval", LIMIT_FORM.format("(foo)")])
+                         ["--timeout=25", "--eval", LIMIT_FORM.format("(foo)")])
 
     def test_codex_session_is_an_agent(self):
         self.assertEqual(self.run_shim(["-e", "(foo)"], CODEX_BUFFER_NAME="*codex*")[-1],
@@ -63,13 +63,13 @@ class ShimTest(unittest.TestCase):
     def test_only_the_first_expression_is_wrapped(self):
         # Hooks pass a JSON payload after the form, which the form reads.
         self.assertEqual(self.run_shim(["--eval", "(handle)", "{\"a\": 1}"], CLAUDECODE="1"),
-                         ["--timeout=130", "--eval", LIMIT_FORM.format("(handle)"),
+                         ["--timeout=25", "--eval", LIMIT_FORM.format("(handle)"),
                           '{"a": 1}'])
 
     def test_option_values_are_not_mistaken_for_the_expression(self):
         out = self.run_shim(["-s", "server", "-a", "false", "--eval", "(foo)"],
                             CLAUDECODE="1")
-        self.assertEqual(out, ["--timeout=130", "-s", "server", "-a", "false", "--eval",
+        self.assertEqual(out, ["--timeout=25", "-s", "server", "-a", "false", "--eval",
                                LIMIT_FORM.format("(foo)")])
 
     def test_caller_timeout_is_kept(self):

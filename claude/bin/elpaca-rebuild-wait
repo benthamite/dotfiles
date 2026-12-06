@@ -25,6 +25,11 @@ class RebuildError(Exception):
     pass
 
 
+# The emacsclient shim's default limit on agent evaluations is shorter than
+# the 30 s these calls allow, so name the limit they were written for.
+os.environ.setdefault("EMACSCLIENT_EVAL_LIMIT", "30")
+
+
 def command(args, timeout=10):
     try:
         result = subprocess.run(args, capture_output=True, text=True,

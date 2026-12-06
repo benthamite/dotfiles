@@ -238,6 +238,7 @@ Mail activation and credential lookup are documented further in
 
 | Command | Contract |
 |---------+----------|
+| =auto-subtitle= | Runs the =auto-subtitle= installed from [[https://github.com/benthamite/auto-subtitle][benthamite/auto-subtitle]] (=uv tool install=), supplying the Tlön Anthropic key through =op-automations= only when it translates (=--to=). =srt-translate= is a symlink to it and does the same for that command. |
 | =ci-after-push= | Requires an explicit repository/SHA/branch; observes Actions without pushing and reports JSON snapshots, failures and incomplete coverage. |
 | =compressPDF= | Replaces a PDF only when OCR and compression produce a worthwhile valid result. |
 | =git-move= | Replays a path’s first-parent patch history into another repository. |

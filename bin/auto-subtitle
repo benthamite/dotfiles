@@ -1,0 +1,20 @@
+#!/bin/bash
+# Run the installed auto-subtitle or srt-translate (github.com/benthamite/auto-subtitle,
+# `uv tool install`), giving it the Tlön Anthropic key, the one gptel uses, when it
+# translates. srt-translate is a symlink to this file.
+
+set -euo pipefail
+
+name=$(basename "$0")
+program="$HOME/.local/bin/$name"
+translates=false
+[[ $name == srt-translate && $# -eq 2 ]] && translates=true
+for arg in "$@"; do
+  [[ $arg == --to || $arg == --to=* ]] && translates=true
+done
+
+if $translates; then
+  export ANTHROPIC_API_KEY="op://Automation/anthropic.com/key"
+  exec "$HOME/repos/dotfiles/bin/op-automations" @tlon run -- "$program" "$@"
+fi
+exec "$program" "$@"

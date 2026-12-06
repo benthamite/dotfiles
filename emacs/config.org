@@ -4834,11 +4834,12 @@ org-protocol capture, also run with no command, and I answer those at once.
 
 The time limit lives in the minibuffer, so a question shown as a native
 dialog box escapes it. Emacs shows a dialog when the last input event was a
-mouse event (=use-dialog-box-p=), whoever asks. On 2026-12-06 the midnight
-save asked whether to create a removed worktree's directory in such a dialog,
-which waited from 05:19 until I answered at 08:17. A question asked while no
-command is running therefore never uses a dialog, and goes to the minibuffer
-where the limit applies.
+mouse event, whoever asks, and each kind of question decides that for itself
+(=use-dialog-box-p=, =map-y-or-n-p=, the C code of =yes-or-no-p=). On
+2026-12-06 the midnight save asked whether to create a removed worktree's
+directory in such a dialog, which waited from 05:00 until I answered at
+08:17. The one thing every such question consults is =use-dialog-box=, so it
+is nil: all questions go to the minibuffer.
 
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-feature minibuffer
@@ -4876,15 +4877,8 @@ only the background question is abandoned."
          :warning)
         (abort-recursive-edit))))
 
-  (defun minibuffer-extras-no-background-dialog (fun &rest args)
-    "Call FUN with ARGS, but return nil when no command is running.
-Advice around `use-dialog-box-p', so that a background question goes to
-the minibuffer, where `minibuffer-extras-limit-background-question' can
-abandon it, and never to a native dialog box, which waits forever."
-    (and this-command (apply fun args)))
-  (advice-add 'use-dialog-box-p :around #'minibuffer-extras-no-background-dialog)
-
   :custom
+  (use-dialog-box nil) ; a dialog escapes the background-question limit above
   (enable-recursive-minibuffers t)
   (resize-mini-windows t)
   (completion-cycle-threshold 3) ; TAB cycle if there are only few candidates

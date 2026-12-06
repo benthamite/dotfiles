@@ -56,6 +56,8 @@ An edit to an =.el= file does not reload its package into the running Emacs. The
 
 Two guards were added on 2026-12-06: =shared_checkout_git= refuses git commands that take other sessions' uncommitted work in a shared checkout, and =masked_failure= refuses a commit or push chained to a check whose failure a pipe hides. The guards also stopped reading text that a command only carries as a command. Details: [[file:hooks/README.org][hook contracts]].
 
+The secret guards were tightened the same day: =jq= over 1Password items must end in metadata keys, each =~/.ssh= path is judged on its own, and inline interpreter code (=python3 -c=, =node -e=) follows the heredoc rule.
+
 Two operating rules added on 2026-10-27 (mirrored from =claude/CLAUDE.md=): an agent must name and get approval for any edit that reverses an agreed rule or decision in a governing document, and a rule that leaves a whole category unable to qualify is raised, not used to prune. Origin: this setup's Codex session replaced the per-platform noise thresholds with one 2% value without telling Pablo.
 
 Two operating rules gained a clause each on 2026-11-29 (mirrored from =claude/CLAUDE.md=): a proposed fix names any earlier fix of the same symptom and says why it did not hold, and an option that an earlier decision of Pablo's rules out is listed with that decision in the decision list, never dropped silently. The origin is in =claude/README.org=.

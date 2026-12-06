@@ -608,6 +608,11 @@ class SecretGuardParityTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assert_both(command, "deny")
 
+    def test_inline_program_that_cannot_be_proven_inert_is_denied_like_its_heredoc(self):
+        # Allowed until 2026-12-06, when inline code got the heredoc rule.
+        self.assert_both("node -e 'console.log(\"pbpaste\")'", "deny")
+        self.assert_both("node <<'EOF'\nconsole.log(\"pbpaste\")\nEOF", "deny")
+
     def test_literal_output_is_not_mistaken_for_execution(self):
         commands = (
             "sudo echo op-automations read",
@@ -623,7 +628,6 @@ class SecretGuardParityTests(unittest.TestCase):
             "FOO=x echo op-automations read",
             "command /bin/echo op-automations read",
             "python3 -c 'print(\"op-automations\")'",
-            "node -e 'console.log(\"pbpaste\")'",
             "rg '(op-automations)' docs",
             "git commit -m 'docs; op-automations read'",
         )

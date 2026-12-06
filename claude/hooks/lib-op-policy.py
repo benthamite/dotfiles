@@ -433,8 +433,292 @@ def _flag_value(words: list[str], names: tuple[str, ...]) -> str | None:
     return None
 
 
+# --- the jq filters that print only metadata (2026-12-06) ----------------------
+#
+# Naming only metadata keys is not enough: `.fields`, `.title, .[]` and
+# `{title: .}` name nothing else and print every field with its value. _JqFilter
+# parses a small part of jq and follows what each step yields. The kinds are:
+#
+#   DOCUMENT  what `item get` (an item) or `item list` (its items) prints
+#   ITEM      one item, or with `.[]` on a single item one of its values
+#   FIELD     one field, with its value
+#   (kind,)   an array of that kind
+#   SAFE      metadata, text of the filter itself, a number or a boolean
+#
+# A filter passes when it parses and all it yields is SAFE. Objects and strings
+# may be built, and values compared or joined, from SAFE parts only, because jq
+# quotes a value of the wrong type in its error message. That is also why `[]` is
+# refused on an item or a field. Anything not listed here is refused.
+
+_SAFE, _DOCUMENT, _ITEM, _FIELD = "metadata", "the whole output", "a whole item", "a whole field"
+_JQ_ITEM_KEYS = META_JQ_KEYS - {"fields", "label", "purpose", "type", "section"}
+_JQ_FIELD_KEYS = {"id", "label", "purpose", "type", "section"}
+_JQ_TOKEN = re.compile(
+    r"""\s*(?:(?P<key>\.[A-Za-z_][A-Za-z0-9_]*)|(?P<number>[0-9]+)|(?P<word>[A-Za-z_][A-Za-z0-9_]*)"""
+    r"""|(?P<string>")|(?P<op>//(?!=)|==|!=|<=|>=|[][(){}|,:;?.<>+-]))""")
+# Functions of no argument by what they yield: the input as it is, or metadata.
+_JQ_SAME = {"sort", "unique", "reverse"}
+_JQ_ELEMENT = {"first", "last"}
+_JQ_OF_ANY = {"length", "not", "empty", "true", "false", "null"}
+_JQ_OF_SAFE = {"ascii_downcase", "ascii_upcase", "add", "any", "all", "tonumber"}
+# Functions of one argument. Those of text need a SAFE input too.
+_JQ_TEXT_CALLS = {"test", "startswith", "endswith", "contains", "ltrimstr", "rtrimstr", "split", "join", "index"}
+_JQ_ORDER_CALLS = {"sort_by", "unique_by", "min_by", "max_by", "group_by"}
+# Options that only change how jq prints or reads JSON. Not -R, whose errors
+# quote the input, nor -f, which takes the program from a file.
+_JQ_OPTION = re.compile(r"-[rcCMSejas]+|--(?:raw-output|compact-output|color-output|monochrome-output|sort-keys|exit-status"
+                        r"|join-output|ascii-output|slurp|tab)")
+
+
+class _JqRefused(Exception):
+    """What in a filter may print more than metadata, or is not understood."""
+
+
+def _jq_elements(kind):
+    if isinstance(kind, tuple):
+        return kind[0]
+    if kind == _DOCUMENT:
+        return _ITEM
+    if kind == _SAFE:
+        return _SAFE
+    raise _JqRefused(f"`[]` on {kind} yields its values")
+
+
+def _jq_array(kind):
+    return _SAFE if kind == _SAFE else (kind,)
+
+
+def _jq_key(kind, key):
+    if kind == _SAFE:
+        return _SAFE
+    if kind in (_DOCUMENT, _ITEM):
+        if key == "fields":
+            return (_FIELD,)
+        if key in _JQ_ITEM_KEYS:
+            return _SAFE
+    elif kind == _FIELD and key in _JQ_FIELD_KEYS:
+        return _SAFE
+    raise _JqRefused(f"`.{key}` of {kind if isinstance(kind, str) else 'a list'} is not a metadata value")
+
+
+class _JqFilter:
+    """A recursive-descent parser. Each method returns a function from the kind
+    of the input to the set of kinds the parsed part yields."""
+
+    def __init__(self, text: str):
+        self.text, self.at = text, 0
+
+    def check(self) -> None:
+        program = self.pipe()
+        if self.text[self.at:].strip():
+            raise _JqRefused("the guard does not know this jq syntax")
+        self.safe(program(_DOCUMENT))
+
+    @staticmethod
+    def safe(kinds) -> set:
+        for kind in kinds:
+            if kind != _SAFE:
+                raise _JqRefused(f"it can print {kind if isinstance(kind, str) else 'whole fields or items'}, values "
+                                 "included; end every output in a metadata key, such as `.fields[].label`")
+        return {_SAFE}
+
+    def peek(self) -> tuple[str, str]:
+        match = _JQ_TOKEN.match(self.text, self.at)
+        return (match.lastgroup, match.group(match.lastgroup)) if match else ("", "")
+
+    def take(self, *values: str) -> str:
+        """The next token if it is one of VALUES, consumed; else ""."""
+        match = _JQ_TOKEN.match(self.text, self.at)
+        if match and match.lastgroup != "string" and match.group(match.lastgroup) in values:
+            self.at = match.end()
+            return match.group(match.lastgroup)
+        return ""
+
+    def expect(self, value: str) -> None:
+        if not self.take(value):
+            raise _JqRefused("the guard does not know this jq syntax")
+
+    def pipe(self):
+        left = self.comma()
+        if not self.take("|"):
+            return left
+        right = self.pipe()
+        return lambda kind: {out for middle in left(kind) for out in right(middle)}
+
+    def comma(self):
+        parts = [self.alternative()]
+        while self.take(","):
+            parts.append(self.alternative())
+        return lambda kind: {out for part in parts for out in part(kind)}
+
+    def alternative(self):
+        parts = [self.logic()]
+        while self.take("//"):
+            parts.append(self.logic())
+        return lambda kind: {out for part in parts for out in part(kind)}
+
+    def logic(self):
+        return self.binary(("and", "or"), lambda: self.binary(
+            ("==", "!=", "<", ">", "<=", ">="), lambda: self.binary(("+",), self.postfix)))
+
+    def binary(self, operators, operand):
+        parts = [operand()]
+        while self.take(*operators):
+            parts.append(operand())
+        if len(parts) == 1:
+            return parts[0]
+        return lambda kind: self.safe(out for part in parts for out in part(kind))
+
+    def postfix(self):
+        steps = [self.primary()]
+        while True:
+            group, value = self.peek()
+            if group == "key":
+                self.take(value)
+                steps.append(lambda kind, key=value[1:]: {_jq_key(kind, key)})
+            elif value == "[":
+                steps.append(self.bracket())
+            elif not self.take("?"):
+                break
+
+        def run(kind):
+            kinds = {kind}
+            for step in steps:
+                kinds = {out for one in kinds for out in step(one)}
+            return kinds
+        return run
+
+    def bracket(self):
+        """`[]`, `[N]` or `[N:M]` after a term."""
+        self.expect("[")
+        if self.take("]"):
+            return lambda kind: {_jq_elements(kind)}
+        number = r"\s*-?[0-9]+\s*"
+        match = re.compile(rf"(?:{number}(?P<slice>:(?:{number})?)?|\s*(?P<head>:){number})\]").match(self.text, self.at)
+        if match is None:
+            raise _JqRefused("the guard reads only `[]`, `[N]` and `[N:M]`")
+        self.at = match.end()
+        sliced = match["slice"] or match["head"]
+        return lambda kind: {_jq_array(_jq_elements(kind)) if sliced else _jq_elements(kind)}
+
+    def primary(self):
+        group, value = self.peek()
+        if group == "key":
+            self.take(value)
+            return lambda kind: {_jq_key(kind, value[1:])}
+        if group == "string":
+            return self.string()
+        if group == "number":
+            self.take(value)
+            return lambda kind: {_SAFE}
+        if self.take("."):
+            return lambda kind: {kind}
+        if self.take("("):
+            inner = self.pipe()
+            self.expect(")")
+            return inner
+        if self.take("["):
+            if self.take("]"):
+                return lambda kind: {_SAFE}
+            inner = self.pipe()
+            self.expect("]")
+            return lambda kind: {_jq_array(out) for out in inner(kind)} or {_SAFE}
+        if self.take("{"):
+            return self.object()
+        if group == "word":
+            self.take(value)
+            return self.function(value)
+        raise _JqRefused("the guard does not know this jq syntax")
+
+    def object(self):
+        values = []
+        while not self.take("}"):
+            if values:
+                self.expect(",")
+            group, name = self.peek()
+            if group == "string":
+                self.string()
+            elif group == "word":
+                self.take(name)
+            else:
+                raise _JqRefused("the guard reads only plain names as object keys")
+            if self.take(":"):
+                values.append(self.alternative())
+            elif group == "word":
+                values.append(lambda kind, key=name: {_jq_key(kind, key)})
+            else:
+                raise _JqRefused("the guard reads only plain names as object keys")
+        return lambda kind: self.safe(out for value in values for out in value(kind)) or {_SAFE}
+
+    def string(self):
+        """A string literal, whose `\\(…)` parts must yield metadata."""
+        self.at = self.text.index('"', self.at) + 1
+        parts = []
+        while self.at < len(self.text):
+            char = self.text[self.at]
+            if char == '"':
+                self.at += 1
+                return lambda kind: self.safe(out for part in parts for out in part(kind))
+            if self.text.startswith("\\(", self.at):
+                self.at += 2
+                parts.append(self.pipe())
+                self.expect(")")
+            else:
+                self.at += 2 if char == "\\" else 1
+        raise _JqRefused("it has an unterminated string")
+
+    def function(self, name: str):
+        arguments = []
+        if self.take("("):
+            arguments.append(self.pipe())
+            while self.take(";"):
+                arguments.append(self.pipe())
+            self.expect(")")
+        if not arguments:
+            if name in _JQ_OF_ANY:
+                return lambda kind: {_SAFE}
+            if name in _JQ_SAME:
+                return lambda kind: _jq_elements(kind) and {kind}    # an array only
+            if name in _JQ_ELEMENT:
+                return lambda kind: {_jq_elements(kind)}
+            if name in _JQ_OF_SAFE:
+                return lambda kind: self.safe({kind})
+        elif name == "select" and len(arguments) == 1:
+            return lambda kind: self.safe(arguments[0](kind)) and {kind}
+        elif name == "map" and len(arguments) == 1:
+            return lambda kind: {_jq_array(out) for out in arguments[0](_jq_elements(kind))}
+        elif name in ("any", "all") and len(arguments) == 1:
+            return lambda kind: self.safe(arguments[0](_jq_elements(kind)))
+        elif name in ("first", "last") and len(arguments) == 1:
+            return arguments[0]
+        elif name in _JQ_ORDER_CALLS and len(arguments) == 1:
+            def ordered(kind):
+                element = _jq_elements(kind)
+                self.safe(arguments[0](element))
+                if name in ("min_by", "max_by"):
+                    return {element}
+                return {_jq_array(_jq_array(element)) if name == "group_by" else _jq_array(element)}
+            return ordered
+        elif name in _JQ_TEXT_CALLS and len(arguments) in (1, 2):
+            return lambda kind: self.safe({kind, *(out for argument in arguments for out in argument(kind))})
+        raise _JqRefused(f"the guard does not know the jq function `{name}`")
+
+
 def _jq_filter_problem(filter_text: str) -> str:
     """Why a jq filter may print more than item metadata, or ""."""
+    problem = _jq_key_problem(filter_text)
+    if not problem:
+        try:
+            _JqFilter(filter_text).check()
+        except _JqRefused as error:
+            problem = str(error)
+        except RecursionError:
+            problem = "it is too deeply nested to check"
+    return problem
+
+
+def _jq_key_problem(filter_text: str) -> str:
+    """The keys and functions a filter names that are not metadata."""
     text = filter_text.strip()
     if text in ("", ".", ".[]", ".[ ]"):
         return "it selects whole items"
@@ -598,7 +882,11 @@ def classify_invocation(
                 nw = _strip_wrappers(next_in_pipeline.words)
                 if nw and _basename(nw[0].text) == "jq":
                     filters = [w.text for w in nw[1:] if not w.text.startswith("-")]
-                    problem = _jq_filter_problem(filters[0]) if filters else "it has no filter"
+                    options = [w.text for w in nw[1:] if w.text.startswith("-") and not _JQ_OPTION.fullmatch(w.text)]
+                    if options:
+                        problem = f"the guard does not know the jq option `{options[0].partition('=')[0]}`"
+                    else:
+                        problem = _jq_filter_problem(filters[0]) if filters else "it has no filter"
                     if not problem and _stdout_redirect(next_in_pipeline, captured) == "bad":
                         problem = "its output is redirected somewhere visible or unresolvable"
                     if not problem:

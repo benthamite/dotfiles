@@ -124,7 +124,8 @@ def _document(path: str) -> bool:
 class _Program:
     """One parsed program; check() raises _Refused unless it is in the language."""
 
-    def __init__(self, tree: ast.Module, directory: str = ""):
+    def __init__(self, tree: ast.Module, directory: str = "", inline: bool = False):
+        self.inline = inline          # given with -c: see inline_refusal
         self.directory = directory    # where the command changes to first
         self.nodes = list(ast.walk(tree))
         self.parents = {child: parent for parent in self.nodes for child in ast.iter_child_nodes(parent)}
@@ -210,7 +211,7 @@ class _Program:
             raise _Refused("it assigns an attribute")
         if isinstance(node.value, ast.Name) and node.value.id in self.modules:
             module = self.modules[node.value.id]
-            if node.attr not in MODULES[module]:
+            if node.attr not in MODULES[module] and not (self.inline and module == "sys" and node.attr in ("stdin", "argv")):
                 raise _Refused(f"it uses `{module}.{node.attr}`")
             if module == "pathlib":
                 self.check_path_class(node)
@@ -273,6 +274,8 @@ class _Program:
         if values is None:
             raise _Refused("it opens or builds a path the guard cannot compute")
         values = {posixpath.join(self.directory, value) for value in values}
+        if written and self.inline:
+            raise _Refused("it writes a file")
         if any(_credential(value) for value in values):
             raise _Refused("it names a file that can hold credentials")
         if written and not all(_document(value) for value in values):
@@ -486,6 +489,12 @@ def _harmless_rest(rest: str) -> bool:
 def _judge(before: str, body: str, rest: str) -> None:
     """Raise _Refused unless the program is inert and names a protected tool
     only in strings and comments."""
+    _judge_program(body, (_COMMAND.match(before)["directory"] or "").strip("'\""))
+    if not _harmless_rest(rest):
+        raise _Refused("another command in the same call could run what it prints or writes")
+
+
+def _judge_program(body: str, directory: str = "", inline: bool = False) -> None:
     try:
         tree = ast.parse(body)
     except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
@@ -495,11 +504,20 @@ def _judge(before: str, body: str, rest: str) -> None:
             if isinstance(name, str) and PROTECTED.search(name):
                 raise _Refused(f"`{name}` is a name in it, not text")
     try:
-        _Program(tree, (_COMMAND.match(before)["directory"] or "").strip("'\"")).check()
+        _Program(tree, directory, inline).check()
     except RecursionError as error:
         raise _Refused("it is too deeply nested to check") from error
-    if not _harmless_rest(rest):
-        raise _Refused("another command in the same call could run what it prints or writes")
+
+
+def inline_refusal(code: str) -> str:
+    """Why CODE, the program of `python3 -c`, is not inert; "" when it is. It may
+    read its standard input and arguments, which are data there, and may write
+    no file, so the commands around it need no check."""
+    try:
+        _judge_program(code, inline=True)
+    except _Refused as error:
+        return str(error)
+    return ""
 
 
 def refusal(command: str) -> str | None:

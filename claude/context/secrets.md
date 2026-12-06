@@ -56,9 +56,14 @@ everything else including shapes it cannot place:
   afterwards is denied.
 - `item get|list … | jq <filter>` where the filter names only metadata keys
   (`id`, `title`, `category`, `vault`, `fields`, `label`, `purpose`, `type`,
-  `tags`, `state`, timestamps); `jq .`, `.fields[].value`, `to_entries` and `--fields`
+  `tags`, `state`, timestamps) and every output ends in one of them:
+  `[.fields[] | {label, type}]` or `.[] | select(.title == "x") | .id`, never a
+  whole field or item (`.fields`, `{title: .}`, a `select()` with nothing after
+  it). The guard reads a small part of jq (`_JqFilter` in `lib-op-policy.py`) and
+  refuses other functions, variables, `if`, and options such as `-f` and `-R`.
+  `jq .`, `.fields[].value`, `to_entries` and `--fields`
   are denied, and so are `urls`/`href` (a URL field has held a key). The denial
-  names the rejected key. Or redirect the JSON to a regular file.
+  names what was rejected. Or redirect the JSON to a regular file.
 - `SUBCOMMAND --help`, `command -v op-automations` (not `which` or `type`), and
   `account get … | jq` with only `.state`, `.type` or `.name`.
 - `document get … --out-file F`, `inject … --out-file F`; `item create|edit`
@@ -76,8 +81,10 @@ link opens for anyone holding it), `signin` (`--raw` prints a
 session token), `environment read`, `service-account create`, `connect …`,
 `events-api create`, brokers inside `bash -c '…'`/`eval`, a broker named
 anywhere in an interpreter program (a `python3 -` or `node` heredoc,
-`python3 -c`, `perl -e`…) unless it is a recognized pathlib document edit or a
-`python3 -` heredoc that provably runs nothing (`agent_guard/inert_python.py`);
+`python3 -c`, `perl -e`…) unless it is a recognized pathlib document edit or
+Python that provably runs nothing (`agent_guard/inert_python.py`), and raw `op`
+started from such a program. The Keychain and clipboard tools follow the same
+rule in heredocs and in inline code (`agent_guard/inline_code.py`). Also denied:
 variable or
 `command -v` indirection, process substitution, and raw `op` in any spelling
 (Touch ID routing, next section). Reading a broker's *source* is fine: a

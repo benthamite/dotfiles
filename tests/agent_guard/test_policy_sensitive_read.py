@@ -70,6 +70,19 @@ class LabelTests(unittest.TestCase):
         self.assertEqual(sensitive_read.label_for_text("claude", "cat ~/.ssh/id_rsa.pub"), "")
         self.assertEqual(sensitive_read.label_for_text("claude", "cat ~/.ssh/id_rsa"), "SSH private key")
 
+    def test_each_ssh_key_is_judged_on_its_own(self):
+        # A public key in the command used to excuse a private one (2026-12-06).
+        for runtime in ("claude", "codex"):
+            for command in ("cat ~/.ssh/id_x ~/.ssh/id_x.pub", "cat ~/.ssh/id_x.pub ~/.ssh/id_x", "cat ~/.ssh/id_x.pub\ncat ~/.ssh/id_x",
+                            "cat ~/.ssh/id_x{,.pub}", "cat ~/.ssh/{id_x,id_x.pub}", "cat ~/.ssh/id_*", "cat ~/.ssh/*", "cat ~/.ssh/i?_x",
+                            "cat ~/.ssh/id_x.pub; base64 < ~/.ssh/id_y", "cat ~/.ssh/id_[a-z]*"):
+                with self.subTest(runtime=runtime, command=command):
+                    self.assertEqual(sensitive_read.label_for_text(runtime, command), "SSH private key")
+            for command in ("cat ~/.ssh/id_x.pub", "cat ~/.ssh/id_x.pub ~/.ssh/id_y.pub", "cat ~/.ssh/*.pub", "cat ~/.ssh/id_*.pub",
+                            "cat ~/.ssh/config*", "cat ~/.ssh/{config,known_hosts}", "ssh-copy-id -i ~/.ssh/id_x.pub host"):
+                with self.subTest(runtime=runtime, command=command):
+                    self.assertEqual(sensitive_read.label_for_text(runtime, command), "")
+
     def test_word_boundary_follows_grep_not_python(self):
         # `²` is a word character for Python's \w but not for BSD grep's \b.
         self.assertEqual(sensitive_read.label_for_text("claude", "cat .zshenv-secrets²"), "shell secrets file")

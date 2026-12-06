@@ -22,12 +22,13 @@ logged (agent_guard.url_heuristic).
 
 from __future__ import annotations
 
+import ast
 import re
 from collections import Counter
 
 import secret_index
 
-from .. import classifiers, inert_python, url_heuristic
+from .. import classifiers, inert_python, inline_code, url_heuristic
 from ..codex_paths import codex_patch_content_for_scan
 from ..codex_payload import (command_substitution, jq_alternative, jq_raw, jq_text, literal_exec_wrapper,
                              nested_exec_contexts)
@@ -212,14 +213,65 @@ _PROCESS_START = (r"subprocess|os\.(system|popen|exec|spawn)|popen|Popen|child_p
                   r"spawn|system[[:space:]]*\(|`|qx|%x|do[[:space:]]+shell[[:space:]]+script")
 
 
+_RAW_OP_PROGRAM = (
+    "the 1Password CLI `op` is started inside an interpreter program; run `op-automations` or `op-desktop` as a shell "
+    "command, so that its shape can be checked")
+_OP_VERB = r"(read|item|document|inject|run|signin|account|vault|connect|service-account|environment)"
+# `["op", "read", …]` and `"op read …"` as a program's own strings.
+_STARTS_RAW_OP = (rf"""["'`]([^"'`[:space:]]*/)?op["'`][[:space:]]*,[[:space:]]*\[?[[:space:]]*["'`]{_OP_VERB}["'`]"""
+                  rf"""|["'`(]([^"'`[:space:]]*/)?op[[:space:]]+{_OP_VERB}[[:space:]]""")
+
+
+# Interpreters in which a backquote runs a command. Not shells: their heredocs
+# are judged as shell text.
+_BACKQUOTE_LANGUAGE = r"(^|[^A-Za-z0-9_])(ruby|perl|php)([^A-Za-z]|$)"
+
+
+def _starts_raw_op(source: str, shell_text: str) -> bool:
+    """Whether SOURCE, a program that SHELL_TEXT runs, starts `op`. In Python a
+    backquote is only text, such as Markdown in a string."""
+    if not grep(_BACKQUOTE_LANGUAGE, shell_text):
+        try:
+            ast.parse(source)
+            source = source.replace("`", " ")
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            pass
+    source = " ".join(source.split("\n"))
+    return grep(_STARTS_RAW_OP, source) and grep(_PROCESS_START, source)
+
+
+def _inline_program_names(pattern: str, command: str, *, brokers: bool = False) -> bool:
+    """Whether a program given on an interpreter's command line (`python3 -c`,
+    `node -e`) names a protected tool, by the rule for the same program in a
+    heredoc: any mention counts, however Python's literals spell it, unless
+    the program provably runs nothing (2026-12-06). Quoted arguments are
+    blanked as data by the shell-text rules, which is how these passed."""
+    programs = inline_code.programs(command)
+    if not programs or inline_code.inert(command):
+        return False
+    for program in programs:
+        heredoc = program.as_heredoc()
+        if grep(pattern, heredoc) or _python_heredoc(heredoc, document_edits=False, brokers=brokers)[0] == 2:
+            return True
+    return False
+
+
 def op_command_denial(command: str) -> str | None:
     """Interpreter programs naming a broker are denied; the remaining shell
     text goes to lib-op-policy.py."""
+    # From COMMAND itself: the projection drops Python bodies that name no broker.
+    outside = mask_heredoc_bodies(command, "nonshell")
+    bodies = _added_lines(outside, mask_heredoc_bodies(command))
+    if (_starts_raw_op("\n".join(line.removeprefix("> ") for line in bodies), outside)
+            or any(_starts_raw_op("\n".join(program.words), program.interpreter) for program in inline_code.programs(command))):
+        return _RAW_OP_PROGRAM
     status, projected = _python_heredoc(command, brokers=True)
     if status == 2:
         return _INTERPRETER_BROKER
     if status != 0:
         projected = command
+    if _inline_program_names("op-automations|op-desktop", projected, brokers=True):
+        return _INTERPRETER_BROKER
     if any(grep("op-automations|op-desktop", body) for body in live_sink_bodies(projected)):
         return ("a 1Password broker is named in a heredoc whose delimiter is not quoted and which holds a command "
                 "substitution, so the shell may run it and the reader print its output; quote the delimiter (<<'EOF')")
@@ -524,6 +576,8 @@ def secret_output_issue(command: str, *, document_edits: bool = True) -> str | N
     if status != 0:
         return "protected"
     raw = mask_heredoc_bodies(raw)
+    if _inline_program_names(_PROTECTED, raw):
+        return "protected"
     # A heredoc body still present feeds a shell or an interpreter: program source.
     if grep(_PROTECTED, raw):
         body_lines = _added_lines(mask_heredoc_bodies(raw, "all"), raw)
@@ -900,7 +954,7 @@ def _shell_allowlist(tool: str, content: str, nested: list[str] | None, literal:
     else:
         residual = content
         for source, judged in zip(nested, blanked):
-            reason = op_policy_denial(judged)
+            reason = op_command_denial(judged)
             if reason is not None:
                 return _deny_op_secret_output(tool, reason)
             if contains_normalized_raw_op(raw_op_scan(judged)):

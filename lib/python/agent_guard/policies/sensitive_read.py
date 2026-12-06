@@ -133,7 +133,26 @@ _PRIVATE_NAMES = _private_names()
 _PRIVATE_LABEL = ("private local file",) if _PRIVATE_NAMES else ()
 
 _SSH_KEY = ere(r"(^|[ /=])\.ssh/id_[A-Za-z0-9_]+\b")
-_SSH_PUB = ere(r"\.ssh/id_[A-Za-z0-9_]+\.pub\b")
+# Each public key is dropped on its own, so it cannot excuse a private one
+# named in the same command (2026-12-06).
+_SSH_PUB = (r"\.ssh/id_[A-Za-z0-9_]+\.pub([^A-Za-z0-9_]|$)", r"SSH_PUBLIC_KEY\1", "g")
+_SSH_PATTERN = re.compile(r"""\.ssh/([^\s;&|<>()'"`*?\[{]*)([*?\[{][^\s;&|<>()'"`]*)""")
+
+
+def _names_ssh_private_key(text: str) -> bool:
+    """Whether a path in TEXT is a private key, or a glob or brace list that
+    takes one in: `~/.ssh/id_*`, `~/.ssh/{id_x,id_x.pub}`. `~/.ssh/*.pub` and
+    patterns of other names (`config*`) are not."""
+    if grep(_SSH_KEY, sed(text, _SSH_PUB), echo=True):
+        return True
+    for prefix, pattern in _SSH_PATTERN.findall(text):
+        if not (prefix.startswith("id_") or "id_".startswith(prefix)) or re.fullmatch(r"[^{}]*\.pub", pattern):
+            continue
+        if re.search(r"[*?\[]", pattern) or "id_" in prefix + pattern:
+            return True
+    return False
+
+
 _LABEL_TESTS = {
     "shell secrets file": ere(r"\.zshenv-secrets\b"),
     "MCP credential config": ere(r"(^|[[:space:]/])\.mcp\.json\b|(^|[[:space:]/])mcp\.json\b"),
@@ -176,7 +195,7 @@ def label_for_text(runtime: str, text: str) -> str:
     text = command_substitution(sed(mask_git_commit_messages(text), *_ENV_OP_TEMPLATE))
     for label in _LABEL_ORDER[runtime]:
         if label == "SSH private key":
-            if grep(_SSH_KEY, text, echo=True) and not grep(_SSH_PUB, text, echo=True):
+            if _names_ssh_private_key(text):
                 return label
         elif grep(_LABEL_TESTS[label], text, echo=True):
             return label

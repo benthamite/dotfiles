@@ -58,7 +58,7 @@ success leads through =&&= to =git commit=, =git push= or =commit-own commit=
 (=pytest | tail -5 && git commit=), unless the command sets =pipefail= or reads
 =PIPESTATUS=. Its list of checks is in the module.
 
-Three shared modules read command text. =shell_grammar.py= finds the commands a
+Four shared modules read command text. =shell_grammar.py= finds the commands a
 command runs. =inert_text.py= masks text that is only data for =github_write=,
 =sensitive_read= and =destructive=: heredocs and literal =echo= or =printf= text
 that reach only readers such as =kill-ring-put= and =agent-send=, and =grep= and
@@ -67,6 +67,12 @@ scanned, and so does a heredoc with an unquoted delimiter that holds a command
 substitution. =inert_python.py= lets a Python heredoc name a protected tool in
 a string when the program is in a closed language that cannot start a process,
 read a credential file or reach the network; its docstring gives the language.
+=inline_code.py= finds programs given on an interpreter's command line
+(=python3 -c=, =node -e=, =osascript -e=), which =secret_leak= judges by the rule
+for the same program in a heredoc; =awk= and Emacs code counts only when it can
+start a process. =sensitive_read= judges each =~/.ssh= path on its own: a public key in
+the command does not excuse a private one, and a glob or brace list that takes
+in a private key counts as one.
 
 The Python classifiers in this directory (=lib-op-policy.py=,
 =lib-process-output-policy.py=, =lib-function-body-policy.py=,
@@ -227,7 +233,10 @@ heredoc naming a broker is denied unless the broker mode of
 =lib-python-heredoc.py= recognizes it as a pathlib document edit or =inert_python.py= proves that it
 runs nothing, and any other interpreter program
 (=node= heredoc, =python3 -c=, =perl -e=…) naming a broker is denied, since
-a string and a =subprocess= call look alike. The case table is
+a string and a =subprocess= call look alike. The exception is =python3 -c= code that
+=inert_python.py= proves inert. A program that starts raw =op= is denied too. A =jq= filter
+over item output must parse in the closed grammar of =_JqFilter=, where every
+output ends in a metadata key. The case table is
 =tests/test_op_policy.py=; the rationale is
 =docs/plans/2026-09-02-secret-guard-op-output-policy.md=.
 

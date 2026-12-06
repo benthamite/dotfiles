@@ -2040,12 +2040,14 @@ Sort them by their last attempt, oldest first."
 
 (defun ebib-extras--pdf-queue-write-json (file object &optional exclusive)
   "Write OBJECT as JSON to FILE.
-With EXCLUSIVE, signal `file-already-exists' if FILE exists."
-  (let ((text (concat (json-serialize object) "\n")))
-    (with-temp-buffer
-      (insert text)
-      (write-region (point-min) (point-max) file nil 'silent nil
-                    (and exclusive 'excl)))))
+With EXCLUSIVE, signal `file-already-exists' if FILE exists.
+
+`json-serialize' returns UTF-8 bytes, which are written as they are:
+inserted into a buffer they would become raw bytes that no coding system
+can write, and Emacs would ask for one."
+  (let ((coding-system-for-write 'binary))
+    (write-region (concat (json-serialize object) "\n") nil file nil 'silent nil
+                  (and exclusive 'excl))))
 
 (defun ebib-extras--pdf-queue-ledger (command key &optional fields expect)
   "Run ledger COMMAND (\"merge\" or \"delete\") for KEY under the shared lock.

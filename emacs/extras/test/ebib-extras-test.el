@@ -1342,6 +1342,32 @@
 
 ;;;; Staged PDF queue
 
+;; `json-serialize' returns UTF-8 bytes.  Inserted into a multibyte buffer
+;; they became raw bytes no coding system could write, and Emacs asked for
+;; one in the minibuffer from the queue's idle timer (2026-12-06).
+(ert-deftest ebib-extras-test-pdf-queue-write-json-writes-utf-8-bytes ()
+  "Text outside ASCII is written as UTF-8 whatever coding is in effect."
+  (let* ((dir (make-temp-file "ebib-extras-json" t))
+         (file (expand-file-name "attach-result.json" dir))
+         (object '((status . "failed") (error . "Invalid ‘x’ in café"))))
+    (unwind-protect
+        (cl-letf (((symbol-function 'select-safe-coding-system-interactively)
+                   (lambda (&rest _) (error "Asked for a coding system"))))
+          (with-temp-buffer
+            (setq buffer-file-coding-system 'iso-latin-1)
+            (ebib-extras--pdf-queue-write-json file object))
+          (should (equal (ebib-extras--pdf-queue-read-json file) object))
+          (should (equal (with-temp-buffer
+                           (set-buffer-multibyte nil)
+                           (insert-file-contents-literally file)
+                           (buffer-string))
+                         (encode-coding-string
+                          "{\"status\":\"failed\",\"error\":\"Invalid ‘x’ in café\"}\n"
+                          'utf-8-unix)))
+          (should-error (ebib-extras--pdf-queue-write-json file object t)
+                        :type 'file-already-exists))
+      (delete-directory dir t))))
+
 (defconst ebib-extras-test--pdf-queue-key "Author1960Book")
 
 (defconst ebib-extras-test--pdf-queue-open (symbol-function 'ebib-extras--pdf-queue-open)

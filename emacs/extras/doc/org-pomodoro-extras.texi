@@ -39,6 +39,7 @@ Functions
 
 * Timer formatting::
 * Silencing the killed notification::
+* Break lock::
 
 Indices
 
@@ -62,6 +63,8 @@ The default modeline format does not show how many pomodoros have been completed
 When a pomodoro is killed prematurely@comma{} the original notification includes a humorous but distracting message. A patch silences this in favor of a clean@comma{} empty notification body (@ref{Silencing the killed notification, , Silencing the killed notification}).
 @end itemize
 
+It also adds a break lock@comma{} which covers the screen when a pomodoro finishes until an NFC tag elsewhere in the house is tapped with the phone (@ref{Break lock, , Break lock}).
+
 The package depends on @samp{el-patch} for modifying built-in behavior.
 
 @node Functions
@@ -70,6 +73,7 @@ The package depends on @samp{el-patch} for modifying built-in behavior.
 @menu
 * Timer formatting::
 * Silencing the killed notification::
+* Break lock::
 @end menu
 
 @node Timer formatting
@@ -85,6 +89,29 @@ This function is intended to be called as advice on @code{org-pomodoro} itself@c
 
 @findex org-pomodoro-killed
 The function @code{org-pomodoro-killed} is patched via @samp{el-patch} to replace the original notification body (``One does not simply kill a pomodoro!'') with an empty string. The notification title (``Pomodoro killed.'') is preserved. All other behavior of the original function---resetting the timer@comma{} playing the killed sound@comma{} handling Org clock state@comma{} and running @code{org-pomodoro-killed-hook}---remains unchanged.
+
+@node Break lock
+@section Break lock
+
+@findex org-pomodoro-extras-break-lock-mode
+The global minor mode @code{org-pomodoro-extras-break-lock-mode} locks the screen after every finished pomodoro. Run @samp{M-x org-pomodoro-extras-break-lock-mode} to switch it off or on again. Switching it off does not remove a lock that has already started.
+
+A warning is shown for 30 seconds and can be postponed once@comma{} for 5 minutes. Then every screen is covered until one of these happens:
+
+@itemize
+@item
+The NFC tag is tapped with the phone. Any tap made after the pomodoro finished counts@comma{} including one made during the warning or the postponement.
+@item
+The emergency passage shown on the cover is typed exactly.
+@item
+Home Assistant@comma{} which records the taps@comma{} gives no usable answer for 30 seconds. A message then explains why the lock was skipped.
+@end itemize
+
+@findex org-pomodoro-extras-start-break-lock
+The command @code{org-pomodoro-extras-start-break-lock} starts the lock by hand. It does nothing while a lock is already running. The outcome is logged in @samp{*Messages*}; a failure is also shown in the echo area.
+
+@vindex org-pomodoro-extras-break-lock-command
+The user option @code{org-pomodoro-extras-break-lock-command} is the command to run@comma{} as a list of the program and its arguments. The default is @samp{bin/pomodoro-break-lock} in the dotfiles repository; its @samp{--help} lists the arguments for the tag@comma{} the place shown and the durations.
 
 @node Indices
 @chapter Indices

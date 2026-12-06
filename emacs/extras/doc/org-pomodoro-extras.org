@@ -24,6 +24,8 @@ This package addresses two specific annoyances:
 - The default modeline format does not show how many pomodoros have been completed in the current session. The function ~org-extras-pomodoro-format-timer~ enriches the display with a pomodoro count ([[#h:timer-formatting][Timer formatting]]).
 - When a pomodoro is killed prematurely, the original notification includes a humorous but distracting message. A patch silences this in favor of a clean, empty notification body ([[#h:killed-notification][Silencing the killed notification]]).
 
+It also adds a break lock, which covers the screen when a pomodoro finishes until an NFC tag elsewhere in the house is tapped with the phone ([[#h:break-lock][Break lock]]).
+
 The package depends on =el-patch= for modifying built-in behavior.
 
 * Functions
@@ -48,6 +50,26 @@ This function is intended to be called as advice on ~org-pomodoro~ itself, so th
 
 #+findex: org-pomodoro-killed
 The function ~org-pomodoro-killed~ is patched via =el-patch= to replace the original notification body ("One does not simply kill a pomodoro!") with an empty string. The notification title ("Pomodoro killed.") is preserved. All other behavior of the original function---resetting the timer, playing the killed sound, handling Org clock state, and running ~org-pomodoro-killed-hook~---remains unchanged.
+
+** Break lock
+:PROPERTIES:
+:CUSTOM_ID: h:break-lock
+:END:
+
+#+findex: org-pomodoro-extras-break-lock-mode
+The global minor mode ~org-pomodoro-extras-break-lock-mode~ locks the screen after every finished pomodoro. Run =M-x org-pomodoro-extras-break-lock-mode= to switch it off or on again. Switching it off does not remove a lock that has already started.
+
+A warning is shown for 30 seconds and can be postponed once, for 5 minutes. Then every screen is covered until one of these happens:
+
+- The NFC tag is tapped with the phone. Any tap made after the pomodoro finished counts, including one made during the warning or the postponement.
+- The emergency passage shown on the cover is typed exactly.
+- Home Assistant, which records the taps, gives no usable answer for 30 seconds. A message then explains why the lock was skipped.
+
+#+findex: org-pomodoro-extras-start-break-lock
+The command ~org-pomodoro-extras-start-break-lock~ starts the lock by hand. It does nothing while a lock is already running. The outcome is logged in =*Messages*=; a failure is also shown in the echo area.
+
+#+vindex: org-pomodoro-extras-break-lock-command
+The user option ~org-pomodoro-extras-break-lock-command~ is the command to run, as a list of the program and its arguments. The default is =bin/pomodoro-break-lock= in the dotfiles repository; its =--help= lists the arguments for the tag, the place shown and the durations.
 
 * Indices
 :PROPERTIES:

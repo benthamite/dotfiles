@@ -24,12 +24,31 @@
 
 ;;; Commentary:
 
-;; Extensions for `org-pomodoro'.
+;; Extensions for `org-pomodoro', including a lock that covers the screen when
+;; a pomodoro finishes until an NFC tag elsewhere in the house is tapped.
 
 ;;; Code:
 
 (require 'el-patch)
 (require 'org-pomodoro)
+
+;;;; Options
+
+(defgroup org-pomodoro-extras nil
+  "Extensions for `org-pomodoro'."
+  :group 'org-pomodoro)
+
+(defcustom org-pomodoro-extras-break-lock-command
+  (list (expand-file-name "~/repos/dotfiles/bin/pomodoro-break-lock"))
+  "Command that locks the screen until the break tag is tapped.
+A list of the program and its arguments."
+  :type '(repeat string)
+  :group 'org-pomodoro-extras)
+
+;;;; Variables
+
+(defvar org-pomodoro-extras--break-lock-process nil
+  "Process of the latest break lock, or nil if none was started.")
 
 ;;;; Functions
 
@@ -40,6 +59,47 @@ updated."
   (setq org-pomodoro-format
 	(concat "🍅 %s"
 		(format "|%s" (number-to-string org-pomodoro-count)))))
+
+;;;;; Break lock
+
+;;;###autoload
+(define-minor-mode org-pomodoro-extras-break-lock-mode
+  "Lock the screen after each pomodoro until the break tag is tapped.
+Turning the mode off does not remove a lock that has already started."
+  :global t
+  :group 'org-pomodoro-extras
+  (if org-pomodoro-extras-break-lock-mode
+      (add-hook 'org-pomodoro-finished-hook #'org-pomodoro-extras-start-break-lock)
+    (remove-hook 'org-pomodoro-finished-hook #'org-pomodoro-extras-start-break-lock)))
+
+(defun org-pomodoro-extras-start-break-lock ()
+  "Start the break lock unless one is already running."
+  (interactive)
+  (unless (process-live-p org-pomodoro-extras--break-lock-process)
+    (let ((default-directory (expand-file-name "~/")))
+      (setq org-pomodoro-extras--break-lock-process
+	    (make-process
+	     :name "pomodoro-break-lock"
+	     :buffer (generate-new-buffer " *pomodoro-break-lock*")
+	     :command org-pomodoro-extras-break-lock-command
+	     :connection-type 'pipe
+	     :noquery t
+	     :sentinel #'org-pomodoro-extras--break-lock-sentinel)))))
+
+(defun org-pomodoro-extras--break-lock-sentinel (process _event)
+  "Report how the break lock PROCESS ended and kill its buffer.
+Only a failure reaches the echo area; the lock itself announces an outage."
+  (unless (process-live-p process)
+    (let* ((buffer (process-buffer process))
+	   (output (if (buffer-live-p buffer)
+		       (with-current-buffer buffer (string-trim (buffer-string)))
+		     ""))
+	   (succeeded (and (eq (process-status process) 'exit)
+			   (zerop (process-exit-status process))))
+	   (inhibit-message succeeded))
+      (message (if succeeded "Break lock ended: %s" "Break lock failed: %s") output)
+      (when (buffer-live-p buffer)
+	(kill-buffer buffer)))))
 
 ;;;; Patched functions
 

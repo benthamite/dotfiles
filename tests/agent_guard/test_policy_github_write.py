@@ -453,15 +453,14 @@ class CompoundCommandTests(RepositoryFixtures):
 class GhApiEndpointTests(RepositoryFixtures):
     """A `gh api` write is authorized by the repository its endpoint names.
     Until 2026-12-06 an endpoint naming none took the current directory's
-    repository, so org, user and notification writes passed from any
-    allowlisted checkout."""
+    repository, so org and user writes passed from any allowlisted checkout.
+    Pablo's own notifications need no repository."""
 
     NOT_SCOPED = "gh api write operation is not repository-scoped"
 
     def test_writes_outside_a_repository_endpoint_are_denied(self):
         for command in ("gh api -X PATCH orgs/epoch-research/settings -f x=y",
                         "gh api -X POST user/repos -f name=foo",
-                        "gh api -X PATCH notifications/threads/123",
                         "gh api --method PUT /user/starred/a/b",
                         "gh api user/repos -f name=foo",
                         "gh api -XDELETE orgs/o/members/u 2>&1 | tail -1",
@@ -478,6 +477,32 @@ class GhApiEndpointTests(RepositoryFixtures):
                         f"gh api -X POST repos/{self.ALLOWED}/issues user/repos",
                         "gh api -X POST"):
             self.assertDenied(command, "gh api write operation whose endpoint cannot be read", cwd=self.allowed)
+
+    def test_own_notifications_are_not_gated(self):
+        for cwd in (self.allowed, self.foreign):
+            for command in ("gh api -X PATCH notifications/threads/123",
+                            "gh api --method DELETE /notifications/threads/123 --silent",
+                            "gh api -XDELETE https://api.github.com/notifications/threads/123 2>&1 | tail -1",
+                            "gh api -X PUT notifications/threads/123/subscription -F ignored=true",
+                            "gh api -X PUT notifications -f last_read_at=2026-12-06T00:00:00Z",
+                            "gh api -X DELETE notifications/threads/1 && gh api -X DELETE notifications/threads/2",
+                            'for id in 1 2; do gh api -X DELETE "notifications/threads/$id"; done',
+                            "for id in $(gh api 'notifications?all=true&per_page=50' --jq '.[].id'); do "
+                            'gh api -X PATCH "notifications/threads/$id" 2>&1 | head -1; done',
+                            'for id in $(gh api notifications --jq ".[].id"); do '
+                            'gh api -X DELETE "notifications/threads/${id}"; done'):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertEqual(self.decide(command, cwd=cwd).decision, "allow")
+
+    def test_a_notification_does_not_cover_another_write(self):
+        for command in ("gh api -X DELETE notifications/threads/1 && gh api -X POST user/repos -f name=foo",
+                        "gh api -X DELETE notifications/threads/../../user/starred/a/b",
+                        "gh api -X DELETE notifications/threads/1/../../../orgs/o",
+                        'gh api -X DELETE "notifications/threads/$(gh api -X POST user/repos -f name=foo)"',
+                        "gh api -X POST user/repos -f name=notifications/threads/1",
+                        f"gh api -X DELETE notifications/threads/1; gh issue create -R {FOREIGN} -t T -b B"):
+            with self.subTest(command=command):
+                self.assertEqual(self.decide(command, cwd=self.allowed).decision, "deny")
 
     def test_repository_endpoints_and_reads_still_work(self):
         for command in (f"gh api -X POST repos/{self.ALLOWED}/issues -f title=T",

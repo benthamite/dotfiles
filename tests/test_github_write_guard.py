@@ -550,16 +550,17 @@ exit 1
     def test_gh_api_writes_to_non_repository_endpoints_do_not_borrow_this_checkout(
         self,
     ) -> None:
-        # Replayed 2026-12-06: all three were allowed from this (allowlisted) checkout.
+        # Replayed 2026-12-06: both were allowed from this (allowlisted) checkout.
         for command in (
             "gh api -X PATCH orgs/epoch-research/settings -f x=y",
             "gh api -X POST user/repos -f name=foo",
-            "gh api -X PATCH notifications/threads/123",
         ):
             with self.subTest(command=command):
                 self.assert_both(command, expected="deny")
         self.assert_both("gh api -X POST repos/benthamite/x/issues", expected="allow")
         self.assert_both("gh api orgs/epoch-research/repos", expected="allow")
+        # Pablo's own notifications name no repository and need none.
+        self.assert_both("gh api -X DELETE notifications/threads/123", expected="allow")
 
     def test_gh_api_endpoint_with_a_leading_slash_still_allows_owned_repos(
         self,

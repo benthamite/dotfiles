@@ -1103,7 +1103,8 @@ keeps the old rule, refusing any write in a compound command. The 2026-12-06
 changes apply here too (=claude/README.org=): a quoted-delimiter heredoc
 message of a plain =git commit= is inside the grammar, =cd $HOME/…= resolves,
 a write naming its own repository passes where the directory is unknown,
-=gh api= writes need a =repos/OWNER/REPO/…= endpoint, and a
+=gh api= writes need a =repos/OWNER/REPO/…= endpoint (Pablo's own
+=notifications/…= are not gated), and a
 =dotfiles-blocked::= push URL points at =bin/dotfiles-publish=. Writes hidden
 in code the command runs (substitution and backtick bodies, =sh -c= strings,
 =eval=, =xargs=, text fed to a shell) are extracted and judged as whole

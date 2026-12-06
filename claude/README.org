@@ -1793,9 +1793,11 @@ resolve as =cd ~/…= does; where the directory is unknown, a write that names
 its own repository (=git -C /abs/path push=, a GitHub URL, =gh … -R=) is
 judged by that target; and each refusal names the element that broke the
 binding and that working form. A =gh api= write is authorized only by a
-=repos/OWNER/REPO/…= endpoint (or gh's ={owner}/{repo}= placeholder): =orgs/…=,
-=user/repos=, =notifications/…= no longer borrow the checkout's repository.
-GraphQL mutations still do (=GRAPHQL_MUTATION_USES_AMBIENT_REPO=). In a
+=repos/OWNER/REPO/…= endpoint (or gh's ={owner}/{repo}= placeholder): =orgs/…=
+and =user/repos= no longer borrow the checkout's repository. Writes to
+=notifications= and =notifications/threads/ID[/subscription]= are not gated:
+they change only Pablo's own inbox.
+GraphQL mutations still borrow it (=GRAPHQL_MUTATION_USES_AMBIENT_REPO=). In a
 repository whose push URL is =dotfiles-blocked::…=, a push is refused with a
 pointer to =bin/dotfiles-publish=, not to the URL form. A single write
 piped only into =tail=, =head=, =grep=, =wc= or =cat=, optionally after

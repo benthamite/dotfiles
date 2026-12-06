@@ -155,6 +155,14 @@ _API_FLAGS = {"-i", "--include", "--paginate", "--slurp", "--silent", "--verbose
 _API_REPO_ENDPOINT = re.compile(
     rf"(?:https://api\.github\.com)?/?repos/([{_REPO_CHARS}]+)/([{_REPO_CHARS}]+)(?:[/?].*)?", re.DOTALL)
 _API_PLACEHOLDER_ENDPOINT = re.compile(r"/?repos/(?:\{owner\}/\{repo\}|:owner/:repo)(?:[/?].*)?", re.DOTALL)
+# Pablo's own notifications: marking one read or done, or muting its thread,
+# changes his inbox and nothing anyone else sees, whatever repository it is
+# about, so it is not a write this guard gates. Denying it (2026-12-06, a side
+# effect of requiring a repository endpoint) only got in his way. A thread ID
+# may be a plain shell variable, for clearing several in a loop.
+_API_NOTIFICATION_ENDPOINT = re.compile(
+    r"(?:https://api\.github\.com)?/?notifications"
+    r"(?:/threads/(?:[0-9]+|\$[A-Za-z_][A-Za-z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\})(?:/subscription)?)?(?:\?[A-Za-z0-9_=&:%.-]*)?")
 # A GraphQL mutation names no repository in its endpoint. It still takes the
 # target a `gh pr` command would (-R, GH_REPO, the directory's repository),
 # which does not bind what the mutation changes. Left as it was on
@@ -637,7 +645,7 @@ class _Guard:
     def target_repo_for_api(self) -> str:
         """The repository a `gh api` write acts on, read from its endpoint.
         Until 2026-12-06 an endpoint that named no repository (`orgs/…`,
-        `user/repos`, `notifications/…`) took the current directory's
+        `user/repos`) took the current directory's
         repository as its target, so it was allowed from any allowlisted
         checkout. Now only `repos/OWNER/REPO[/…]` names a target; gh's own
         `repos/{owner}/{repo}` placeholder is the repository gh fills in
@@ -1147,6 +1155,9 @@ class _Guard:
     def gh_api_write(self) -> bool:
         command = self.command
         if not ere.grep(_GH_API, self.scan, echo=True):
+            return False
+        endpoints = gh_api_endpoints(command)
+        if endpoints and all(_API_NOTIFICATION_ENDPOINT.fullmatch(endpoint) for endpoint in endpoints):
             return False
         if ere.grep(_WRITE_METHOD, command, echo=True) or ere.grep(_WRITE_WORD, command, echo=True):
             return True

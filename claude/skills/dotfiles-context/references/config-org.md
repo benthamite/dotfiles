@@ -32,6 +32,10 @@ profile state. State the activation gap while preserving the source change.
   A normal return is not necessarily the value `t`; use errors and actual output
   evidence, not a guessed return-value convention. If a client times out, the
   server may still be executing: observe completion before retrying.
+- The commit hook wants test evidence for `emacs/config.org`. Record it with
+  `~/repos/dotfiles/claude/bin/elisp-check-evidence file:emacs/config.org -- ~/repos/dotfiles/bin/check-config-org`;
+  for a partial commit that leaves other `config.org` edits unstaged, add
+  `--staged` before the label and `--snapshot` after the checker.
 - Tangling alone does not evaluate the generated configuration. Do not evaluate
   the whole init file, switch profiles or restart a live session as an incidental
   check. Use the separately authorized narrow activation path and verify the

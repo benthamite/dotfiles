@@ -18,7 +18,7 @@ class ElispLiveVerifyExtrasTests(unittest.TestCase):
         self.root = Path(self.temporary.name).resolve()
         self.tool = self.root / "dotfiles"
         for relative in ("claude/bin/elisp-live-verify", "claude/bin/elisp-evidence",
-                         "bin/elpaca-package-resolve"):
+                         "claude/bin/elisp-reload-caveats", "bin/elpaca-package-resolve"):
             target = self.tool / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / relative, target)
@@ -76,6 +76,80 @@ esac
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("rebuild fresh-extras", self.calls.read_text())
         self.assertNotIn("loaded its committed source", result.stdout)
+
+    # --- what a reload does not change -----------------------------------
+
+    def commit_extras(self, text):
+        (self.tool / "emacs/extras/fresh-extras.el").write_text(text)
+        subprocess.run(["git", "-C", str(self.tool), "commit", "-qam", "change"], env=self.env,
+                       check=True, capture_output=True, text=True)
+
+    BASE = """(defvar fresh-extras-limit 1
+  "Limit.")
+(defcustom fresh-extras-style 'a "Style." :type 'symbol)
+(defface fresh-extras-face '((t :weight bold)) "Face.")
+(defvar fresh-extras-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map "a" #'fresh-extras-old)
+    map))
+(define-minor-mode fresh-extras-mode "Mode." :lighter " F")
+(defun fresh-extras-old () (interactive) 1)
+(defun fresh-extras-keep () 1)
+(add-hook 'text-mode-hook #'fresh-extras-keep)
+(provide 'fresh-extras)
+"""
+
+    def test_live_verify_warns_about_state_a_reload_keeps(self):
+        self.commit_extras(self.BASE)
+        self.commit_extras("""(defvar fresh-extras-limit 2
+  "Limit.")
+(defcustom fresh-extras-style 'b "Style." :type 'symbol)
+(defface fresh-extras-face '((t :weight normal)) "Face.")
+(defvar fresh-extras-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map "b" #'fresh-extras-keep)
+    map))
+(define-minor-mode fresh-extras-mode "Mode." :lighter " G")
+(defun fresh-extras-keep () 2)
+(defvar fresh-extras-new 3)
+(provide 'fresh-extras)
+""")
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("recorded live evidence", result.stdout + result.stderr)
+        for expected in ("defvar `fresh-extras-limit' changed", "defcustom `fresh-extras-style' changed",
+                         "defface `fresh-extras-face' changed", "keymap `fresh-extras-mode-map' changed",
+                         "mode `fresh-extras-mode' changed", "`fresh-extras-old' was removed or renamed",
+                         "removed top-level call stays in effect: (add-hook 'text-mode-hook"):
+            self.assertIn(expected, result.stderr)
+        # A changed function body and a new variable need no warning.
+        self.assertNotIn("fresh-extras-keep' ", result.stderr)
+        self.assertNotIn("fresh-extras-new", result.stderr)
+
+    def test_live_verify_is_quiet_for_a_function_only_commit(self):
+        self.commit_extras(self.BASE)
+        self.commit_extras(self.BASE.replace("(defun fresh-extras-keep () 1)",
+                                             ";; Reformatted.\n(defun fresh-extras-keep ()\n  2)")
+                           .replace('(defvar fresh-extras-limit 1\n  "Limit.")',
+                                    '(defvar fresh-extras-limit 1 "Limit.")'))
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("reload does not update", result.stderr)
+
+    def test_reload_caveats_skip_test_files_and_root_commits(self):
+        tool = str(ROOT / "claude/bin/elisp-reload-caveats")
+        head = subprocess.run(["git", "-C", str(self.tool), "rev-parse", "HEAD"], env=self.env,
+                              check=True, capture_output=True, text=True).stdout.strip()
+        root = subprocess.run([tool, str(self.tool), head], env=self.env, capture_output=True, text=True)
+        self.assertEqual((root.returncode, root.stderr), (0, ""))
+        test = self.tool / "emacs/extras/test/fresh-extras-test.el"
+        test.parent.mkdir()
+        for value in (1, 2):
+            test.write_text(f"(defvar fresh-extras-test-value {value})\n")
+            subprocess.run(["git", "-C", str(self.tool), "add", "."], env=self.env, check=True)
+            subprocess.run(["git", "-C", str(self.tool), "commit", "-qm", "t"], env=self.env, check=True)
+        result = subprocess.run([tool, str(self.tool), "HEAD"], env=self.env, capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
 
     def decoded_loads(self, calls):
         """Return the paths that the base64-encoded load forms name."""

@@ -241,6 +241,12 @@ if grep -qE 'newer than byte-compiled file|using older file' "$OUTPUT_FILE"; the
   echo "Batch runner rejected a stale-load warning" >&2
   exit 1
 fi
+# ERT exits 0 when the selector matches nothing or the file defines no
+# tests; a run that tested nothing is not evidence.
+if [ "$ERT_MODE" = true ] && ! grep -qE '^Ran [1-9][0-9]* tests?,' "$OUTPUT_FILE"; then
+  echo "ERT ran no tests (empty test file or a selector that matches nothing); no evidence recorded" >&2
+  exit 1
+fi
 # Evidence is recorded only for source that did not change during the run.
 "$EVIDENCE" record-test "$SOURCE_REPO" "$IDENTIFIER" "$REVISION_BEFORE"
 # A whole-file ERT run is also evidence for the test file itself, which

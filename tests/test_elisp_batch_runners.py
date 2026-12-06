@@ -200,6 +200,17 @@ else:
         self.assertNotIn("recorded test evidence", result.stdout)
         self.assertFalse(any((self.root / "evidence").rglob("*")))
 
+    def test_ert_run_of_zero_tests_fails_without_evidence(self):
+        empty = self.write("test/example-test.el", "(require 'example)\n")
+        # A file with no tests, and a selector that matches none of them.
+        for arguments in ((str(empty),), (str(self.test_file), ":failed")):
+            result = self.run_helper(self.ert, "example", *arguments)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("Ran 0 tests", result.stdout)
+            self.assertIn("ERT ran no tests", result.stderr)
+            self.assertNotIn("recorded test evidence", result.stdout)
+        self.assertFalse(any((self.root / "evidence").rglob("*")))
+
     def test_ert_supports_legacy_registry_source_and_selected_test(self):
         legacy = self.profile / "repos/example"
         legacy.parent.mkdir(parents=True)

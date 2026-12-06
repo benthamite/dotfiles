@@ -270,6 +270,11 @@ preserve-breaks=nil defaults; file-level options can override them. The paired
 agent after-edit hooks generate owned sibling outputs without local/Babel
 evaluation and explicitly refuse unsupported evaluation/include/raw-export forms.
 A refusal is an export gap to investigate, not permission to bypass protections.
+To regenerate and stage a tracked `.texi` yourself (the Org source changed
+other than through Edit or Write, or the commit hook reports a stale `.texi`),
+run `~/repos/dotfiles/claude/bin/regenerate-manual MANUAL.org`: it runs the
+same export as the after-edit hook, for any repository's manual. Stage its
+output as it is; never edit a `.texi` by hand.
 
 Before direct export, inspect includes, setup files, macros, file options and
 destination directives. Disable file/directory-local evaluation before visiting

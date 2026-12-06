@@ -55,6 +55,28 @@ and new-package live checks. A library or file rename inside a surviving package
 must not unload or remove the entire package; check the relevant old/new features
 through that package's normal workflow.
 
+## What a reload does not change
+
+A rebuild and reload redefines functions. The running Emacs keeps everything
+else as it was, so a live check after such a change can pass or fail against
+old state. `elisp-live-verify` prints a warning naming each such change in the
+verified commit; deal with each before trusting the result:
+
+- `defvar`, `defvar-local`, `defcustom`: an already-bound variable keeps its
+  value, including buffer-local values. Check it live, then set it or
+  `makunbound` and reload; `custom-reevaluate-setting` resets an option.
+- Keymaps (`defvar-keymap`, `(defvar NAME-map ...)`): the old map stays, and a
+  removed top-level `define-key`/`keymap-set` leaves its binding. `makunbound`
+  the map, reload, and check the binding with `keymap-lookup`.
+- `defface`: the face keeps its old spec until `face-spec-set`.
+- Mode definitions and setup functions: buffers where the mode is already on
+  keep the old hooks, local variables and font-lock. Turn the mode off and on
+  in the buffer under test.
+- Removed or renamed commands, variables, `add-hook`, `advice-add` and timers:
+  the old ones stay defined, installed and running. Check `fboundp`, the hook
+  value and `timer-list`, and remove them by hand.
+- A restart is the only complete reset; say so as a gap rather than restart.
+
 ## Active-session safety
 
 - Do not send signals to, kill, or restart an active Emacs session without the

@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Warn about changes in a commit that reloading a package does not apply.
+
+Usage: elisp-reload-caveats REPO COMMIT [PATHSPEC...]
+
+A rebuild and reload redefines functions.  It does not reset a variable
+that already has a value, a keymap, a face, the setup an enabled mode
+already ran, or anything the old code installed and the new code no
+longer mentions.  A live check after such a commit can therefore pass or
+fail against old state.  This compares COMMIT with its first parent and
+prints one warning per such change, with what to do about it.  It only
+reads Git; it always exits 0 unless its arguments are wrong.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+
+# A value that survives a reload because the symbol is already bound.
+VALUE_FORMS = {"defvar", "defvar-local", "defcustom"}
+KEYMAP_FORMS = {"defvar-keymap", "define-keymap", "define-prefix-command"}
+FACE_FORMS = {"defface"}
+MODE_FORMS = {"define-minor-mode", "define-globalized-minor-mode", "define-derived-mode",
+              "define-generic-mode", "define-compilation-mode"}
+FUNCTION_FORMS = {"defun", "defsubst", "defmacro", "defalias", "cl-defun", "cl-defmacro",
+                  "cl-defgeneric", "define-obsolete-function-alias", "transient-define-prefix",
+                  "transient-define-suffix", "transient-define-infix"}
+# Top-level calls whose effect stays in place after the call is deleted.
+INSTALL_FORMS = {"add-hook", "advice-add", "define-key", "keymap-set", "keymap-global-set",
+                 "global-set-key", "local-set-key", "bind-key", "bind-keys", "add-to-list",
+                 "run-with-timer", "run-with-idle-timer", "run-at-time"}
+SETUP_NAME = re.compile(r"(?:-mode)?-+(?:setup|set-up|enable|turn-on)\Z")
+HEAD = re.compile(r"\((\S+)\s+(?:#?')?([^\s()]+)")
+
+
+def git(repo: str, *args: str) -> str:
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True)
+    return result.stdout.decode("utf-8", "replace") if result.returncode == 0 else ""
+
+
+def top_level_forms(text: str) -> list[str]:
+    """Return the top-level forms of TEXT, each with whitespace collapsed.
+    A form starts at an open parenthesis in column 0, as Emacs itself assumes."""
+    forms, current = [], None
+    for line in text.splitlines():
+        if line.startswith("("):
+            if current is not None:
+                forms.append(current)
+            current = [line]
+        elif current is not None and not line.startswith(";"):
+            current.append(line)
+    if current is not None:
+        forms.append(current)
+    return [" ".join(" ".join(lines).split()) for lines in forms]
+
+
+def index(text: str) -> tuple[dict[tuple[str, str], str], set[str]]:
+    """Return TEXT's definitions as {(operator, name): form} and its install calls."""
+    definitions, installs = {}, set()
+    for form in top_level_forms(text):
+        match = HEAD.match(form)
+        if not match:
+            continue
+        operator, name = match.groups()
+        if operator in INSTALL_FORMS:
+            installs.add(form)
+        else:
+            definitions[(operator, name)] = form
+    return definitions, installs
+
+
+def is_test(path: str) -> bool:
+    return bool(re.search(r"(^|/)tests?/|-tests?\.el\Z|(^|/)test-[^/]*\.el\Z", path))
+
+
+def caveats(old: str, new: str) -> list[str]:
+    """Return a warning for each change from OLD to NEW that a reload leaves stale."""
+    before, installed_before = index(old)
+    after, installed_after = index(new)
+    after_names = {name for _, name in after}
+    lines = []
+    for (operator, name), form in after.items():
+        previous = before.get((operator, name))
+        if previous is None or previous == form:
+            continue
+        if operator in KEYMAP_FORMS or (operator in VALUE_FORMS and name.endswith(("-map", "-keymap"))):
+            lines.append(f"keymap `{name}' changed: the running Emacs keeps the old map. "
+                         f"(makunbound '{name}), reload, then check the binding with `keymap-lookup'.")
+        elif operator == "defcustom":
+            lines.append(f"defcustom `{name}' changed: an already-set value stays. "
+                         f"Check `{name}' live; (custom-reevaluate-setting '{name}) resets an uncustomized default.")
+        elif operator in VALUE_FORMS:
+            lines.append(f"{operator} `{name}' changed: the variable keeps its old value "
+                         f"(and old buffer-local values). Check `{name}' live and set it, or makunbound and reload.")
+        elif operator in FACE_FORMS:
+            lines.append(f"defface `{name}' changed: the face keeps its old spec. "
+                         f"Apply the new one with (face-spec-set '{name} SPEC 'face-defface-spec).")
+        elif operator in MODE_FORMS:
+            lines.append(f"mode `{name}' changed: buffers where it is already on keep the old setup "
+                         "(hooks, local variables, keymap, font-lock). Turn it off and on in the buffer you test.")
+        elif operator in FUNCTION_FORMS and SETUP_NAME.search(name):
+            lines.append(f"setup function `{name}' changed: what it already set up is not redone. "
+                         "Re-run it, or re-enable the mode, where you test.")
+    for (operator, name) in before:
+        if operator in FUNCTION_FORMS | MODE_FORMS and name not in after_names:
+            lines.append(f"`{name}' was removed or renamed: the old definition stays callable "
+                         f"(key bindings, hooks and timers may still reach it). (fmakunbound '{name}) if it must be gone.")
+        elif operator in VALUE_FORMS | KEYMAP_FORMS and name not in after_names:
+            lines.append(f"variable `{name}' was removed or renamed: it stays bound with its old value.")
+    for form in sorted(installed_before - installed_after):
+        shown = form if len(form) <= 100 else form[:97] + "..."
+        lines.append(f"removed top-level call stays in effect: {shown} "
+                     "Undo it by hand (remove-hook, advice-remove, unbind the key, cancel the timer).")
+    return lines
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2:
+        print(__doc__.strip().splitlines()[2], file=sys.stderr)
+        return 2
+    repo, commit, pathspecs = argv[0], argv[1], argv[2:] or ["*.el"]
+    parent = git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^").strip()
+    if not parent:
+        return 0
+    changed = git(repo, "diff", "--name-only", "--diff-filter=MD", "-z", parent, commit, "--", *pathspecs)
+    report = []
+    for path in filter(None, changed.split("\0")):
+        if not path.endswith(".el") or is_test(path):
+            continue
+        found = caveats(git(repo, "show", f"{parent}:{path}"), git(repo, "show", f"{commit}:{path}"))
+        report += [f"  {path}: {line}" for line in found]
+    if report:
+        print(f"elisp-live-verify: commit {commit[:9]} changes things a reload does not update "
+              "in a running Emacs.\nThe live check below may see old state unless you deal with each:",
+              file=sys.stderr)
+        print("\n".join(report), file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

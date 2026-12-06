@@ -166,6 +166,13 @@ Update and stage the matching manual for changed documented behavior:
 - Dotfiles extras use `emacs/extras/doc/<package>.org`.
 - Standalone packages use their established manual, including a non-root Org
   manual. Use root `README.md` only when the project has no Org manual.
+- A Texinfo manual's generated `.texi` is staged with its Org source, and the
+  commit hook requires it to equal a fresh export. The after-edit hook
+  regenerates it when the Org file changes through Edit or Write. After any
+  other change to the Org file (a script, `sed`, a merge or rebase), or when
+  the hook reports a stale `.texi`, run
+  `~/repos/dotfiles/claude/bin/regenerate-manual MANUAL.org` and stage the
+  result. Never edit a `.texi` by hand.
 
 The current commit guard mechanically requires a selected manual for non-exempt
 production `.el` changes when it finds a manual, unless the commit message

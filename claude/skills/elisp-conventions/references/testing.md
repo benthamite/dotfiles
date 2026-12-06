@@ -57,8 +57,19 @@ that command is a tracked executable in the repository and succeeds without a
 stale-load warning. When the same check covers several changed files, name
 all their labels in one run; it records evidence for each label it names, and
 only for those. For `emacs/config.org`, use the exact
-`file:emacs/config.org` label and a tracked check that tangles and validates the
-affected output.
+`file:emacs/config.org` label and the tracked check `bin/check-config-org`,
+which validates the blocks and runs the profile-aware tangle in the active
+Emacs session:
+
+```bash
+~/repos/dotfiles/claude/bin/elisp-check-evidence file:emacs/config.org -- ~/repos/dotfiles/bin/check-config-org
+~/repos/dotfiles/claude/bin/elisp-check-evidence --staged file:emacs/config.org -- ~/repos/dotfiles/bin/check-config-org --snapshot
+```
+
+Use the second form for a partial commit, when other `config.org` edits stay
+unstaged: `--staged` needs the checker's `--snapshot` argument, and without it
+the checker fails with "Checker input is not the running profile's
+configuration".
 
 For a deleted production file, use its old repository-relative path in the
 `file:RELATIVE-PATH` label and run a project check that proves the proposed tree

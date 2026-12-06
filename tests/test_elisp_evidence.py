@@ -119,6 +119,31 @@ class ElispEvidenceTest(unittest.TestCase):
         self.assertIn("file:lisp/a.el", result.stderr)
         self.assertIn("elisp-check-evidence --staged", result.stderr)
 
+    def test_config_org_hint_names_the_real_check_and_its_staged_form(self) -> None:
+        repo = self.make_repo("dotfiles", {
+            "emacs/config.org": "x\n", "emacs/extras/.keep": "", "claude/bin/.keep": "",
+            "bin/check-config-org": "#!/bin/sh\n",
+        })
+        self.write(repo, "emacs/config.org", "y\n")
+        self.git(repo, "add", "emacs/config.org")
+        result = self.git(repo, "commit", "-q", "-m", "change", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        check = str(repo / "bin" / "check-config-org")
+        lines = result.stderr.splitlines()
+        self.assertTrue(any(l.endswith(f"elisp-check-evidence file:emacs/config.org -- {check}")
+                            for l in lines), result.stderr)
+        self.assertTrue(any(l.endswith(f"elisp-check-evidence --staged file:emacs/config.org -- {check} --snapshot")
+                            for l in lines), result.stderr)
+        self.assertNotIn("PROJECT-CHECK", result.stderr)
+
+    def test_config_org_hint_outside_dotfiles_stays_generic(self) -> None:
+        repo = self.make_repo("proj", {"emacs/config.org": "x\n"})
+        self.write(repo, "emacs/config.org", "y\n")
+        self.git(repo, "add", "emacs/config.org")
+        result = self.git(repo, "commit", "-q", "-m", "change", check=False)
+        self.assertIn("file:emacs/config.org -- PROJECT-CHECK", result.stderr)
+        self.assertNotIn("check-config-org", result.stderr)
+
     def test_check_evidence_rejects_package_labels(self) -> None:
         repo = self.make_repo("pkg", {"pkg.el": "(provide 'pkg)\n", "check": "#!/bin/sh\n"})
         (repo / "check").chmod(0o755)

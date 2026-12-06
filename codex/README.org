@@ -1425,7 +1425,14 @@ One =elisp-check-evidence= run covers every =file:= label it names, each bound
 to the same snapshot, so N changed files checked by the same project check
 need one run, not N. For an edit in a linked Git worktree of a package's checkout, =--worktree DIR=
 makes =batch-test.sh= and =elisp-ert= load and record that worktree's files;
-the =pre-commit= message names this form.
+the =pre-commit= message names this form. An ERT run that executes no tests
+(an empty file, a selector matching nothing) fails and records nothing. The
+=pre-commit= message for =emacs/config.org= names the real check,
+=bin/check-config-org=, and its =--staged ... --snapshot= form.
+=elisp-live-verify= prints a warning, from =claude/bin/elisp-reload-caveats=,
+for each change in the verified commit that a reload leaves stale in a running
+Emacs (variables, keymaps, faces, mode setup, removed definitions and
+top-level calls); the warning does not fail the check.
 =claude/bin/elisp-evidence=
 keeps these records under =~/.local/state/agent-elisp-evidence/=. The global
 Git hook directory =claude/git-hooks= (=core.hooksPath= in =~/.gitconfig=)

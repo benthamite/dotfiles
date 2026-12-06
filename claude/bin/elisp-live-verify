@@ -18,6 +18,11 @@ case "$label" in
     ;;
 esac
 
+# Every evaluation below, and the rebuild wait, is bounded by its own
+# `timeout'.  The emacsclient shim's default limit on agent evaluations is
+# shorter than those, so name the limit they were written for.
+export EMACSCLIENT_EVAL_LIMIT=${ELISP_LIVE_VERIFY_EVAL_LIMIT:-30}
+
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 dotfiles_root=$(cd -- "$script_dir/../.." && pwd)
 verification_label=$label
@@ -171,6 +176,13 @@ elif [ "$repo" = "$dotfiles_root" ] && [ -f "$repo/emacs/extras/$package_id.el" 
 elif [[ "$label" != file:* ]]; then
   DOTFILES_ROOT="$dotfiles_root" \
     "$dotfiles_root/claude/bin/elpaca-rebuild-wait" "$package_id"
+fi
+
+# A reload redefines functions only.  Say which changes in this commit the
+# running Emacs still holds in their old form, so the check is not read
+# against stale variables, keymaps, faces or mode setup.  Advisory only.
+if [ -z "$deleted_package" ]; then
+  "$dotfiles_root/claude/bin/elisp-reload-caveats" "$repo" "$commit" "$target_pathspec" || true
 fi
 
 live_result=$(timeout 30 emacsclient --eval "$expression")

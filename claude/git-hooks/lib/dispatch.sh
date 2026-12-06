@@ -11,7 +11,10 @@ if [ -n "${CLAUDE_CODE_SESSION_ID:-}${CODEX_THREAD_ID:-}" ]; then
   case "$hook" in
     pre-commit)
       # The parent is the git process, so its arguments show an --amend.
-      AGENT_GIT_ARGS=$(ps -o args= -p "$PPID" 2>/dev/null || true)
+      # bin/commit-own builds the commit itself and runs this hook through
+      # `git hook run`, so it says so in COMMIT_OWN_AMEND; the variable can
+      # only add --amend, never hide one.
+      AGENT_GIT_ARGS="$(ps -o args= -p "$PPID" 2>/dev/null || true)${COMMIT_OWN_AMEND:+ --amend}"
       export AGENT_GIT_ARGS
       status=0
       "$hooks_dir/../bin/elisp-evidence" pre-commit || status=1

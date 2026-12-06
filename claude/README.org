@@ -1681,7 +1681,11 @@ pull request), and an amended commit that no branch contains
 is dropped. After two consecutive blocks in one turn it lets the turn end and
 reports the unpaid debts to the user instead of looping. No other command is
 blocked meanwhile. Every hook in =claude/git-hooks= then runs the
-repository's own hook of the same name, so repository hooks keep working. The
+repository's own hook of the same name, so repository hooks keep working.
+=bin/commit-own= builds its commit without =git commit= and runs these hooks through
+=git hook run= on its private index, so the gates judge exactly the files it commits; it
+sets =COMMIT_OWN_AMEND= for an amend, which the dispatcher adds to the git arguments it
+reads =--amend= from (the variable can add an amend, never hide one). The
 only related command guard denies overriding =core.hooksPath=; a plain read
 (=--get= or the bare key) is allowed.
 *Repository remotes.* Every repository under =~/repos= has a private GitHub

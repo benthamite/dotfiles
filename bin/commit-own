@@ -1,0 +1,725 @@
+#!/usr/bin/env python3
+"""Commit and sync in a checkout that several sessions share, touching nothing of theirs.
+
+Several agent sessions often work in one checkout at once, so a file may hold
+another session's uncommitted edits and the index may hold their staged files.
+`git commit -a` and `git add -A` take all of it; `git commit -- FILE` takes
+their edits to FILE; `git stash` and `git pull --rebase --autostash` take every
+session's uncommitted edits off disk while they run.
+
+This script commits only what you name, through a private index, and brings
+in upstream commits while keeping every session's uncommitted edits. It works
+in any repository and runs from any folder inside it.
+
+  commit-own hunks PATH...
+      Number each uncommitted change (hunk) in PATH, against HEAD.
+  commit-own commit -m MSG [-m MSG...] [--amend] [--expect-head REV]
+                    [--log FILE]... [PATH | PATH:N[,N...]]...
+      PATH      the file's whole uncommitted change (new, edited or deleted),
+                or every file's under a folder; only for files no other
+                session has touched
+      PATH:N,M  only hunks N and M, as `hunks` numbers them
+      --amend   replace HEAD instead, if it is on no remote branch and has
+                MSG's subject
+      --expect-head REV
+                refuse unless HEAD is still REV: pass the HEAD you last saw
+                to be told when another session has committed since
+      --log F   only this session's entry in a Markdown log F shared by
+                several sessions: the `## ` section whose heading ends
+                "· session <ID>" (ID from --session, CLAUDE_CODE_SESSION_ID
+                or CODEX_THREAD_ID)
+      The commit is refused, and nothing changes, if another commit lands
+      while it is being built. The repository's pre-commit, commit-msg and
+      post-commit hooks run as for `git commit`, on the private index, so
+      they judge exactly what is being committed; `commit.gpgSign` is
+      honoured. A pre-commit hook's own changes to the index are not
+      committed. The shared index is touched only at the committed paths.
+  commit-own sync [--to REV]
+      Fetch, replay local commits onto the upstream branch, and update the
+      working tree. Where an incoming change touches a file with another
+      session's unstaged edits, the edits are carried across: merged onto the
+      incoming version (git merge-file), with a copy of the edited file kept
+      in .git/commit-own-carried/. Changes nothing if a replayed commit
+      conflicts, or if such edits overlap the incoming change, are staged, or
+      are in a binary file, symlink or submodule. --to REV: make REV the
+      branch tip instead (a resolution built in a temporary worktree; it must
+      contain the upstream branch and every local commit, as itself or as a
+      cherry-picked copy, so it refuses if another session committed locally
+      after the worktree was built).
+
+It never pushes. Exit status: 0 done or nothing to do, 1 refused or failed
+(nothing changed unless it says so), 2 usage error.
+"""
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+ENC = "utf-8"
+HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+SESSION_RE = re.compile(r"· session (\S+)\s*$")
+SEPARATOR = ["\n", "---\n", "\n"]
+
+
+class Fail(Exception):
+    pass
+
+
+def git(*args, env=None, data=None, check=True):
+    """Run git; return stdout as bytes."""
+    r = subprocess.run(["git", *args], capture_output=True, env=env, input=data)
+    if check and r.returncode != 0:
+        msg = (r.stderr or r.stdout).decode(ENC, "replace").strip()
+        raise Fail(f"git {' '.join(args)}: {msg}")
+    return r
+
+
+def out(*args, **kw):
+    return git(*args, **kw).stdout.decode(ENC, "surrogateescape").strip()
+
+
+def text(data):
+    return data.decode(ENC, "surrogateescape")
+
+
+def split_lines(s):
+    """Lines with their newlines, split on "\n" only, as git counts them."""
+    parts = s.split("\n")
+    return [p + "\n" for p in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+
+
+def blob_of(rev, path):
+    """(mode, sha) of PATH in REV, or None."""
+    line = out("ls-tree", "--full-tree", rev, "--", path)
+    if not line:
+        return None
+    meta, _ = line.split("\t", 1)
+    mode, kind, sha = meta.split()
+    # A submodule's pointer is a "commit" entry (mode 160000).
+    if kind not in ("blob", "commit"):
+        raise Fail(f"{path} is a {kind} in {rev[:8]}, not a file")
+    return mode, sha
+
+
+def read_blob(sha):
+    return git("cat-file", "blob", sha).stdout
+
+
+def write_blob(data):
+    return out("hash-object", "-w", "--stdin", data=data)
+
+
+def check_state():
+    """Refuse while another git operation is under way or HEAD is detached."""
+    for name in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
+        if os.path.exists(out("rev-parse", "--git-path", name)):
+            raise Fail(f"another git operation is under way ({name}); try again once it has finished")
+    if git("symbolic-ref", "-q", "HEAD", check=False).returncode != 0:
+        raise Fail("HEAD is detached; commit-own works on a branch")
+
+
+def resolve(path, root):
+    """PATH relative to the repo root, read as git reads it (relative to the
+    current directory), or relative to the root if only that exists."""
+    here = os.path.relpath(os.path.abspath(path), root)
+    if os.path.lexists(os.path.join(root, here)) or blob_of("HEAD", here):
+        return here
+    if os.path.lexists(os.path.join(root, path)) or blob_of("HEAD", path):
+        return os.path.normpath(path)
+    raise Fail(f"{path}: no such file in the working tree or HEAD")
+
+
+def norm_spec(spec, root):
+    """A commit spec (PATH or PATH:N,M) with PATH made relative to the root."""
+    m = re.match(r"^(.*):(\d+(?:,\d+)*)$", spec)
+    if m and not os.path.lexists(spec):
+        return resolve(m.group(1), root) + ":" + m.group(2)
+    return resolve(spec, root)
+
+
+# --- hunks -------------------------------------------------------------------
+
+def hunks(path):
+    """The uncommitted hunks of PATH against HEAD, as dicts with the old start
+    and length and the removed and added lines (with their newlines)."""
+    diff = text(git("diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "--no-textconv",
+                    "--text", "HEAD", "--", path).stdout)
+    result, cur, last = [], None, None
+    for line in split_lines(diff):
+        m = HUNK_RE.match(line)
+        if m:
+            cur = {"start": int(m.group(1)), "len": int(m.group(2) or "1"),
+                   "header": line.rstrip("\n"), "minus": [], "plus": []}
+            result.append(cur)
+            last = None
+            continue
+        if cur is None:
+            continue
+        if line.startswith("\\"):
+            # "\ No newline at end of file" applies to the line before it.
+            if last is not None and cur[last]:
+                cur[last][-1] = cur[last][-1].rstrip("\n")
+            continue
+        body = line[1:] if line.endswith("\n") else line[1:] + "\n"
+        if line.startswith("-"):
+            cur["minus"].append(body)
+            last = "minus"
+        elif line.startswith("+"):
+            cur["plus"].append(body)
+            last = "plus"
+    return result
+
+
+def apply_hunks(base, chosen):
+    lines = split_lines(text(base))
+    for h in sorted(chosen, key=lambda h: h["start"], reverse=True):
+        i = h["start"] if h["len"] == 0 else h["start"] - 1
+        if lines[i:i + h["len"]] != h["minus"]:
+            raise Fail(f"hunk {h['header']} doesn't match HEAD; run `hunks` again")
+        lines[i:i + h["len"]] = h["plus"]
+    return "".join(lines).encode(ENC, "surrogateescape")
+
+
+def cmd_hunks(args, root):
+    for p in args.paths:
+        path = resolve(p, root)
+        head = blob_of("HEAD", path)
+        if not head:
+            print(f"{path}: new file, not in HEAD; commit it whole as `{path}`")
+            continue
+        if b"\0" in read_blob(head[1]):
+            print(f"{path}: binary (or stored encrypted); commit it whole as `{path}`")
+            continue
+        hs = hunks(path)
+        print(f"{path}: {len(hs)} hunk(s)" + ("" if hs else ", nothing uncommitted"))
+        for n, h in enumerate(hs, 1):
+            print(f"[{n}] {h['header']}")
+            for l in h["minus"]:
+                print("-" + l.rstrip("\n"))
+            for l in h["plus"]:
+                print("+" + l.rstrip("\n"))
+    return 0
+
+
+# --- log entries ---------------------------------------------------------------
+
+def entries(lines):
+    """[(key, start, end)] for each '## ' entry: key is its session ID, or the
+    heading if it names none; end excludes the separator after the entry."""
+    heads = [i for i, l in enumerate(lines) if l.startswith("## ")]
+    result = []
+    for k, s in enumerate(heads):
+        e = heads[k + 1] if k + 1 < len(heads) else len(lines)
+        while e > s + 1 and lines[e - 1].strip() in ("", "---"):
+            e -= 1
+        m = SESSION_RE.search(lines[s].rstrip("\n"))
+        result.append((m.group(1) if m else lines[s].rstrip("\n"), s, e))
+    return result
+
+
+def log_blob(path, session):
+    """HEAD's version of log PATH with this session's entry from the working
+    tree put in: replaced in place, or inserted after the nearest entry that
+    precedes it in the working tree and is already in HEAD."""
+    try:
+        with open(path, encoding=ENC, errors="surrogateescape", newline="") as f:
+            wt = split_lines(f.read())
+    except FileNotFoundError:
+        raise Fail(f"{path}: no such file")
+    wt_entries = entries(wt)
+    own = [e for e in wt_entries if e[0] == session]
+    if len(own) != 1:
+        raise Fail(f"{path}: {len(own)} entries with 'session {session}' in their heading; expected one")
+    _, s, e = own[0]
+    block = wt[s:e]
+    if not block[-1].endswith("\n"):
+        block[-1] += "\n"
+    head = blob_of("HEAD", path)
+    lines = split_lines(text(read_blob(head[1]))) if head else []
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    head_entries = entries(lines)
+    keys = {k: (hs, he) for k, hs, he in head_entries}
+    if session in keys:
+        hs, he = keys[session]
+        new = lines[:hs] + block + lines[he:]
+    elif not head_entries:
+        new = lines + (SEPARATOR if any(l.strip() for l in lines) else []) + block
+    else:
+        before = [k for k, _, _ in wt_entries[:wt_entries.index(own[0])] if k in keys]
+        if before:
+            he = keys[before[-1]][1]
+            new = lines[:he] + SEPARATOR + block + lines[he:]
+        else:
+            first = head_entries[0][1]
+            new = lines[:first] + block + SEPARATOR + lines[first:]
+    # Every other entry must come through byte for byte.
+    old_others = [lines[s:e] for k, s, e in head_entries if k != session]
+    new_others = [new[s:e] for k, s, e in entries(new) if k != session]
+    if old_others != new_others or [new[s:e] for k, s, e in entries(new) if k == session] != [block]:
+        raise Fail(f"{path}: couldn't put the entry in without changing another; nothing committed")
+    # A committed entry of another session that differs on disk is an orphaned
+    # edit, such as a search and replace over the whole file (10 Nov 2026).
+    wt_text = {k: wt[s:e] for k, s, e in wt_entries}
+    changed = [k for k, s, e in head_entries if k != session and k in wt_text and wt_text[k] != lines[s:e]]
+    for k in changed:
+        print(f"warning: {path}: the entry of session {k} differs from HEAD on disk. Sessions edit only their "
+              "own entry: if this session's edit changed it, undo that change.", file=sys.stderr)
+    return "".join(new).encode(ENC, "surrogateescape"), (head[0] if head else "100644")
+
+
+# --- commit ----------------------------------------------------------------------
+
+def is_submodule(path):
+    """Whether PATH is a submodule (a "commit" entry) in HEAD."""
+    line = out("ls-tree", "--full-tree", "HEAD", "--", path)
+    return bool(line) and line.split("\t", 1)[0].split()[1] == "commit"
+
+
+def file_change(path):
+    """(mode, sha) for the working-tree file, or None if it is deleted. A
+    submodule gives its checked-out commit."""
+    if is_submodule(path) and os.path.isdir(path):
+        return "160000", out("-C", path, "rev-parse", "HEAD")
+    if os.path.islink(path):
+        return "120000", write_blob(os.readlink(path).encode(ENC, "surrogateescape"))
+    if os.path.isfile(path):
+        mode = "100755" if os.access(path, os.X_OK) else "100644"
+        return mode, out("hash-object", "-w", "--", path)
+    if os.path.exists(path):
+        raise Fail(f"{path} is not a file")
+    if not blob_of("HEAD", path):
+        raise Fail(f"{path}: not in the working tree or HEAD")
+    return None
+
+
+def is_ancestor(a, b):
+    return git("merge-base", "--is-ancestor", a, b, check=False).returncode == 0
+
+
+def upstream():
+    """The branch's upstream, or origin's branch of the same name if none is set."""
+    r = git("rev-parse", "--symbolic-full-name", "@{u}", check=False)
+    if r.returncode == 0:
+        return text(r.stdout).strip()
+    ref = "refs/remotes/origin/" + out("symbolic-ref", "--short", "HEAD")
+    if git("rev-parse", "-q", "--verify", ref, check=False).returncode != 0:
+        raise Fail(f"the branch has no upstream and there is no {ref}")
+    return ref
+
+
+def sign_args():
+    """["-S"] when the repository signs its commits: `git commit-tree`, unlike
+    `git commit`, ignores commit.gpgSign."""
+    r = git("config", "--type=bool", "--get", "commit.gpgsign", check=False)
+    return ["-S"] if text(r.stdout).strip() == "true" else []
+
+
+def run_hook(name, env, *args):
+    r = subprocess.run(["git", "hook", "run", "--ignore-missing", name, *(["--", *args] if args else [])],
+                       env=env)
+    if r.returncode != 0:
+        raise Fail(f"the {name} hook refused the commit; nothing committed")
+
+
+def session_id(given=None):
+    return given or os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
+
+
+def collect_changes(paths, logs, session):
+    """{path: (mode, sha) or None for a deletion}: HEAD's version of each named
+    file with only the named changes put in. PATHS are commit specs (PATH or
+    PATH:N,M) and LOGS log files, both relative to the root, which must be the
+    current directory. The blobs are written to the object store. This is what
+    decides which changes are the caller's; other tools may load this file as
+    a module and call it."""
+    if logs and not session:
+        raise Fail("--log needs the session ID: pass --session, or run from a Claude Code or Codex session")
+    root = os.getcwd()
+    changes = {}
+    for p in logs:
+        path = resolve(p, root)
+        data, mode = log_blob(path, session)
+        changes[path] = (mode, write_blob(data))
+    for spec in paths:
+        m = re.match(r"^(.*):(\d+(?:,\d+)*)$", spec)
+        if m and not os.path.lexists(spec):
+            path = resolve(m.group(1), root)
+            head = blob_of("HEAD", path)
+            if not head:
+                raise Fail(f"{path}: new file; commit it whole as `{path}`")
+            base = read_blob(head[1])
+            if b"\0" in base:
+                raise Fail(f"{path}: binary (or stored encrypted), so it has no hunks to pick; "
+                           f"commit it whole as `{path}`")
+            hs = hunks(path)
+            wanted = [int(n) for n in m.group(2).split(",")]
+            bad = [n for n in wanted if not 1 <= n <= len(hs)]
+            if bad:
+                raise Fail(f"{path} has {len(hs)} hunk(s); no hunk {bad[0]} (run `hunks` again)")
+            data = apply_hunks(base, [hs[n - 1] for n in wanted])
+            changes[path] = (head[0], write_blob(data))
+        else:
+            path = resolve(spec, root)
+            if os.path.isdir(path) or not os.path.lexists(path) and out("ls-tree", "-d", "--full-tree", "HEAD", "--", path):
+                # A folder: every changed, new or deleted file under it.
+                names = (out("diff", "--name-only", "--no-renames", "HEAD", "--", path).splitlines()
+                         + out("ls-files", "--others", "--exclude-standard", "--", path).splitlines())
+                for name in names:
+                    changes[name] = file_change(name)
+            else:
+                changes[path] = file_change(path)
+    if not changes:
+        raise Fail("nothing named to commit")
+    return changes
+
+
+def point_index(changes, old):
+    """Point the shared index at CHANGES, unless another session has staged
+    something of its own for that path (its entry differs from OLD's); return
+    the paths left alone."""
+    kept = []
+    for path, change in changes.items():
+        staged = out("ls-files", "-s", "--", path)
+        before = blob_of(old, path)
+        if (staged.split()[:2] if staged else None) != (list(before) if before else None):
+            kept.append(path)
+            continue
+        if change is None:
+            update_shared_index("--force-remove", "--", path)
+        else:
+            update_shared_index("--add", "--cacheinfo", f"{change[0]},{change[1]},{path}")
+    return kept
+
+
+def update_shared_index(*args):
+    """`git update-index ARGS` on the shared index, waiting out another
+    session's hold on its lock."""
+    for attempt in range(20):
+        r = git("update-index", *args, check=False)
+        if r.returncode == 0:
+            return
+        if b"index.lock" not in r.stderr:
+            break
+        time.sleep(0.25)
+    raise Fail("git update-index: " + text(r.stderr).strip())
+
+
+def cmd_commit(args, root):
+    check_state()
+    message = "\n\n".join(args.message).strip() + "\n"
+    head = git("rev-parse", "-q", "--verify", "HEAD", check=False)
+    if head.returncode != 0:
+        raise Fail("the branch has no commit yet; make the first one with git itself")
+    old = text(head.stdout).strip()
+    if args.expect_head:
+        expected = out("rev-parse", "--verify", args.expect_head + "^{commit}")
+        if expected != old:
+            raise Fail(f"HEAD is {old[:8]} \"{out('log', '-1', '--format=%s', old)}\", not {expected[:8]}: "
+                       "another commit landed since you looked; nothing committed. Look at it, then run "
+                       "this again without --expect-head or with the new HEAD")
+    changes = collect_changes(args.paths, args.log, session_id(args.session))
+
+    if args.amend:
+        pushed = out("for-each-ref", "--contains", old, "--format=%(refname:short)", "refs/remotes").split()
+        if pushed:
+            raise Fail(f"HEAD is already on {pushed[0]}; commit without --amend")
+        subject = out("log", "-1", "--format=%s", old)
+        if subject != message.split("\n", 1)[0]:
+            raise Fail(f"HEAD is \"{subject}\", not this commit; commit without --amend")
+        parents = out("rev-list", "--parents", "-n", "1", old).split()[1:]
+    else:
+        parents = [old]
+
+    with tempfile.TemporaryDirectory(prefix="commit-own-") as tmp:
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmp, "index"))
+        if args.amend:
+            # Hooks that judge an amend by the whole amended commit cannot see
+            # `--amend` in a `git commit` command line (claude/git-hooks/lib/dispatch.sh).
+            env["COMMIT_OWN_AMEND"] = "1"
+        git("read-tree", old, env=env)
+        for path, change in changes.items():
+            if change is None:
+                git("update-index", "--force-remove", "--", path, env=env)
+            else:
+                git("update-index", "--add", "--cacheinfo", f"{change[0]},{change[1]},{path}", env=env)
+        tree = out("write-tree", env=env)
+        if tree == out("rev-parse", f"{old}^{{tree}}") and not args.amend:
+            print("nothing to commit: " + ", ".join(changes) + " already as in HEAD")
+            return 0
+        run_hook("pre-commit", env)
+        msgfile = os.path.join(tmp, "COMMIT_EDITMSG")
+        with open(msgfile, "w", encoding=ENC) as f:
+            f.write(message)
+        run_hook("commit-msg", env, msgfile)
+        cenv = dict(env)
+        if args.amend:
+            for var, fmt in (("GIT_AUTHOR_NAME", "%an"), ("GIT_AUTHOR_EMAIL", "%ae"), ("GIT_AUTHOR_DATE", "%ad")):
+                cenv[var] = out("log", "-1", f"--format={fmt}", "--date=raw", old)
+        new = out("commit-tree", *sign_args(), tree, *sum((["-p", p] for p in parents), []),
+                  "-F", msgfile, env=cenv)
+        r = git("update-ref", "-m", "commit-own: " + message.split("\n", 1)[0], "HEAD", new, old, check=False)
+        if r.returncode != 0:
+            raise Fail("another commit landed while this one was being built; nothing committed, run it again")
+        subprocess.run(["git", "hook", "run", "--ignore-missing", "post-commit"], env=env)
+
+    print(f"committed {new[:8]} {message.splitlines()[0]}: " + ", ".join(changes))
+    try:
+        kept = point_index(changes, old)
+    except Fail as e:
+        raise Fail(f"the commit is made, but the shared index could not be brought up to it ({e}), so some "
+                   "committed paths show as staged changes; fix with `git reset -q -- "
+                   + " ".join(changes) + "`")
+    for path in kept:
+        print(f"note: {path} had changes staged by someone else; left them staged")
+    return 0
+
+
+# --- sync -------------------------------------------------------------------------
+
+def missing_commits(old, up, new):
+    """Local commits (on OLD, not on UP) that NEW carries in no form: neither
+    the commit itself, nor a copy with the same author, date and message (as
+    cherry-pick makes, even when it resolves a conflict), nor one with the same
+    patch. `sync --to NEW` refuses these rather than drop them (11 Nov 2026:
+    a resolution built before another session's local commit dropped it)."""
+    base = out("merge-base", old, up)
+    fmt = "--format=%H%x00%an%x00%ae%x00%ad%x00%B%x01"
+
+    def keyed(rng):
+        recs = text(git("log", "--no-merges", "--date=raw", fmt, rng).stdout).split("\x01")
+        return [(r.strip("\n").split("\x00", 1)[0], r.strip("\n").split("\x00", 1)[1].strip())
+                for r in recs if r.strip()]
+
+    carried = {k for _, k in keyed(f"{base}..{new}")}
+    same_patch = {l[1:] for l in out("rev-list", "--cherry-mark", "--right-only", "--no-merges",
+                                     f"{new}...{old}").splitlines() if l.startswith("=")}
+    return [c for c, k in reversed(keyed(f"{up}..{old}"))
+            if not is_ancestor(c, new) and k not in carried and c not in same_patch]
+
+
+def cmd_sync(args, root):
+    check_state()
+    up_ref = upstream()
+    if up_ref.startswith("refs/remotes/"):  # an upstream that is a local branch needs no fetch
+        remote = up_ref.split("/")[2]
+        fetched = git("fetch", "-q", remote, check=False)
+        if fetched.returncode != 0:
+            fetched = git("fetch", "-q", remote, check=False)  # a concurrent fetch can hold the lock
+            if fetched.returncode != 0:
+                raise Fail("fetch failed: " + text(fetched.stderr).strip())
+    old = out("rev-parse", "--verify", "HEAD")
+    up = out("rev-parse", "--verify", up_ref)
+    if args.to:
+        new = out("rev-parse", "--verify", args.to + "^{commit}")
+        if not is_ancestor(up, new):
+            raise Fail(f"{args.to} doesn't contain {up_ref}; build it on top of {up[:8]}")
+        lost = missing_commits(old, up, new)
+        if lost:
+            raise Fail(f"{args.to} lacks {len(lost)} local commit(s) that HEAD has, perhaps made by another "
+                       "session since the resolution was built:\n"
+                       + "\n".join(f"  {c[:8]} {out('log', '-1', '--format=%s', c)}" for c in lost)
+                       + f"\nNothing changed. Cherry-pick them onto {args.to} too, then run this again")
+    elif is_ancestor(up, old):
+        ahead = out("rev-list", "--count", f"{up}..{old}")
+        print(f"up to date with {up_ref}; {ahead} local commit(s) to push")
+        return 0
+    elif is_ancestor(old, up):
+        new = up
+    else:
+        if out("rev-list", "--merges", f"{up}..{old}"):
+            raise Fail("local merge commits; replay them by hand")
+        new = up
+        version = tuple(int(x) for x in re.findall(r"\d+", out("version"))[:2])
+        if version < (2, 40):
+            raise Fail("replaying local commits needs git 2.40 or later (`merge-tree --merge-base`); "
+                       "this is " + out("version"))
+        for c in out("rev-list", "--reverse", f"{up}..{old}").split():
+            r = git("merge-tree", "--write-tree", "--name-only", f"--merge-base={c}^", new, c, check=False)
+            lines = text(r.stdout).split("\n")
+            if r.returncode not in (0, 1):
+                raise Fail("git merge-tree: " + text(r.stderr).strip())
+            if r.returncode == 1:
+                files = lines[1:lines.index("")] if "" in lines else lines[1:]
+                subject = out("log", "-1", "--format=%s", c)
+                raise Fail(f"local commit {c[:8]} \"{subject}\" conflicts with {up_ref} in: "
+                           + ", ".join(sorted(set(files))) + ". Nothing changed. Resolve it in a temporary "
+                           f"worktree (`git worktree add --detach DIR {up[:8]}`, cherry-pick the local "
+                           "commits there), then `commit-own sync --to <its HEAD>`")
+            tree = lines[0]
+            if tree == out("rev-parse", f"{new}^{{tree}}"):
+                continue  # already upstream
+            env = dict(os.environ)
+            for var, fmt in (("GIT_AUTHOR_NAME", "%an"), ("GIT_AUTHOR_EMAIL", "%ae"), ("GIT_AUTHOR_DATE", "%ad")):
+                env[var] = out("log", "-1", f"--format={fmt}", "--date=raw", c)
+            msg = git("log", "-1", "--format=%B", c).stdout
+            new = out("commit-tree", *sign_args(), tree, "-p", new, "-F", "-", env=env, data=msg)
+    if new == old:
+        print("nothing to do")
+        return 0
+    # Bring the working tree and the shared index from OLD to NEW. Other
+    # sessions' uncommitted edits in files the incoming changes touch are
+    # carried across (carry_plan); read-tree refuses, changing nothing, if
+    # anything else would be overwritten: a staged change or an untracked file.
+    git("update-index", "-q", "--refresh", check=False)
+    carried = carry_plan(old, new, root)
+    done = []
+    try:
+        for c in carried:
+            c.restore_base()
+            done.append(c)
+    except Fail:
+        for c in done:
+            c.put_back()
+        raise
+    if carried:
+        git("update-index", "-q", "--refresh", check=False)  # the restored files now match the index again
+    r = git("read-tree", "-m", "-u", old, new, check=False)
+    if r.returncode != 0:
+        for c in carried:
+            c.put_back()
+        raise Fail("incoming changes touch files with uncommitted edits; nothing changed.\n"
+                   + text(r.stderr).strip())
+    if git("update-ref", "-m", "commit-own sync", "HEAD", new, old, check=False).returncode != 0:
+        git("read-tree", "-m", "-u", new, old, check=False)
+        for c in carried:
+            c.put_back()
+        raise Fail("another commit landed during the sync; nothing changed, run it again")
+    for c in carried:
+        c.write_merged()
+    ahead = out("rev-list", "--count", f"{up}..{new}")
+    print(f"synced: HEAD {old[:8]} -> {new[:8]}; {ahead} local commit(s) to push")
+    if carried:
+        print("carried other sessions' uncommitted edits across the sync in: "
+              + ", ".join(c.path for c in carried)
+              + f" (copies of the edited files as they were: {carried[0].backup_dir})")
+    return 0
+
+
+class Carry:
+    """One file whose uncommitted (unstaged) edits are carried across a sync: its content as edited, the
+    3-way merge of those edits onto the incoming version, and a backup of the edited file in .git."""
+
+    def __init__(self, path, root, base, edited, merged, backup_dir):
+        self.path, self.base, self.edited, self.merged = path, base, edited, merged
+        self.full = os.path.join(root, path)
+        self.mode = os.stat(self.full).st_mode
+        self.backup_dir = backup_dir
+        dest = os.path.join(backup_dir, path)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "wb") as f:
+            f.write(edited)
+
+    def _write(self, data):
+        with open(self.full, "wb") as f:
+            f.write(data)
+        os.chmod(self.full, self.mode)
+
+    def restore_base(self):
+        """Put the committed version back, so read-tree sees an unmodified file. Refuses if the file
+        changed since the merge was planned (another session wrote to it meanwhile)."""
+        with open(self.full, "rb") as f:
+            if f.read() != self.edited:
+                raise Fail(f"{self.path} changed while the sync was running; nothing changed, run it again")
+        self._write(self.base)
+
+    def put_back(self):
+        self._write(self.edited)
+
+    def write_merged(self):
+        self._write(self.merged)
+
+
+def carry_plan(old, new, root):
+    """The files that the change OLD..NEW touches and that have unstaged edits in the working tree, each
+    with those edits merged onto NEW's version by `git merge-file`. Refuses, changing nothing, if a merge
+    conflicts or a file can't be merged as text (binary, symlink, submodule, deleted on either side), so
+    another session's work is never lost or half-applied (24 Nov 2026: one session's uncommitted README
+    edit blocked every other session's sync in the shared checkout for hours)."""
+    changed = set(out("diff", "--name-only", "--no-renames", old, new).splitlines())
+    staged = set(out("diff", "--name-only", "--cached", "--no-renames").splitlines())
+    dirty = (set(out("diff", "--name-only", "--no-renames").splitlines()) | staged) & changed
+    if not dirty:
+        return []
+    backup_dir = os.path.join(out("rev-parse", "--absolute-git-dir"), "commit-own-carried",
+                              out("rev-parse", "--short", new))
+    plans, problems = [], []
+    for path in sorted(dirty):
+        full = os.path.join(root, path)
+        b_old, b_new = blob_of(old, path), blob_of(new, path)
+        index = out("ls-files", "-s", "--", path).split()
+        if path in staged and ((b_new and len(index) >= 2 and index[1] == b_new[1]) or (not b_new and not index)):
+            continue  # already staged at NEW's version, or deleted as NEW deletes it; read-tree keeps it
+        if path in staged:
+            problems.append(f"{path} (staged)")
+            continue
+        if (not b_old or not b_new or b_old[0] not in ("100644", "100755") or b_new[0] not in ("100644", "100755")
+                or os.path.islink(full) or not os.path.isfile(full)):
+            problems.append(f"{path} (not a plain file on both sides)")
+            continue
+        base, theirs = read_blob(b_old[1]), read_blob(b_new[1])
+        with open(full, "rb") as f:
+            edited = f.read()
+        if b"\0" in base + theirs + edited:
+            problems.append(f"{path} (binary)")
+            continue
+        with tempfile.TemporaryDirectory() as tmp:
+            names = []
+            for name, data in (("edited", edited), ("base", base), ("incoming", theirs)):
+                p = os.path.join(tmp, name)
+                with open(p, "wb") as f:
+                    f.write(data)
+                names.append(p)
+            r = git("merge-file", "-p", "--quiet", *names, check=False)
+        if r.returncode != 0:
+            problems.append(f"{path} (the uncommitted edits overlap the incoming change)")
+            continue
+        plans.append((path, base, edited, r.stdout))
+    if problems:
+        raise Fail("incoming changes touch files with uncommitted edits that can't be carried across; "
+                   "nothing changed:\n  " + "\n  ".join(problems))
+    return [Carry(p, root, base, edited, merged, backup_dir) for p, base, edited, merged in plans]
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="commit-own", description=__doc__.split("\n\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    h = sub.add_parser("hunks")
+    h.add_argument("paths", nargs="+")
+    c = sub.add_parser("commit")
+    c.add_argument("-m", "--message", action="append", required=True)
+    c.add_argument("--amend", action="store_true")
+    c.add_argument("--expect-head", metavar="REV")
+    c.add_argument("--log", action="append", default=[])
+    c.add_argument("--session")
+    c.add_argument("paths", nargs="*")
+    s = sub.add_parser("sync")
+    s.add_argument("--to")
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    args = p.parse_args(argv)
+    cwd = os.getcwd()
+    try:
+        root = out("rev-parse", "--show-toplevel")
+        # Read paths as git does, relative to the current directory, then
+        # work from the root.
+        if args.cmd in ("hunks", "commit"):
+            args.paths = [norm_spec(x, root) for x in args.paths]
+        if args.cmd == "commit":
+            args.log = [resolve(x, root) for x in args.log]
+        os.chdir(root)
+        return {"hunks": cmd_hunks, "commit": cmd_commit, "sync": cmd_sync}[args.cmd](args, root)
+    except Fail as e:
+        print(f"commit-own: {e}", file=sys.stderr)
+        return 1
+    finally:
+        os.chdir(cwd)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -284,6 +284,13 @@
       "equivalence": "Equivalent after removing tool-specific skill frontmatter; body and auxiliary files match."
     },
     {
+      "name": "learning-review",
+      "claude": "claude/skills/learning-review/SKILL.md",
+      "codex": "codex/skills/learning-review/SKILL.md",
+      "status": "paired",
+      "equivalence": "Equivalent after removing tool-specific skill frontmatter; body and auxiliary files match."
+    },
+    {
       "name": "session-learning-capture",
       "claude": "claude/skills/session-learning-capture/SKILL.md",
       "codex": "codex/skills/session-learning-capture/SKILL.md",
@@ -557,13 +564,6 @@
       "codex": null,
       "status": "claude-only",
       "note": "Claude config README commit gate. Runs for both agents from the global Git pre-commit hook through claude/bin/agent-commit-gates, which passes a canonical git commit so the staged files are read from the index."
-    },
-    {
-      "name": "session-learning-capture.sh",
-      "claude": "claude/hooks/session-learning-capture.sh",
-      "codex": "codex/hooks/session-learning-capture.sh",
-      "status": "paired-unregistered",
-      "note": "Paired legacy Stop helper kept for tool parity, but it is not registered in live ~/.claude/settings.json or codex/hooks.json because Stop fires at turn end rather than true session exit. Session learning capture is prompted by the Emacs agent-before-exit path configured in emacs/config.org."
     },
     {
       "name": "sync-reasoning-tasks-worktree.sh",

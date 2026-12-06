@@ -70,6 +70,7 @@ publication process reviews the outgoing history and tree before a push.
 | `generate-readme` | Generate a GitHub-facing Emacs package README from its Org manual. | [Source](../../claude/skills/generate-readme/SKILL.md) | [Source](../../codex/skills/generate-readme/SKILL.md) |
 | `humanize` | Rewrite formulaic English prose while preserving meaning and voice. | [Source](../../claude/skills/humanize/SKILL.md) | [Source](../../codex/skills/humanize/SKILL.md) |
 | `interpretability-audit` | Review code for intent transparency and likely reader misunderstandings. | [Source](../../claude/skills/interpretability-audit/SKILL.md) | [Source](../../codex/skills/interpretability-audit/SKILL.md) |
+| `learning-review` | Review learning clusters with Pablo and implement approved ones. | [Source](../../claude/skills/learning-review/SKILL.md) | [Source](../../codex/skills/learning-review/SKILL.md) |
 | `lint-elisp` | Diagnose and fix Elisp byte-compilation and checkdoc findings. | [Source](../../claude/skills/lint-elisp/SKILL.md) | [Source](../../codex/skills/lint-elisp/SKILL.md) |
 | `move-session-log` | Relocate selected Claude or Codex session metadata. | [Source](../../claude/skills/move-session-log/SKILL.md) | [Source](../../codex/skills/move-session-log/SKILL.md) |
 | `orchestrate-review` | Coordinate author/reviewer work in two live Emacs sessions. | [Source](../../claude/skills/orchestrate-review/SKILL.md) | [Source](../../codex/skills/orchestrate-review/SKILL.md) |
@@ -83,7 +84,7 @@ publication process reviews the outgoing history and tree before a push.
 | `record-decisions` | Record evidence-backed decisions and maintain an index. | [Source](../../claude/skills/record-decisions/SKILL.md) | [Source](../../codex/skills/record-decisions/SKILL.md) |
 | `release-package` | Audit, prepare and release public Emacs packages. | [Source](../../claude/skills/release-package/SKILL.md) | [Source](../../codex/skills/release-package/SKILL.md) |
 | `request-review` | Request one independent committed-plan review in the opposite CLI. | [Source](../../claude/skills/request-review/SKILL.md) | [Source](../../codex/skills/request-review/SKILL.md) |
-| `session-learning-capture` | Capture de-identified session lessons as proposals. | [Source](../../claude/skills/session-learning-capture/SKILL.md) | [Source](../../codex/skills/session-learning-capture/SKILL.md) |
+| `session-learning-capture` | Capture at most two session lessons as clustered proposals. | [Source](../../claude/skills/session-learning-capture/SKILL.md) | [Source](../../codex/skills/session-learning-capture/SKILL.md) |
 | `test-suite` | Build meaningful behavioral and regression tests. | [Source](../../claude/skills/test-suite/SKILL.md) | [Source](../../codex/skills/test-suite/SKILL.md) |
 | `triage-personal-todos` | Prioritize personal Org tasks and select actionable work. | [Source](../../claude/skills/triage-personal-todos/SKILL.md) | [Source](../../codex/skills/triage-personal-todos/SKILL.md) |
 | `update-log` | Preserve project progress and complete local bookkeeping. | [Source](../../claude/skills/update-log/SKILL.md) | [Source](../../codex/skills/update-log/SKILL.md) |

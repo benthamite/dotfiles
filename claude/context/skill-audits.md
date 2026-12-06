@@ -17,4 +17,4 @@ Design and the first audit's method: `~/repos/forethought/ph-ps/projects/operati
 - Not yet compliant (TODO):
   - `update-log` (dotfiles `claude/skills/update-log/`) for sessions outside Epoch and Forethought: needs a target, checks and tests, and a chain entry whose directories cover those sessions.
   - Epoch's closeout, the workspace's `epoch-update-log` skill (`$EPOCH_WORKSPACE/.claude/skills/epoch-update-log/`): needs a target covering `$EPOCH_WORKSPACE` and `$EPOCH_PRIVATE_ROOT`, checks against the workspace's routing rules, tests, and the chain entry's directories widened to Epoch.
-  - `session-learning-capture`, the chain's first step: decide whether it counts as an exit-time skill under this principle (it only writes proposals to an inbox), and either add a target or record why not.
+  - `session-learning-capture`, the chain's first step: decide whether it counts as an exit-time skill under this principle, and either add a target or record why not. Revised 2026-12-06: its helper now refuses drafts that break the record rules, and the weekly digest and `learning-review` consume what it writes.

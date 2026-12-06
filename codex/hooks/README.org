@@ -74,8 +74,7 @@ The tracked [[file:../hooks.json][hooks.json]] file registers Codex hooks and is
 the =~/.codex/hooks.json= symlink. Registration and implementation are separate:
 the JSON chooses an event and matcher, while the scripts in this directory
 decide what to block, record, regenerate, or report. The five =lib-*= files are
-helpers rather than registered hooks. =session-learning-capture.sh= is
-a retained legacy helper and is not registered at present.
+helpers rather than registered hooks.
 
 These hooks supplement the written instructions with executable checks. An
 allowing result from one hook does not bypass another hook, the global rules,
@@ -411,7 +410,6 @@ tokens, =ya29.= access tokens) in the input guards and the redactor.
 | =require-codex-readme-update.sh= | Requires the Codex README with staged Codex integration or sync changes; dependency lockfiles do not count. Run for both agents from the global Git =pre-commit= hook by =claude/bin/agent-commit-gates=, which reads the staged files from the index. |
 | =anger-lock.sh= | At =UserPromptSubmit= (needs trusting in =/hooks=), runs =lib/python/anger_lock.py=: a Haiku call judges whether Pablo's own words show swearing, anger or abuse; if so the prompt is blocked with a break message and a fresh suggestion, and every Claude and Codex session is locked for =LOCK_SECONDS= (shared lock file =~/.local/state/anger-lock/locked-until=, which the guard's =security_controls= rule 9 keeps agents from changing). A classifier failure lets the prompt through with a visible warning. Tests: =tests/test_anger_lock.py=. |
 | =session-search-cleanup.sh= | At =SessionEnd=, terminates the search processes the ended thread left running, matched by =CODEX_THREAD_ID= in their environment, never by name alone (=lib/python/session_search_cleanup.py=). |
-| =session-learning-capture.sh= | Retained unregistered helper; validates Stop input and canonical cwd, emits escaped untrusted metadata, and reports malformed input without requesting capture. It writes no lesson records. |
 
 The documentation audit requires every tracked direct child to appear exactly
 once in this table. After changing a registered hook, verify the registration

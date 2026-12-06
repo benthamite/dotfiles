@@ -10,6 +10,11 @@
 #       With --expect-sha256, replace the existing record with DRAFT only if
 #       its current sha256 is HASH (preimage check for merges).
 #
+#   learning-record find|list|cluster|check|digest|resolve ...
+#       Cluster commands, run by learning_clusters.py in this directory
+#       (see its header).  publish runs `check` on the draft first and
+#       exits 6 if the draft breaks the record rules.
+#
 # KEY is TOOL-SESSIONID (e.g. claude-90001c89-...).  The inbox defaults to
 # ~/repos/dotfiles/.agent-learnings/inbox; SESSION_LEARNING_INBOX
 # overrides it for tests.  Exit codes: 0 ok, 1 usage/safety error,
@@ -21,6 +26,12 @@ set -euo pipefail
 inbox=${SESSION_LEARNING_INBOX:-"$HOME/repos/dotfiles/.agent-learnings/inbox"}
 
 die() { printf 'learning-record: %s\n' "$2" >&2; exit "$1"; }
+
+here=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
+clusters="$here/learning_clusters.py"
+case "${1:-}" in
+  find|list|cluster|check|digest|resolve) exec python3 "$clusters" "$@" ;;
+esac
 
 [ "$#" -ge 2 ] || die 1 "usage: learning-record show KEY | publish KEY DRAFT [--expect-sha256 HASH]"
 mode=$1
@@ -64,6 +75,7 @@ case "$mode" in
     draft=$3
     [ -f "$draft" ] && [ ! -L "$draft" ] && [ -O "$draft" ] ||
       die 1 "draft must be a regular file you own: $draft"
+    python3 "$clusters" check "$draft" || die 6 "draft breaks the record rules: $draft"
     expect=""
     if [ "$#" -eq 5 ]; then
       [ "$4" = --expect-sha256 ] || die 1 "unknown option: $4"

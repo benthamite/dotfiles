@@ -1,21 +1,32 @@
 #+title: Agent-learning workflow state
 #+author: Pablo Stafforini
 
-This directory is Drive-synced personal workflow state for candidate agent
-lessons. It is not durable agent memory and a record grants no instruction or
-implementation authority. Git ignore rules do not prevent synchronization or
-authorize transferring employer, customer or other restricted information here.
+This directory holds proposals for improving Pablo's agent setup, written by
+agents at the end of sessions. It is local workflow state, ignored by Git
+except for this README and the two =.gitkeep= files. A record is a proposal:
+it is not agent memory and grants no authority to implement anything. Records
+must not contain credentials, other people's data or an employer's
+confidential detail.
 
-The =session-learning-capture= workflow may write a candidate record to
-=inbox/= at the end of a session. Capture stops there: it does not implement a
-proposal, edit instructions, or promote a lesson. A later explicitly authorized
-review decides whether a candidate belongs in a skill, hook, instruction file,
-test or other owner. Do not assume a =session-retro= consumer is installed or
-that review happens automatically. Capture does not move records to =archive/=.
+How a lesson moves through it:
 
-Actual inbox and archive records are ignored by Git; only the two =.gitkeep=
-files and this README are public. Both directories may contain provisional or
-private context, so their contents should not be staged as ordinary dotfiles
-documentation. Bind records to their full source-session identity, preserve
-existing candidates on retries, and refuse collisions or uncertain writes.
-Scores and autonomy labels are proposed routing metadata, never authorization.
+1. *Capture.* The =session-learning-capture= skill, first step of the Emacs
+   before-exit chain, writes at most two candidates per session to
+   =inbox/TOOL-SESSIONID.md= through its =scripts/learning-record= helper.
+   Each candidate names a mechanism slug; candidates from different sessions
+   with the same slug form a cluster, weighted by the number of sessions.
+2. *Digest.* The launchd job =com.stafforini.learning-digest= runs
+   =learning-record digest --send= each Monday and emails Pablo up to five
+   clusters that are new or grew since the last email: those reported by two
+   or more sessions, valued 80 or more, or reported again after a decision.
+   =digest-state.json= records what the last email showed.
+3. *Review.* The =learning-review= skill checks clusters against the present
+   state, puts them to Pablo as one decision list, implements what he approves
+   and runs =learning-record resolve=. Decisions live in =mechanisms.json=. A
+   record moves to =archive/DATE/= once every mechanism it names is decided.
+4. *Recurrence.* A decided mechanism still takes new reports. One report after
+   =implemented= shows the cluster as recurred after fix; three after
+   =rejected= raise it again.
+
+Records written before 6 December 2026 use an older format without mechanism
+slugs. The helper ignores them; =reviews/= holds the reviews made of them.

@@ -405,13 +405,20 @@ paths. It preserves read-only diagnosis, allows an explicitly pending
 disposition, and requires direct symptom evidence before claiming repair or
 closing an architectural issue.
 
-The paired =session-learning-capture= skill records proposals only after checking
-session provenance and permission to use the Drive-synced personal inbox.
-Stable full-session record keys and no-clobber publication protect retries;
-capture does not promote lessons or imply that a review consumer is installed.
-Records are read and published only through the bundled
-=scripts/learning-record= helper, which owns the per-record lock so that no
-hand-written lock cleanup triggers a permission prompt.
+The paired =session-learning-capture= skill runs first in the Emacs before-exit
+chain and records at most two proposals per session in the local, Git-ignored
+inbox =.agent-learnings/inbox/=; most sessions should record none. Each
+proposal names a mechanism slug, and proposals from different sessions that
+share a slug form a cluster. Records are published only through the bundled
+=scripts/learning-record= helper, which holds the per-record lock, refuses a
+draft that breaks the record rules (more than two candidates, a missing field,
+a value below 60 for a mechanism not seen before) and also lists, searches and
+resolves clusters. The launchd job =com.stafforini.learning-digest= emails
+Pablo each Monday the clusters that are new or grew. The paired
+=learning-review= skill is where he decides on them: it checks each cluster
+against the present state, implements what he approves and records the
+decision, which archives the finished records. A mechanism reported again
+after its fix is shown as recurred.
 
 The paired =release-package= skill distinguishes candidate audits and preparation
 from publication. An explicit release request is itself the authorization to

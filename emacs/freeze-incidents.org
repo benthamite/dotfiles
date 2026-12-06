@@ -141,6 +141,39 @@ the "Already tried" list in place.
 
 * Incidents
 
+** 2026-12-06 05:00 → 08:17: midnight save waiting on a native dialog box (fixed: dotfiles =a0dccb4e5=, =995d997ff= and its two successors)
+
+- =midnight-hook= ran =files-extras-save-all-buffers=. One modified buffer
+  visited =docs/audits/audio-sources-20261205.md= in the tangodb worktree
+  =audio-sources-audit=, which had since been removed. =basic-save-buffer-2=
+  asked "Directory ... does not exist; create?" and waited until Pablo
+  clicked Yes at 08:17; the rest of the hook ran only then.
+- The buffer was modified without any edit: =markdown-mode-hook= runs
+  =markdown-mode-extras-align-all-tables=, which realigned its table on
+  open (the saved copy differs from tangodb =b25b1cb2be= only in the
+  table's padding). Who opened the file and who removed the worktree were
+  not established.
+- Why the 60 s limit (=2181877c7=) did not hold: it starts from
+  =minibuffer-setup-hook=, and this question was a native dialog box.
+  =use-dialog-box-p= picks a dialog whenever the last input event was a
+  mouse event, whoever asks (that the last event was one is inferred from
+  the dialog, not observed).
+- Fixes: the save predicate skips, with a message, any buffer whose save
+  would ask (directory gone, file changed on disk, write-protected, as well
+  as unencodable characters); =use-dialog-box= is nil, so every question
+  reaches the minibuffer and its limit (a first version advised
+  =use-dialog-box-p= only, which =map-y-or-n-p= and C =yes-or-no-p= do not
+  call); =simple-extras-call-verbosely-in-background= catches the quit of an
+  abandoned question, so the rest of =midnight-hook= still runs. Verified
+  by tests and by direct calls in the running Emacs; no real overnight run
+  yet. The watchdog logged the outage at 05:01:39 and nothing alerted.
+- Not covered: questions from =before-save-hook= or =write-file-functions=,
+  questions asked by a timer while a command runs, and prompts outside
+  Emacs (pinentry, Git credentials). A skipped buffer stays modified and is
+  reported again each night.
+- Same class as 2026-11-28 and 2026-12-03 (background code waiting on a
+  question).
+
 ** 2026-12-05 17:20: server parked in the debugger by an Org LaTeX preview (fixed locally: org-mode =b9680088d=; not upstream)
 
 - An agent session opened a new Org file carrying =#+startup: latexpreview=

@@ -104,5 +104,26 @@
       ;; Should not contain other sections
       (should-not (string-match-p "Intro text" section)))))
 
+;;;; align-all-tables
+
+(ert-deftest markdown-mode-extras-test-align-all-tables-keeps-unmodified ()
+  "Aligning from Lisp aligns the table and leaves the buffer unmodified."
+  (with-temp-buffer
+    (markdown-mode)
+    (insert "| a | long header |\n|---|---|\n| value | b |\n")
+    (set-buffer-modified-p nil)
+    (markdown-mode-extras-align-all-tables)
+    (should (string-match-p "^| a     | long header |$" (buffer-string)))
+    (should-not (buffer-modified-p))))
+
+(ert-deftest markdown-mode-extras-test-align-all-tables-interactive-modifies ()
+  "Aligning by hand marks the buffer modified."
+  (with-temp-buffer
+    (markdown-mode)
+    (insert "| a | long header |\n|---|---|\n| value | b |\n")
+    (set-buffer-modified-p nil)
+    (call-interactively #'markdown-mode-extras-align-all-tables)
+    (should (buffer-modified-p))))
+
 (provide 'markdown-mode-extras-test)
 ;;; markdown-mode-extras-test.el ends here

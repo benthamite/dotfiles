@@ -111,18 +111,26 @@ See also `org-extras-paste-with-conversion'.  For the reverse process, use
 
 ;;;###autoload
 (defun markdown-mode-extras-align-all-tables ()
-  "Align every table in the current buffer."
+  "Align every table in the current buffer.
+When called from Lisp, as `markdown-mode-hook' does, leave the buffer's
+modified flag as it was: a file that was only opened must not look
+edited, or `files-extras-save-all-buffers' would rewrite it on disk.
+The alignment reaches the file with the next real edit and save."
   (interactive)
-  (save-excursion
-    (goto-char (point-min))
-    (while (not (eobp))
-      (if (markdown-table-at-point-p)
-          (let ((end (copy-marker (markdown-table-end))))
-            (markdown-table-align)
-            (goto-char end)
-            (set-marker end nil)
-            (forward-line 1))
-        (forward-line 1)))))
+  (let ((modified (buffer-modified-p))
+        (interactive (called-interactively-p 'any)))
+    (save-excursion
+      (goto-char (point-min))
+      (while (not (eobp))
+        (if (markdown-table-at-point-p)
+            (let ((end (copy-marker (markdown-table-end))))
+              (markdown-table-align)
+              (goto-char end)
+              (set-marker end nil)
+              (forward-line 1))
+          (forward-line 1))))
+    (unless interactive
+      (restore-buffer-modified-p modified))))
 
 ;;;###autoload
 (defun markdown-mode-extras-preview ()

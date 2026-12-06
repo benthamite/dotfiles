@@ -123,7 +123,11 @@ The command ~markdown-mode-extras-align-all-tables~ walks the buffer
 and calls ~markdown-table-align~ on every pipe table it finds, so
 column separators line up visually.  The command is wired to
 =markdown-mode-hook= so that tables are aligned whenever a Markdown
-(or GFM) buffer is visited.  Re-running the command is useful after
+(or GFM) buffer is visited.  That automatic alignment does not mark
+the buffer as modified, so merely opening a file never causes it to be
+rewritten on disk; the alignment is saved with the next real edit.
+Calling the command by hand does mark the buffer modified.  Re-running
+the command is useful after
 pasting or editing table data that leaves the columns misaligned.
 
 * Functions

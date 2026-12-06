@@ -167,6 +167,9 @@ the "Already tried" list in place.
   abandoned question, so the rest of =midnight-hook= still runs. Verified
   by tests and by direct calls in the running Emacs; no real overnight run
   yet. The watchdog logged the outage at 05:01:39 and nothing alerted.
+- The automatic table alignment no longer marks the buffer modified
+  (Pablo, 6 Dec), so opening a Markdown file does not queue it for the
+  midnight save.
 - Not covered: questions from =before-save-hook= or =write-file-functions=,
   questions asked by a timer while a command runs, and prompts outside
   Emacs (pinentry, Git credentials). A skipped buffer stays modified and is

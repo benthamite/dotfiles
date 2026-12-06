@@ -141,6 +141,25 @@ the "Already tried" list in place.
 
 * Incidents
 
+** 2026-12-06 08:19 → 08:21: LanguageTool responses nested to the Lisp depth limit (fixed: flycheck-languagetool =11647fc=, agent =1ec29a1=)
+
+- Two minutes after the dialog below was answered, many LanguageTool
+  requests failed together ("failed with code 54", localhost:8081). That they
+  piled up behind the dialog is inferred.
+- =flycheck-languagetool--read-results= killed its response buffer inside the
+  url sentinel; =kill-buffer= → =delete-process= → =status_notify= ran the next
+  failed connection's sentinel inside it, and so on to =max-lisp-eval-depth=
+  (stack =20261206-082001-error.txt=; 133 "error in process sentinel" lines).
+  Same mechanism as agent.el's query loop of 2026-10-12.
+- Side damage: timers that fired at that depth died. Two of them collected
+  agent.el's session status, so two accounts' session colours stayed frozen
+  until 14:15 (=docs/agent-el-session-status-history.md=, 12-06).
+- Fixes: the response buffer is killed from a timer, with its sentinel
+  detached (20 failed connections nested 21 deep before, 1 after); agent.el
+  replaces a status query whose result was lost. Both loaded and checked live.
+- Rule for both: never kill a process buffer inside a sentinel, and never let
+  a one-shot callback be the only thing that clears a "running" flag.
+
 ** 2026-12-06 05:00 → 08:17: midnight save waiting on a native dialog box (fixed: dotfiles =a0dccb4e5=, =995d997ff= and its two successors)
 
 - =midnight-hook= ran =files-extras-save-all-buffers=. One modified buffer

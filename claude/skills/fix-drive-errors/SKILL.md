@@ -52,8 +52,8 @@ walked; archive-file contents are not inspected.
 A basename match is only a candidate, not `LIVE`/`STALE` proof. Resolve its exact
 path, file type, contents, account, and creation workflow before any mutation.
 Zero matches means none were found in the traversed scope, not that the row is
-stale. Every repository belongs under `~/repos`, dotfiles included, and none
-under Drive. Drive still contains documents, archives, and retained git
+stale. No repository belongs under Drive: each lives under `~/repos`, dotfiles
+included, except the package clones Elpaca keeps in the Emacs profile. Drive still contains documents, archives, and retained git
 metadata. Do not treat the whole root as disposable development state.
 
 ## Repair the evidenced cause

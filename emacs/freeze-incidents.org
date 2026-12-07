@@ -215,6 +215,13 @@ the "Already tried" list in place.
   (PAB-1769, deferred to 16 Dec) were never decided; the global agent cap
   (open since 10-19) was never decided, and TangoDB's CPU gate (4-5 Dec)
   limits CPU only, not memory or swap.
+- Done 7 Dec (owner's approval): ~/repos/.worktrees excluded; old backup
+  deleted; client uninstalled and reinstalled fresh (not inherited); the
+  reinstall reset the exclusions, so the owner re-added ~/repos/.worktrees
+  (checked in bzinfo.xml). TangoDB source-search now answers from an index
+  (no 1.8 GB scan per query). Global agent cap deferred by the owner.
+- TODO re-measure on 14 Dec: bzfileids.dat size, bztransmit footprint, swap;
+  record here whether the index stays small.
 
 ** 2026-12-06 08:19 → 08:21: LanguageTool responses nested to the Lisp depth limit; 19 timers stranded until 21:53 (fixed: flycheck-languagetool =11647fc=, agent =1ec29a1=; workaround: dotfiles =2df857ba8=)
 

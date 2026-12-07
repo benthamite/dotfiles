@@ -83,7 +83,9 @@ that fetching and pushing never block Emacs, and report its failures."
   "Revert buffers changed by PROCESS's merges and report a failure EVENT.
 The program reports each repository's failure through the shared alert
 service; a non-zero exit means that report or its heartbeat was not
-delivered, so it is reported here with `simple-extras-scheduled-job-failed'."
+delivered, so it is reported here with `simple-extras-scheduled-job-failed',
+without the grace period: only `midnight-hook' runs the program, once a
+day, so nothing reruns it within the hour."
   (when (memq (process-status process) '(exit signal))
     (let ((enable-local-variables :safe))
       (dolist (directory paths-dir-all-repos)
@@ -92,7 +94,8 @@ delivered, so it is reported here with `simple-extras-scheduled-job-failed'."
       (simple-extras-scheduled-job-failed
        'magit-extras-stage-commit-and-push-all-repos
        (list 'error (format "midnight-repo-sync %s; see buffer \" *midnight-repo-sync*\""
-                            (string-trim event)))))))
+                            (string-trim event)))
+       t))))
 
 (defun magit-extras-revert-clean-buffers-in-directory (directory)
   "Revert unmodified file-visiting buffers under DIRECTORY.

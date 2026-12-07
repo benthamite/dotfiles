@@ -89,11 +89,13 @@
               ((symbol-function 'magit-extras-revert-clean-buffers-in-directory)
                (lambda (dir) (push dir reverted)))
               ((symbol-function 'simple-extras-scheduled-job-failed)
-               (lambda (job err) (push (cons job (error-message-string err)) reported))))
+               (lambda (job err &optional immediate)
+                 (push (list job (error-message-string err) immediate) reported))))
       (magit-extras--midnight-repo-sync-sentinel 'proc "exited abnormally\n"))
     (should (equal reverted '("/r/one/")))
     (should (eq (caar reported) 'magit-extras-stage-commit-and-push-all-repos))
-    (should (string-match-p "midnight-repo-sync" (cdar reported)))))
+    (should (string-match-p "midnight-repo-sync" (cadar reported)))
+    (should (eq (nth 2 (car reported)) t))))
 
 (provide 'magit-extra-test)
 ;;; magit-extra-test.el ends here

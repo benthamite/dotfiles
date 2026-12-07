@@ -35,15 +35,16 @@ to `org-gcal-sync', so fetching never ran."
   (let ((org-gcal-extras--sync-chain-active nil)
         reported chain)
     (cl-letf (((symbol-function 'simple-extras-scheduled-job-failed)
-               (lambda (job err)
-                 (push (cons job (error-message-string err)) reported))))
-      (let ((simple-extras-scheduled-job-current 'org-gcal-sync))
+               (lambda (job err &optional immediate)
+                 (push (list job (error-message-string err) immediate) reported))))
+      (let ((simple-extras-scheduled-job-current 'org-gcal-sync)
+            (simple-extras-scheduled-job-immediate t))
         (setq chain (org-gcal-extras--prevent-concurrent-sync
                      (lambda ()
                        (deferred:nextc (deferred:succeed nil)
                          (lambda (_) (error "Got error 401")))))))
       (ignore-errors (deferred:sync! chain)))
-    (should (equal reported '((org-gcal-sync . "Got error 401"))))
+    (should (equal reported '((org-gcal-sync "Got error 401" t))))
     (should-not org-gcal-extras--sync-chain-active)))
 
 ;;;; event filters

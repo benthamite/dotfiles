@@ -180,6 +180,7 @@ If FILE is nil, use `paths-file-ledger'."
 ;;;;; Fetch prices
 
 (defvar simple-extras-scheduled-job-current)
+(defvar simple-extras-scheduled-job-immediate)
 (declare-function simple-extras-scheduled-job-failed "simple-extras")
 
 ;;;###autoload
@@ -211,8 +212,10 @@ Run it in the background, showing its output when called as a command."
 Its output goes to the buffer *NAME*, displayed when SHOW is non-nil.  If
 a scheduled job started it (`simple-extras-scheduled-job-current') and it
 exits unsuccessfully, report that under the job: the process ends after the
-job's run has returned."
+job's run has returned, without the grace period if the job's failures
+skip it (`simple-extras-scheduled-job-immediate')."
   (let ((job (bound-and-true-p simple-extras-scheduled-job-current))
+        (immediate (bound-and-true-p simple-extras-scheduled-job-immediate))
         (buffer (get-buffer-create (format "*%s*" name)))
         (default-directory (expand-file-name "~/")))
     (with-current-buffer buffer
@@ -226,10 +229,12 @@ job's run has returned."
                   :noquery t
                   :sentinel (lambda (process _event)
                               (unless (process-live-p process)
-                                (ledger-mode-extras--update-finished process job))))))
+                                (ledger-mode-extras--update-finished
+                                 process job immediate))))))
 
-(defun ledger-mode-extras--update-finished (process job)
-  "Report how the price update PROCESS ended, under scheduled JOB if it failed."
+(defun ledger-mode-extras--update-finished (process job &optional immediate)
+  "Report how the price update PROCESS ended, under scheduled JOB if it failed.
+IMMEDIATE is passed to `simple-extras-scheduled-job-failed'."
   (let ((status (process-exit-status process)))
     (if (and (eq (process-status process) 'exit) (zerop status))
         (let ((inhibit-message t))
@@ -241,7 +246,7 @@ job's run has returned."
                                           (max (point-min) (- (point-max) 300))
                                           (point-max)))))))
         (if job
-            (simple-extras-scheduled-job-failed job (list 'error text))
+            (simple-extras-scheduled-job-failed job (list 'error text) immediate)
           (message "%s" text))))))
 
 ;;;;; Sort

@@ -37,6 +37,7 @@
 (require 'transient)
 
 (defvar simple-extras-scheduled-job-current)
+(defvar simple-extras-scheduled-job-immediate)
 (declare-function simple-extras-scheduled-job-failed "simple-extras")
 
 ;;;; Re-entrancy and prompt guards
@@ -98,11 +99,13 @@ call `org-gcal-extras--reset-sync-chain' if it is stuck")
     (setq org-gcal-extras--sync-chain-active t)
     (condition-case err
         (let ((result (apply orig-fun args))
-              (job (bound-and-true-p simple-extras-scheduled-job-current)))
+              (job (bound-and-true-p simple-extras-scheduled-job-current))
+              (immediate (bound-and-true-p simple-extras-scheduled-job-immediate)))
           (if (deferred-p result)
               (deferred:error
                 (deferred:nextc result #'org-gcal-extras--clear-sync-chain)
-                (lambda (err) (org-gcal-extras--clear-sync-chain-on-error err job)))
+                (lambda (err)
+                  (org-gcal-extras--clear-sync-chain-on-error err job immediate)))
             (setq org-gcal-extras--sync-chain-active nil)
             result))
       (error
@@ -114,15 +117,17 @@ call `org-gcal-extras--reset-sync-chain' if it is stuck")
   (setq org-gcal-extras--sync-chain-active nil)
   value)
 
-(defun org-gcal-extras--clear-sync-chain-on-error (err &optional job)
+(defun org-gcal-extras--clear-sync-chain-on-error (err &optional job immediate)
   "Clear `org-gcal-extras--sync-chain-active' and re-raise ERR.
 When JOB, the scheduled job that started the chain, is non-nil, report
 ERR under it first: the chain fails in a callback, after the job's run
-has returned."
+has returned.  IMMEDIATE, which JOB's run bound
+`simple-extras-scheduled-job-immediate' to, is passed on with it."
   (setq org-gcal-extras--sync-chain-active nil)
   (when job
     (simple-extras-scheduled-job-failed
-     job (if (and (consp err) (symbolp (car err))) err (list 'error (format "%S" err)))))
+     job (if (and (consp err) (symbolp (car err))) err (list 'error (format "%S" err)))
+     immediate))
   (signal (car-safe err) (cdr-safe err)))
 
 (dolist (fn '(org-gcal-sync

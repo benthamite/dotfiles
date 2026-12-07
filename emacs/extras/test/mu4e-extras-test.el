@@ -643,13 +643,16 @@
                                              :noquery t
                                              :sentinel #'ignore))))
               ((symbol-function 'simple-extras-scheduled-job-failed)
-               (lambda (job err) (push (cons job (error-message-string err)) reported))))
-      (let ((simple-extras-scheduled-job-current 'mu4e-extras-update-all-mail-and-index))
+               (lambda (job err &optional immediate)
+                 (push (list job (error-message-string err) immediate) reported))))
+      (let ((simple-extras-scheduled-job-current 'mu4e-extras-update-all-mail-and-index)
+            (simple-extras-scheduled-job-immediate t))
         (mu4e-extras-update-all-mail-and-index t))
       (with-timeout (10) (while (process-live-p process) (accept-process-output process 0.05)))
       (accept-process-output nil 0.1))
     (should (equal (mapcar #'car reported) '(mu4e-extras-update-all-mail-and-index)))
-    (should (string-match-p "exit\\|3" (cdar reported)))))
+    (should (string-match-p "exit\\|3" (cadar reported)))
+    (should (eq (nth 2 (car reported)) t))))
 
 (provide 'mu4e-extras-test)
 ;;; mu4e-extras-test.el ends here

@@ -225,12 +225,15 @@
 ;;;; Price updates
 
 (defun ledger-mode-extras-test--run (command job)
-  "Run COMMAND as a price update under scheduled JOB; return what was reported."
+  "Run COMMAND as a price update under scheduled JOB; return what was reported.
+The job runs as a midnight step would, with its failures reported at once."
   (require 'simple-extras)
   (let (reported)
     (cl-letf (((symbol-function 'simple-extras-scheduled-job-failed)
-               (lambda (job err) (push (cons job (error-message-string err)) reported))))
+               (lambda (job err &optional immediate)
+                 (push (list job (error-message-string err) immediate) reported))))
       (let* ((simple-extras-scheduled-job-current job)
+             (simple-extras-scheduled-job-immediate t)
              (inhibit-message t)
              (process (ledger-mode-extras--run-update "ledger-test-update" command)))
         (with-timeout (10) (while (process-live-p process) (accept-process-output process 0.05)))
@@ -242,7 +245,8 @@
   (let ((reported (ledger-mode-extras-test--run "echo boom >&2; exit 2"
                                                 'ledger-mode-extras-update-coin-prices)))
     (should (equal (mapcar #'car reported) '(ledger-mode-extras-update-coin-prices)))
-    (should (string-match-p "status 2.*boom" (cdar reported)))))
+    (should (string-match-p "status 2.*boom" (cadar reported)))
+    (should (eq (nth 2 (car reported)) t))))
 
 (ert-deftest ledger-mode-extras-test-successful-or-manual-update-is-not-reported ()
   "A successful update, or one no scheduled job started, reports nothing."

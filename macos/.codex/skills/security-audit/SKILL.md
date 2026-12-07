@@ -20,13 +20,43 @@ entry points before running them; related repository suites include live checks.
 
 An optional directory scopes secrets and dependency checks to that directory.
 Without one, use the current directory plus configuration locations relevant
-only to the selected domains. Machine checks concern the current Mac and, from
+only to the selected domains. Machine checks concern the current Mac (or a remote target, below) and, from
 Pablo's answers, the other always-on devices on his network; agent checks
 cover installed agents, their active account/profile configurations, and the
 current project's overrides; account checks cover the online accounts and email
 addresses resolved under [accounts](references/accounts.md); the practices
 interview covers Pablo's own answers. State these roots before scanning; do not silently
 expand into unrelated repositories or accounts.
+
+### Remote target
+
+Another Mac can be audited unattended from here over SSH, with the same
+coverage as a local run, once its owner has agreed to standing access. Which
+machine, which account and key, and how the access is restricted are
+machine-specific: they live in the private profile, never in this file.
+Remote Login needs "Allow full disk access for remote users" (Spanish:
+*Sesión remota*, *Permitir acceso completo al disco a los usuarios remotos*,
+General > Compartir) or privacy reads fail. Setup is one script Pablo runs in
+Terminal.app, typing the owner's password (a `!` command cannot prompt); it
+applies its restrictions only after a test login from here succeeds. Treat
+the access itself as an exposure in the report: whoever holds the key
+controls the target.
+
+With root, checks that need Pablo locally run directly: `sfltool dumpbtm`,
+root crontab, sudoers, `bputil -d`. Run per-user commands as the owner
+(`launchctl asuser UID sudo -u USER`). Bring tools, never take data: nothing
+that may hold a secret leaves the target. Copy a needed binary (e.g.
+`gitleaks`, for the history scan) to the account's home, run it there with
+full redaction, return counts only, and delete it. Non-secret metadata such as
+TCC databases may come back (0700 scratch) for `scripts/tcc-grants.py --db`.
+The target may lack Command Line Tools, where `python3` opens an install
+prompt; do not install them. Pass multi-line remote scripts as files
+(Write, `scp`, `sudo bash FILE`): the guard denies heredoc programs naming
+sensitive files. The secrets, supply-chain and agent domains run as inventory
+and usually conclude not applicable, with that evidence. The account domain
+needs the owner's sign-ins. Changes to the target's security settings follow
+the same rule as on this Mac: prepare them as a script Pablo launches. The
+private report and TODOs name the target.
 
 ## Update check
 
@@ -366,7 +396,7 @@ A finding that lives only in a report or session log gets lost: the 2026-10-17
 accounts run left three open items in its log and nowhere else. Before ending
 a run, give every finding and deferred remediation step not resolved and
 verified in the session a `** TODO` heading under `* PROJECT dotfiles` in
-`~/repos/notes/protean-projects.org`, which syncs to his Linear under that
+`~/repos/notes/projects/dotfiles.org`, which syncs to his Linear under that
 project. Never put them in an inbox file (`~/repos/android/inbox-*.org`):
 inboxes are for unsorted captures, not project tasks. Order them by
 severity and, within accounts, by the account tiers in the accounts reference.

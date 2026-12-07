@@ -1,0 +1,67 @@
+# Repairing Pablo's automations
+
+Alerts for a failure follow `alerting.md`, when a job runs `scheduling.md`, where an always-on service runs `hosting.md`. This note covers what happens after a job fails.
+
+Principle (Pablo, 2026-12-05): a failed automation is first handled by a watchdog that tries to diagnose and fix it without Pablo, and every scheduled or always-on job is either covered by one or carries a written, dated opt-out. Pablo is never the relay who pastes a failure email into an agent session. Until 5 Dec 2026 he was: the personal watchdog handled 5 of 49 launchd jobs, because a job was covered only if someone listed it by hand and nothing required that.
+
+## The standard
+
+One design, taken from Epoch's alert-responder (`~/repos/epoch/alert-responder/README.md`), which every watchdog meets or lists its gaps against under "Instances":
+
+1. **Maintainer context.** The repair session works in the failing project's checkout with what a maintainer's session there would have: its instructions, logs, network, and a way to reproduce the failure.
+2. **Fix, then prove.** A fix counts only when a later real run that contains it succeeds.
+3. **One decision list.** What needs Pablo arrives once, as one numbered list of decisions, each with a recommendation.
+4. **Nothing fails silently.** A coverage check finds every job the watchdog does not cover and every failed run that alerted nowhere. Coverage is the default; an opt-out names its reason, who decided and a review date, and stops applying after that date.
+5. **Self-monitoring.** The watchdog's own failure, and an incident it lost, are reported through the shared alert service.
+6. **One incident per failure.** Repeats attach to the open incident; several jobs failing from one cause (an overloaded Mac) are one incident.
+
+Mechanical conditions never reach a session or Pablo: a retry, a wait for the network, a reload of a job whose committed code changed are done by code (first instance: the launchd monitor's `code-drift` reload, 2026-12-05). A push rejected because the remote moved is one: the job fetches and integrates the remote by code when git can do so without a conflict, pushes, and reports only a conflict, which needs a person; it never force-pushes (instances: FIAS's treasury updater, which rebases its machine-only checkout; dotfiles `bin/midnight-repo-sync`, which merges, since the repositories it syncs are shared with people, 2026-12-07).
+
+## Which watchdog
+
+By where the job runs, never a new one per project:
+
+- **launchd jobs on the Mac**: the personal responder, `com.stafforini.launchd-responder` (`~/repos/launchd/README.md`, "Self-Healing Responder").
+- **Forethought's GitHub workflows**: the ph-ps watchdog (`~/repos/forethought/ph-ps/infra/watchdog/README.md`), shared with Peter. We change it ourselves in ph-ps like any other code, without proposing it to him first (Pablo, 2026-12-07); check its recent commits before changing it, so as not to collide with his work.
+- **Epoch's automations**: Epoch's alert-responder.
+- **Pablo's personal GitHub workflows**: none yet (TODO); until one exists their failures only alert, through `alerting.md`.
+- **Jobs Emacs schedules** (`midnight-hook`, idle timers): none yet (TODO). A failure reaches Pablo only where the job reports to `alerting.md`'s service itself (first instance: `midnight-repo-sync`, 2026-12-07); the other `midnight-hook` steps still only write to `*Messages*` (TODO).
+
+## Where a new job runs
+
+Decide before writing it, and record the answer where the job is registered. A job stays on the Mac only if one of these holds; otherwise it is a GitHub workflow:
+
+1. the Mac, its apps or what Pablo does on it is the subject (Emacs server, Time Machine, screenshots);
+2. its data exists only on the Mac;
+3. it drives a logged-in app there;
+4. its access is tied to the device or the home network;
+5. its result must land on the Mac.
+
+Reasons 2 to 5 are often accidents of how a job was first written; say which reason applies, so it can be revisited. The 49 jobs of 5 Dec 2026 are classified in `~/repos/launchd/plans/2026-12-05-job-placement.md` (30 Mac, 12 that a second always-on Mac could take, 7 movable to GitHub). A second Mac was considered and not bought (2026-12-05).
+
+## Unattended sessions on the Mac
+
+A repair session on the Mac runs as Pablo with nobody watching, on input (a failure log) that may carry text from the web or from mail. A CI runner is disposable and holds a few scoped secrets; the Mac holds everything. So Mac sessions do not get the access Pablo's own sessions have. Built on 2026-12-06 (`~/repos/launchd/README.md`, "Session access"), after three adversarial reviews:
+
+- **Reads by allow list.** A session reads only its incident: a one-commit copy of the job's repositories, its work directory, the job's declared logs and state, and a minimal system list. Each declared repository states its private paths, which stay denied. If the list cannot be built, no session starts and the incident goes to Pablo. Never replace this with a deny list.
+- **Nothing of Pablo's Claude configuration is loaded**, the session runs only on the CLI build the confinement drill passed, and no process outlives it.
+- **Fixes by allow list.** A fix may touch only the failing job's declared `code` paths; a job without a narrow `code` is diagnose-only.
+- **Held by default** (Pablo, 2026-12-06): a fix that passes the checks is deployed, and a daemon restarted for it, only after Pablo approves it with `bin/launchd-fix approve INCIDENT`; the email shows the diff. A job deploys by itself only when its registry entry says `deploy: auto`. Reason: nearly every job takes outside text as input, and an injected session's fix would otherwise run as Pablo before he saw it.
+
+Not built: a network policy per job and a trusted probe that reruns the failing step with real credentials.
+
+## Adding or changing a job
+
+1. Decide where it runs (above), then `hosting.md` if it is always-on.
+2. Register it: a launchd job only through `~/repos/launchd/bin/launchd-install.py`.
+3. Give it its alert route (`alerting.md`) and, if it must run on time, a second trigger (`scheduling.md`).
+4. Confirm its watchdog covers it, or record the opt-out.
+5. Retire a job with `launchd-retire.py`; remove its monitor in the alert service too.
+
+## Instances
+
+- Personal responder: meets 1 in part (confined sessions; no network, no rerun probe), 2, 3 (a decision email; approval by command, no reply path), 4 and 5, and most of 6. Since 2026-12-06 it handles 38 of 51 jobs, 10 of them for diagnosis only; 13 carry a dated opt-out with its specific reason (TangoDB's six until session copies can be sparse; `home`, which tracks private notes; jobs with no repository of their own). Not yet (TODO; `~/repos/launchd/plans/2026-12-05-responder-covers-every-job.md`): those 13, the network policy and rerun probe, grouping of simultaneous failures.
+- ph-ps watchdog (audited from its code on 2026-12-05; gaps closed in ph-ps on 2026-12-07, `66ce69d65`..`4c1ebbba8`): meets 1, 2, 3, 5 and 6, and 4 in part. 2: a fix is Verified only when a successful run contains its commit (else Recovered, fix unproven). 3: needs-human arrives as one numbered decision list with recommendations; replies in Epoch's grammar (`1 do, 2 skip`, `N done`, `N: <instruction>`, `approve`) are recorded, and approved decisions start a session that carries out only those. 6: repeats attach to the open incident; another workflow's failure with the same error lines, or whose diagnosis names a cause (`CAUSE`) already open, points to that incident without a tag (a different-looking error still costs one diagnosis before it is grouped). 4: `scripts/check-automations` fails a push that adds an unregistered workflow; cancelled runs alert unless a newer run of their concurrency group superseded them; the reconcile sweeps back to its last finished run. Not re-audited: whether opt-outs name a reason, who decided and a review date. It does some things better than the reference, worth adopting elsewhere: per-workflow rules for which success covers a failure, coverage enforced before merge, a session that never holds a write token.
+- Epoch's alert-responder: the reference.
+- Personal GitHub workflows (The Hinge's daily issue, stafforini.com's filing watcher): alert only (TODO).
+- To move to GitHub (TODO): the seven jobs marked A in the placement table.

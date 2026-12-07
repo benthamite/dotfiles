@@ -14,6 +14,8 @@ Subcommands:
   record-live REPO LABEL PACKAGE COMMIT   record a passing live check of COMMIT
   pre-commit                              git pre-commit hook body
   post-commit                             git post-commit hook body
+  landed OLD NEW                          post-commit for each commit OLD..NEW
+                                          that bin/dotfiles-worktree landed
   stop-check --agent claude|codex         agent Stop hook (hook JSON on stdin)
   pending-commits                         print commits with unpaid live debts
 """
@@ -534,10 +536,32 @@ def cmd_post_commit(_args: list[str]) -> int:
     root = repo_root(Path.cwd())
     if throwaway_repo(root):
         return 0
-    commit = git(root, "rev-parse", "HEAD").decode().strip()
+    record_debts(root, git(root, "rev-parse", "HEAD").decode().strip(), session)
+    return 0
+
+
+def cmd_landed(args: list[str]) -> int:
+    """Record debts for the commits OLD..NEW that bin/dotfiles-worktree just
+    landed on the branch of the checkout at the current directory.  post-commit
+    recorded them against the linked worktree's commits, and that worktree is
+    removed after landing, which settles those debts unpaid."""
+    old, new = args
+    session = agent_session()
+    if session is None:
+        return 0
+    root = repo_root(Path.cwd())
+    if throwaway_repo(root):
+        return 0
+    commits = git(root, "rev-list", "--reverse", f"{old}..{new}").decode().split()
+    for commit in commits:
+        record_debts(root, commit, session)
+    return 0
+
+
+def record_debts(root: Path, commit: str, session: str) -> None:
     changes = commit_changes(root, commit)
     if not changes:
-        return 0
+        return
     debts = []
     requirements = required_tests(root, changes)
     for label in missing_tests(root, requirements, tree_map(root, commit)):
@@ -545,13 +569,12 @@ def cmd_post_commit(_args: list[str]) -> int:
     for label in sorted({l for p, d in changes if (l := live_label(root, p, d))}):
         debts.append({"kind": "live", "label": label})
     if not debts:
-        return 0
+        return
     path = debt_path(session)
     with locked(path):
         records = read_records(path)
         records += [{**d, "repo": str(root), "commit": commit, "time": time.time()} for d in debts]
         write_records(path, records)
-    return 0
 
 
 def debt_satisfied(debt: dict) -> bool:
@@ -661,6 +684,7 @@ COMMANDS = {
     "record-live": cmd_record_live,
     "pre-commit": cmd_pre_commit,
     "post-commit": cmd_post_commit,
+    "landed": cmd_landed,
     "stop-check": cmd_stop_check,
     "pending-commits": cmd_pending_commits,
 }
@@ -676,7 +700,7 @@ def main() -> int:
         print(f"elisp-evidence {sys.argv[1]}: {error}", file=sys.stderr)
         # post-commit re-checks every agent commit and records any gap as a
         # debt, so a tool failure must not block a commit or end a turn.
-        return 0 if sys.argv[1] in ("pre-commit", "post-commit", "stop-check") else 1
+        return 0 if sys.argv[1] in ("pre-commit", "post-commit", "landed", "stop-check") else 1
 
 
 if __name__ == "__main__":

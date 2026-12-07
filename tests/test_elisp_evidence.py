@@ -420,6 +420,29 @@ class ElispEvidenceTest(unittest.TestCase):
         self.evidence(repo, "record-live", str(repo), "pkg", "pkg", self.head(repo))
         self.assertIsNone(self.stop(repo))
 
+    def test_landed_commits_keep_their_live_debt_after_the_worktree_goes(self) -> None:
+        # bin/dotfiles-worktree commits in a linked worktree, fast-forwards
+        # the main checkout and removes the worktree, which settles the
+        # worktree commit's debt; `landed` records it again on the main checkout.
+        repo = self.make_repo("elpaca/sources/pkg", {"pkg.el": "(provide 'pkg)\n"})
+        worktree = self.base / "worktree"
+        self.git(repo, "worktree", "add", "-q", "-b", "topic", str(worktree))
+        self.write(worktree, "pkg.el", "(provide 'pkg) ;; v2\n")
+        self.record_test(worktree, "pkg")
+        self.git(worktree, "commit", "-q", "-am", "v2")
+        old = self.head(repo)
+        self.git(repo, "merge", "-q", "--ff-only", "topic")
+        self.git(repo, "worktree", "remove", str(worktree))
+        self.git(repo, "branch", "-q", "-d", "topic")
+        self.assertIsNone(self.stop(repo))
+        result = self.evidence(repo, "landed", old, self.head(repo))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        decision = self.stop(repo)
+        self.assertEqual(decision["decision"], "block")
+        self.assertIn(f"in {repo} changed pkg", decision["reason"])
+        self.evidence(repo, "record-live", str(repo), "pkg", "pkg", self.head(repo))
+        self.assertIsNone(self.stop(repo))
+
     def test_stop_releases_after_repeated_blocks(self) -> None:
         repo = self.make_repo("elpaca/sources/pkg", {"pkg.el": "(provide 'pkg)\n"})
         self.write(repo, "pkg.el", "(provide 'pkg) ;; v2\n")

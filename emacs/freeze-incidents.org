@@ -153,7 +153,7 @@ the "Already tried" list in place.
 
 * Incidents
 
-** 2026-12-07 15:54: idle =ns_select= stopped servicing timers and the server with the screen locked and the display on (investigation, no change; still blocked at 16:02)
+** 2026-12-07 15:54 → 16:03: idle =ns_select= stopped servicing timers and the server with the screen locked and the display on (investigation, no change)
 
 - Watchdog: outage logged 15:55:21; state file last written 15:54:03.
 - Samples at 15:54:10 and 15:59:38: main thread idle in =read_char= →
@@ -166,7 +166,8 @@ the "Already tried" list in place.
 - Host: load 34-46, swap 4.2/5.1 GB, two Python processes at ~95% CPU.
 - Trigger unknown. The session that found this made its commits from 15:58:54
   on, after the onset.
-- No recovery attempted, no signal sent. End not observed.
+- No recovery attempted, no signal sent. The watchdog logged the recovery at
+  16:03:59; whether Pablo's return ended it was not checked.
 
 ** 2026-12-07 13:38: Emacs crashed in CoreGraphics drawing an HDR photo, during an agent's test (a crash, not a freeze; worked around: sgn =8f005d5=; agents' interactive commands now refused)
 - Crash report =Emacs-2026-12-07-133835.ips= (moved to

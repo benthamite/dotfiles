@@ -103,7 +103,6 @@ publication process reviews the outgoing history and tree before a push.
 
 | Skill | Purpose | Claude Code | Codex |
 | --- | --- | --- | --- |
-| `config-audit` | Audit redundant, conflicting and stale agent configuration. | [Source](../../.claude/skills/config-audit/SKILL.md) | [Source](../../.codex/skills/config-audit/SKILL.md) |
 | `gitguardian-triage` | Investigate and remediate credential incidents with exact ownership and validity evidence. | [Source](../../.claude/skills/gitguardian-triage/SKILL.md) | [Source](../../.codex/skills/gitguardian-triage/SKILL.md) |
 | `release-dotfiles` | Prepare reproducible Elpaca lockfiles and verified dotfiles releases. | [Source](../../.claude/skills/release-dotfiles/SKILL.md) | [Source](../../.codex/skills/release-dotfiles/SKILL.md) |
 | `skill-audit` | Audit skills and reconstruct conservative Codex invocation evidence. | [Source](../../.claude/skills/skill-audit/SKILL.md) | [Source](../../.codex/skills/skill-audit/SKILL.md) |
@@ -113,6 +112,12 @@ publication process reviews the outgoing history and tree before a push.
 | Skill | Purpose | Claude Code | Codex |
 | --- | --- | --- | --- |
 | `open-session-log` | Identify the current agent conversation and open its exact log in Emacs. | [Source](../../.claude/programmatic-skills/open-session-log/SKILL.md) | [Source](../../.codex/programmatic-skills/open-session-log/SKILL.md) |
+
+## Agents project
+
+| Skill | Purpose | Claude Code | Codex |
+| --- | --- | --- | --- |
+| `config-audit` | Audit redundant, conflicting and stale agent configuration. | [Source](../.claude/skills/config-audit/SKILL.md) | [Source](../.codex/skills/config-audit/SKILL.md) |
 
 ## Emacs project
 

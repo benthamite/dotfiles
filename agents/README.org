@@ -21,6 +21,13 @@ To use a skill, start with its =SKILL.md= and the setup it references. Some skil
 are self-contained procedures; others depend on my dotfiles, local commands or
 private configuration.
 
+* Project-local skills
+
+Skills for maintaining the agent configuration itself live under
+=agents/.claude/skills/= and =agents/.codex/skills/=. They are not global: start
+a session in =agents/= to use them. Claude Code also offers them in a session
+started higher in the repository once it works on files under =agents/=.
+
 * Configuration
 
 The tool overviews explain installation, settings and how the files become active:

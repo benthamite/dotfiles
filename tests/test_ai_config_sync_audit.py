@@ -1835,13 +1835,13 @@ for name in subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode(
 
     def test_dotfiles_linked_worktree_generated_owner_needs_no_noop_change(self):
         changed = {
-            ".claude/skills/config-audit/SKILL.md",
-            ".codex/skills/config-audit/SKILL.md",
+            ".claude/skills/skill-audit/SKILL.md",
+            ".codex/skills/skill-audit/SKILL.md",
         }
 
         self.assertTrue(self.module.same_git_repository(DOTFILES, self.module.ROOT))
         problems = self.module.local_skill_readme_problems(
-            changed, "config-audit", "skills", DOTFILES
+            changed, "skill-audit", "skills", DOTFILES
         )
 
         self.assertEqual([], problems)

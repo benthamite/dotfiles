@@ -124,7 +124,7 @@ repository-owned peers. Parent-Drive skill pairs outside Git are checked by the
 global audit because a commit guard cannot see them.
 
 The [[file:skills/README.md][publication selection record]] tracks the explicitly reviewed skills,
-including global, dotfiles, Emacs and macOS entry points. Additions to that
+including global, dotfiles, agents, Emacs and macOS entry points. Additions to that
 selection require publication review. Source directories
 stay in place so their supporting files and relative paths remain intact.
 

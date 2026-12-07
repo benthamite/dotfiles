@@ -168,7 +168,7 @@ For each rule in always-loaded files, context docs and skills, name what deliver
 Before recommending deletion of a file, hook or pointer, search callers,
 registrations, installers and tests (this repo, live settings, Elpaca package
 sources); docs and manifest descriptions are not callers. Recommend each fix
-per `agents/instruction-placement.org`.
+per `agents/instruction-placement.org` (from the dotfiles repo root).
 
 ## Phase 4: Output
 

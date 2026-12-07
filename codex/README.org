@@ -694,7 +694,7 @@ base/head revisions. It separates commit selection from the net PR patch,
 reviews merge parents explicitly, and keeps readiness evidence distinct from
 permission to repair, rewrite history or publish.
 
-The project-local =config-audit= respects a requested subset and includes
+The =config-audit= skill, local to =agents/= (=agents/.codex/skills/=), respects a requested subset and includes
 procedural bodies when full skill audits are requested. It distinguishes
 skill discovery from instruction loading and checks actual hook coverage
 before recommending removal of an overlapping instruction. Its context-delivery

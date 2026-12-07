@@ -41,7 +41,6 @@ PRIVATE_MANIFEST_PATH = ROOT / PRIVATE_MANIFEST
 DISABLED_SKILLS_PATH = ROOT / "skills-disabled.json"
 
 DOTFILES_PROJECT_LOCAL_SKILLS = {
-    "config-audit",
     "find-skills",
     "gitguardian-triage",
     "install-mcp-server",

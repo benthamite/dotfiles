@@ -55,8 +55,9 @@ question when a reply is needed to proceed. For nonblocking preferences, an
 available asynchronous input tool can let independent work continue. Do not invent
 tools or silently switch modes.
 
-Ask one or two questions at a time, building on prior answers. Cover only relevant
-risks: workflows/UX, architecture, data/API contracts, compatibility, errors,
+Ask every question you can foresee in one numbered list, each with a recommended
+answer. Ask again only about what the answers newly raise, again in one list. Cover
+only relevant risks: workflows/UX, architecture, data/API contracts, compatibility, errors,
 security/privacy, accessibility, performance, rollout and testing. Challenge weak
 assumptions with evidence and propose reasonable defaults.
 

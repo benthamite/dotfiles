@@ -623,6 +623,8 @@ Its classification rules do not infer safety from generic documentation hosts.
 Owner-specific rules live in =~/.claude/chrome-permission-audit/private-rules.json=;
 changes to them invalidate previously reviewed revocation plans.
 
+Since 2026-12-07 =build= asks every foreseeable question in one list.
+
 The =build= skill preserves the requested spec/planning/implementation endpoint.
 It investigates before interviewing, records decisions incrementally, separates
 real blockers from assumptions, and keeps execution plans tied to the accepted spec.

@@ -153,6 +153,33 @@ the "Already tried" list in place.
 
 * Incidents
 
+** 2026-12-07 13:38: Emacs crashed in CoreGraphics drawing an HDR photo, during an agent's test (a crash, not a freeze; worked around: sgn =8f005d5=; agents' interactive commands now refused)
+- Crash report =Emacs-2026-12-07-133835.ips= (moved to
+  =~/Library/Logs/DiagnosticReports/Retired/= within minutes, so look there
+  too): EXC_BAD_ACCESS on the main thread, =ns_draw_glyph_string= →
+  =NSImage drawInRect= → =upscale_provider_get_bytes_at_position_inner= →
+  =imageProvider_getBytesAtPosition=. macOS 27.2.1, Emacs 31.1.
+- Trigger: an agent session loaded a scratch script through =emacsclient=
+  that ran =RET= in sgn's dashboard and forced a redisplay of the chat it
+  opened. A =RET= typed by hand draws the same photos.
+- Photo: one of two 1205x1600 JPEGs with an HDR gain map. The buffer held 4
+  bytes per pixel and CoreGraphics read it as 8, past its end.
+- Evidence for HDR: in stack samples of a separate =emacs -Q=, only these
+  photos go through =upscale_provider=; an ordinary JPEG and =sips= copies of
+  the same photos do not. Maccy has the same stack on macOS 27.0.1
+  (p0deje/Maccy#1620, open, no cause given), so the fault is probably Apple's.
+- Not reproduced: 280 passes over the two photos in =emacs -Q= (cached,
+  flushed, resized, rescaled, scrolled) and offscreen drawing outside Emacs.
+  Why it crashed that time is unknown.
+- Changes: sgn draws photos from =sips= copies without the gain map; the
+  =emacsclient= shim refuses agent evaluations that run interactive commands.
+- Still exposed: HDR photos shown anywhere else in Emacs (image-mode, Dired
+  previews, EWW, mail, telega, Org). If one crashes there, fix it where Emacs
+  loads images, not package by package.
+- Report to Apple or Emacs deferred by Pablo until it can be reproduced.
+- The four Emacs crash reports of 2-5 Dec are unrelated: processes that died
+  within a second of starting, in a signal handler. Cause not examined.
+
 ** 2026-12-06 evening: Backblaze at a 37 GB footprint, swap full, a Claude Code process lost with seven agents (investigation, no change)
 - =top -o mem=: =bztransmit= 37 GB footprint (7 GB resident); 62 of 64 GB
   used, 20 GB compressed, swap 7.9 of 9.2 GB. Load 240-250, 0% idle, 29%

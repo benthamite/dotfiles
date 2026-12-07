@@ -301,6 +301,8 @@ creation under his own account, and read-only SSH to his own servers.
 
 Two guards were added on 2026-12-06: =shared_checkout_git= refuses git commands that take other sessions' uncommitted work in a shared checkout, and =masked_failure= refuses a commit or push chained to a check whose failure a pipe hides. The guards also stopped reading text that a command only carries as a command. Details: [[file:hooks/README.org][hook contracts]].
 
+On 2026-12-07 Pablo approved having each agent change dotfiles in its own worktree and land it only when done. The =dotfiles_main_checkout= guard refuses an agent's =Edit=, =Write= or =NotebookEdit= of a tracked or new file in =~/repos/dotfiles=, links such as =~/.claude/CLAUDE.md= included, and names =bin/dotfiles-worktree= (=start NAME=, then =finish NAME=, which rebases and fast-forwards master so the post-merge hook syncs the Elpaca mirror). Ignored paths and a short list of runtime state stay allowed. Details: [[file:hooks/README.org][hook contracts]].
+
 The secret guards were tightened the same day: =jq= over 1Password items must end in metadata keys, each =~/.ssh= path is judged on its own, and inline interpreter code (=python3 -c=, =node -e=) follows the heredoc rule.
 
 The secret guard inspects replacement text and notebook cell source as well

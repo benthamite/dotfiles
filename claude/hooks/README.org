@@ -30,8 +30,8 @@ long-pipeline checks, then output wrapping), =dirty_tree=, =launchagent=,
 =shared_checkout_git= and =masked_failure=; =Read= runs =sensitive_read= and
 =walk_list=, and =Grep= adds =search_root=; =Edit=, =Write= and =NotebookEdit=
 run =secret_leak=, =retired_secrets=, =elpaca_dotfiles_edit=, =elisp_skill=,
-=texi_edit=, =walk_list=, =launchagent=, =elisp_cookie= and =scheduled_job= (a reminder
-that never denies; see =claude/README.org=); =Glob= runs =walk_list= and
+=texi_edit=, =walk_list=, =launchagent=, =elisp_cookie=, =scheduled_job= (a reminder
+that never denies; see =claude/README.org=) and =dotfiles_main_checkout=; =Glob= runs =walk_list= and
 =search_root=; =SendMessage= runs =stale_team=. A denial from any policy denies, with
 the reasons joined in chain order.
 
@@ -41,6 +41,14 @@ line, or second after =#!=, lacks a =lexical-binding= cookie. Emacs 31 warns on
 every load of such a file, and agents load scratch =.el= files into Pablo's
 Emacs, so each poll added a warning (2026-11-10 and 2026-11-13). Codex runs it
 on its shell and patch chains too.
+
+=dotfiles_main_checkout= (2026-12-07) denies an edit whose real path, links
+such as =~/.claude/CLAUDE.md= resolved, is a file of the main dotfiles checkout
+that a merge would carry, and names =bin/dotfiles-worktree=: agents change
+dotfiles in their own worktree under =~/repos/.worktrees/dotfiles= and land it
+on master with =dotfiles-worktree finish=. Paths git ignores (=logs/=, the root
+=CLAUDE.md= and =AGENTS.md= maps, caches) and the tracked runtime state in the
+module's =RUNTIME_STATE= stay allowed; shell writes are not checked.
 
 A denied command that holds several commands ends with "No part of this command
 ran; re-run the other steps on their own." (=engine.NOTHING_RAN=, 2026-12-06).

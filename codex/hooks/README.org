@@ -31,8 +31,9 @@ the order the old registrations ran. The shell tools (=Bash=, =exec_command=,
 and finally =codex_wrap=; =apply_patch=, =Edit= and =Write=
 run =secret_leak=, =elpaca_dotfiles_edit=, =texi_edit=, =walk_list=,
 =launchagent=, =retired_secrets=, =elisp_cookie= (new =.el= files need a
-=lexical-binding= cookie; see =claude/hooks/README.org=) and =scheduled_job= (a
-reminder that never denies; see =codex/README.org=). A denial from any policy denies, with the
+=lexical-binding= cookie; see =claude/hooks/README.org=), =scheduled_job= (a
+reminder that never denies; see =codex/README.org=) and =dotfiles_main_checkout=
+(see =claude/hooks/README.org=). A denial from any policy denies, with the
 reasons joined in chain order.
 
 A denied command that holds several commands ends with "No part of this command

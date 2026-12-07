@@ -28,6 +28,7 @@ Source of truth: `lib/python/agent_guard/engine.py` (`CHAINS`) and each module's
 | `emacs_tree_traversal` | From a session inside Emacs, commands that put hundreds of file names on a command line (`xprotect-kills.md`). | Have the tool walk the directory itself. |
 | `walk_list` | Any access to the walk-list store except through its CLI. | The `walk-list` skill. |
 | `elpaca_dotfiles_edit`, `texi_edit` | Edits to the Elpaca clone of dotfiles, and to generated `.texi` files. | Edit `~/repos/dotfiles` or the `.org` source. |
+| `dotfiles_main_checkout` | Edits to tracked files of the main dotfiles checkout, links into it included (ignored paths and the runtime state the module lists are exempt). | `~/repos/dotfiles/bin/dotfiles-worktree start NAME`, edit and commit there, then `finish NAME`. |
 | `elpaca_rebuild` | Rebuilding a package while its extras have uncommitted edits. | Commit, then rebuild. |
 | `elisp_skill` (Claude), `elisp_cookie` | `.el` edits before the `elisp-conventions` skill is loaded; new `.el` files without a `lexical-binding` cookie. | Load the skill; add the cookie. |
 | `long_pipeline` (Claude) | Multi-hour consensus-trader pipeline launches without the preflight. | Do the preflight the message lists. |

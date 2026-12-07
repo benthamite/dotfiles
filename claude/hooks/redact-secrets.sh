@@ -73,6 +73,7 @@ LC_ALL=C "$SED_BIN" -E --unbuffered \
   -e 's/sk-proj-[A-Za-z0-9_-]{40,}/[OPENAI_PROJECT_KEY_REDACTED]/g' \
   -e 's/sk-[A-Za-z0-9]{20,}/[OPENAI_KEY_REDACTED]/g' \
   -e 's/xox[bporasct]-[A-Za-z0-9-]{20,}/[SLACK_TOKEN_REDACTED]/g' \
+  -e 's/xoxd-[A-Za-z0-9%+/=_-]{20,}/[SLACK_COOKIE_REDACTED]/g' \
   -e 's/AKIA[0-9A-Z]{16}/[AWS_ACCESS_KEY_REDACTED]/g' \
   -e 's/cf[a-z]t_[A-Za-z0-9_-]{30,}/[CLOUDFLARE_TOKEN_REDACTED]/g' \
   -e 's/(^|[^A-Za-z])s%3A[A-Za-z0-9._%-]{30,}/\1[SUBSTACK_SESSION_REDACTED]/g' \

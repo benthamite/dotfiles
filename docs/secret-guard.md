@@ -124,8 +124,9 @@ leaked secret has since been replaced is tracked in Pablo's private ledger
 | 11-22 | Home Wi-Fi WPA2 passphrase | a | an ad-hoc `uiautomator dump | grep text=` bypassed the masking helper and printed a prefilled password field; use the masking helper for every screen read |
 | 12-01 | Private key of a GitHub App | a | an ad-hoc Python script, given the key in an environment variable, printed the key's "first line" to tell PKCS#1 from PKCS#8; the stored PEM was on one line, so that line was the whole key. A script must test a secret's shape (`in`, `startswith`) and never print any part of it |
 | 12-02 | Fireflies webhook signing secret (Pablo, old value; replaced the same day) | — | not an agent action: Pablo pasted a screenshot of the Fireflies webhook edit panel into the session to ask where a field was; the panel shows the secret in plain text. When asking the user to act on a page that shows a secret, say so and ask them not to screenshot it |
+| 12-07 | Slack session cookies (two workspaces, about three quarters of each) | a | a supposedly offline test read the live Chrome-session cache and its failure message printed the cookies; `cut` had shortened them, so the index did not match, and the shape rule lacked `xoxd-`. The tests now stub that cache, and `redact-secrets.sh` masks `xoxd-` values of 20 characters or more |
 
-Tally: page/screenshot 11, command output 14, file read 3, **typed literal 0**.
+Tally: page/screenshot 11, command output 15, file read 3, **typed literal 0**.
 
 ## Protection in place (2026-10-01)
 

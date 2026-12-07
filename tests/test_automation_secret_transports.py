@@ -58,11 +58,28 @@ class OfflineCase(unittest.TestCase):
             self.stack.enter_context(mock.patch(name, side_effect=tripwire))
 
 
+class OfflineChrome:
+    """Stands in for slack_chrome: nothing cached, nothing readable."""
+    class Unavailable(Exception):
+        pass
+
+    @staticmethod
+    def cached(domain):
+        return None
+
+    @staticmethod
+    def refresh(domain):
+        raise OfflineChrome.Unavailable("offline test")
+
+
 class SlackTests(OfflineCase):
     def setUp(self):
         super().setUp()
         for name, value in (("_workspace", "epoch"), ("_xoxc", None), ("_xoxd", None), ("_token_workspace", None)):
             self.stack.enter_context(mock.patch.object(SLACK, name, value))
+        # slack.py tries the cache of Chrome's session first. Unstubbed, these
+        # tests read the real one, and a failure printed it (2026-12-07).
+        self.stack.enter_context(mock.patch.object(SLACK, "_chrome", return_value=OfflineChrome))
 
     def failure(self, callback, code=1):
         output = io.StringIO()
@@ -219,7 +236,8 @@ class SlackTests(OfflineCase):
                     opener.open.side_effect = error
                     with mock.patch.object(SLACK, "_tokens", return_value=(MARKER, MARKER)), mock.patch.object(SLACK.urllib.request, "build_opener", return_value=opener):
                         self.failure(callback)
-                with mock.patch.object(SLACK, "_tokens", return_value=(MARKER, MARKER)), mock.patch.object(SLACK, "_open_authenticated", return_value=BrokenResponse(b"")):
+                with mock.patch.object(SLACK, "_tokens", return_value=(MARKER, MARKER)), mock.patch.object(SLACK, "_open_authenticated", return_value=BrokenResponse(b"")), \
+                        mock.patch.object(SLACK.urllib.request, "build_opener", return_value=mock.Mock(open=mock.Mock(return_value=BrokenResponse(b"")))):
                     self.failure(callback)
             sink.assert_not_called()
 

@@ -55,6 +55,13 @@ the "Already tried" list in place.
 
 * Open
 
+- Timers stranded as triggered by a failed =timer-event-handler= call
+  (2026-12-06 08:19) are restored by =simple-extras-timer-sweep= from the
+  watchdog, at most a minute late plus the 60 s margin. It is a workaround:
+  the fix belongs in Emacs's =timer_check_2= (clear the mark when the call
+  fails); no Emacs bug report or patch yet. Unregistered self-rescheduling
+  one-shots are cancelled, not restarted, so a new one stays dead until it
+  is added to =simple-extras-timer-restarters=.
 - Background questions are now abandoned after 60 s (=2181877c7=):
   =minibuffer-setup-hook= starts a timer for any minibuffer opened with no
   command running and aborts it with a warning. Tested in a hidden Emacs
@@ -161,7 +168,7 @@ the "Already tried" list in place.
   (open since 10-19) was never decided, and TangoDB's CPU gate (4-5 Dec)
   limits CPU only, not memory or swap.
 
-** 2026-12-06 08:19 → 08:21: LanguageTool responses nested to the Lisp depth limit (fixed: flycheck-languagetool =11647fc=, agent =1ec29a1=)
+** 2026-12-06 08:19 → 08:21: LanguageTool responses nested to the Lisp depth limit; 19 timers stranded until 21:53 (fixed: flycheck-languagetool =11647fc=, agent =1ec29a1=; workaround: dotfiles =2df857ba8=)
 
 - Two minutes after the dialog below was answered, many LanguageTool
   requests failed together ("failed with code 54", localhost:8081). That they
@@ -174,6 +181,27 @@ the "Already tried" list in place.
 - Side damage: timers that fired at that depth died. Two of them collected
   agent.el's session status, so two accounts' session colours stayed frozen
   until 14:15 (=docs/agent-el-session-status-history.md=, 12-06).
+- How they died (Emacs defect, reproduced in =emacs -Q= 31.1): the C timer
+  loop marks a timer as triggered, then calls =timer-event-handler=; at the
+  depth limit the call fails before the handler runs, so the timer stays in
+  =timer-list= marked and is skipped for good, one-shot or repeating. 19
+  were stranded 08:19:19–08:20:18 until 21:53, among them the state-file
+  writer (the file stayed at 08:19, which the watchdog did not flag because
+  the server answered), =persistent-scratch-save=, =protean-tasks-sync=,
+  the org-linear sync, =simple-extras-filter-flag-clear=, spofy and Slack's
+  reconnection. The 2026-11-15 advice on =timer-event-handler= could not
+  help: it runs inside the call that fails.
+- Restored by hand at 21:53: repeating timers rescheduled; the state
+  writer, spofy polling and Slack's reconnection restarted through their
+  start functions; four Elfeed callbacks cancelled, then =elfeed-unjam=;
+  two =delete-process= timers cancelled (their connections were closed).
+  State file, persistent scratch and Protean sync were seen running again.
+- Workaround (dotfiles =2df857ba8=, =2354a3365=, =5c7750e06=):
+  =simple-extras-timer-sweep= restores such timers by the same rules, with
+  a registry of restart functions for self-rescheduling one-shots. The
+  watchdog calls it through =emacsclient= after each successful probe, so it
+  cannot be stranded itself; it logs each restore. Verified live with a
+  planted stranded timer, restored by the 22:02 watchdog run.
 - Fixes: the response buffer is killed from a timer, with its sentinel
   detached (20 failed connections nested 21 deep before, 1 after); agent.el
   replaces a status query whose result was lost. Both loaded and checked live.

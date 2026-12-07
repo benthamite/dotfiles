@@ -691,7 +691,7 @@ Before a pass@comma{} the drain reconciles interrupted claims. A claim held by a
 
 A failed abstract lookup alone does not make an attempt an @samp{attach-error}: when the PDF passes every check above@comma{} the record is @samp{attached} and its reason and @samp{attach-result.json} (@samp{abstract_error}) say that no abstract was set. An @samp{attach-error} is reported in the echo area@comma{} not as a warning (the drain runs unattended@comma{} and a warning window per failed book interrupts work)@comma{} and the book waits for review: inspect the attempt directory and the entry@comma{} then run @code{ebib-extras-pdf-queue-clear} to delete the record so the batch may acquire the book again. @code{ebib-extras-pdf-queue-status} reports the staged@comma{} attaching and @samp{attach-error} counts.
 
-The global minor mode @code{ebib-extras-pdf-queue-mode} runs the drain after @code{ebib-extras-pdf-queue-idle-seconds} of idle time whenever something is staged or claimed.
+The global minor mode @code{ebib-extras-pdf-queue-mode} runs the drain after @code{ebib-extras-pdf-queue-idle-seconds} of idle time whenever something is staged or claimed. A drain that fails when it starts is shown as a warning and also reported through the shared alert service@comma{} with @code{simple-extras-scheduled-job-failed}.
 
 @node Identifier retrieval
 @section Identifier retrieval

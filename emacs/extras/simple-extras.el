@@ -1107,8 +1107,8 @@ take a single argument, the name of the function being called."
 (defun simple-extras-call-verbosely-in-background (fun &optional format-string)
   "Call FUN verbosely from background maintenance.
 FORMAT-STRING is passed to `simple-extras-call-verbosely'.  Bind
-`debug-on-error' to nil around FUN, report errors with `message',
-and return nil when FUN fails.  A quit is reported the same way: it
+`debug-on-error' to nil around FUN, report errors with
+`simple-extras-scheduled-job-failed', and return nil when FUN fails.  A quit is reported the same way: it
 is how an abandoned background question ends, and it must not take
 the rest of a hook such as `midnight-hook' with it.  Also bind `enable-local-variables'
 to `:safe', so files FUN visits apply only safe file-local and
@@ -1119,7 +1119,7 @@ nobody is there to answer, and the question blocks Emacs."
     (condition-case err
         (simple-extras-call-verbosely fun format-string)
       ((error quit)
-       (message "%s failed: %s" fun (error-message-string err))
+       (simple-extras-scheduled-job-failed fun err)
        nil))))
 
 (defun simple-extras-get-emacs-distro ()
@@ -1501,14 +1501,186 @@ Use this for timers whose FUNCTION connects to URL's host from Lisp, and for
 timers whose FUNCTION needs the network at all, so that they skip runs while
 it is down: see `simple-extras-probe-url', which does the check.  When URL
 does not answer, skip the call and log that in *Messages* only.  A call made
-while the previous probe for the same URL and FUNCTION still runs is dropped."
+while the previous probe for the same URL, FUNCTION and ARGS still runs is
+dropped."
   (simple-extras-probe-url
-   url (list url function)
+   url (list url function args)
    (lambda (reachable)
      (if reachable
          (apply function args)
        (let ((inhibit-message t))
-         (message "Skipped `%s': %s did not answer" function url))))))
+         (message "Skipped `%s': %s did not answer"
+                  (if args (cons function args) function) url))))))
+
+;;;;; Scheduled jobs
+
+;; Nothing Emacs runs unattended may fail silently (dotfiles
+;; claude/context/repair.md, principle 4).  Until 7 Dec 2026 the steps of
+;; `midnight-hook' and the timers that sync, fetch and export only wrote their
+;; errors to *Messages*: the nightly push of bibliography failed unseen for
+;; three months, and babel-refs' db.bib went unrefreshed for two.  A scheduled
+;; job therefore runs through `simple-extras-run-scheduled-job' (or, in
+;; `midnight-hook', `simple-extras-call-verbosely-in-background'), which
+;; collects its failures and emails them in one report through the shared
+;; alert service (claude/context/alerting.md), the route
+;; bin/midnight-repo-sync uses.  The last step of `midnight-hook' sends that
+;; monitor's daily heartbeat, withheld when a report was lost.
+
+(defcustom simple-extras-scheduled-job-alert-program
+  (file-name-concat paths-dir-personal-repos "launchd/bin/launchd-heartbeat.py")
+  "Client of the shared alert service that reports scheduled-job failures.
+It is called as PROGRAM report MONITOR, with the report on its standard
+input, and as PROGRAM send MONITOR for the heartbeat."
+  :type 'file
+  :group 'simple-extras)
+
+(defcustom simple-extras-scheduled-job-monitor "emacs-scheduled-jobs"
+  "Monitor of the shared alert service that receives scheduled-job reports."
+  :type 'string
+  :group 'simple-extras)
+
+(defcustom simple-extras-scheduled-job-report-delay (* 15 60)
+  "Seconds to collect scheduled-job failures before reporting them together."
+  :type 'natnum
+  :group 'simple-extras)
+
+(defvar simple-extras--scheduled-job-failures nil
+  "Scheduled-job failures not yet reported, newest first.
+Each element is ((JOB . TEXT) . COUNT).")
+
+(defvar simple-extras--scheduled-job-report-timer nil
+  "Timer that reports the collected scheduled-job failures, if one is pending.")
+
+(defconst simple-extras--scheduled-job-buffer " *scheduled-job-report*"
+  "Buffer that keeps the output of the alert service's client.")
+
+(defvar simple-extras--scheduled-job-undelivered nil
+  "Non-nil when a report was lost since the last heartbeat was due.")
+
+;;;###autoload
+(defun simple-extras-run-scheduled-job (job &rest args)
+  "Call JOB with ARGS unattended and report its failure.
+Bind `debug-on-error' to nil and `enable-local-variables' to `:safe', as
+`simple-extras-call-verbosely-in-background' does.  When JOB signals an
+error or quits, pass it to `simple-extras-scheduled-job-failed' and return
+nil; otherwise return JOB's value.  Give a timer this function and JOB
+rather than JOB alone."
+  (let ((debug-on-error nil)
+        (enable-local-variables :safe))
+    (condition-case err
+        (apply job args)
+      ((error quit)
+       (simple-extras-scheduled-job-failed job err)
+       nil))))
+
+;;;###autoload
+(defun simple-extras-scheduled-job-failed (job err)
+  "Echo that the scheduled JOB failed with ERR and queue it for the report.
+JOB names the job and ERR is the error, as `condition-case' binds it.  The
+report goes out `simple-extras-scheduled-job-report-delay' seconds after
+the first failure it holds; the same failure repeated meanwhile is counted
+rather than listed again.  A job that catches its own errors calls this
+from its handler."
+  (let* ((key (cons job (error-message-string err)))
+         (entry (assoc key simple-extras--scheduled-job-failures)))
+    (message "%s failed: %s" job (cdr key))
+    (if entry
+        (cl-incf (cdr entry))
+      (push (cons key 1) simple-extras--scheduled-job-failures))
+    (unless (timerp simple-extras--scheduled-job-report-timer)
+      (setq simple-extras--scheduled-job-report-timer
+            (run-with-timer simple-extras-scheduled-job-report-delay nil
+                            #'simple-extras-scheduled-job-report)))))
+
+(defun simple-extras-scheduled-job-report (&optional callback)
+  "Report every queued scheduled-job failure now, in one report.
+Call CALLBACK, if non-nil, with t once the report was delivered or when
+there was nothing to report, and with nil when it was lost.  A lost report
+is not kept for later: it is echoed, and it withholds the next heartbeat
+of `simple-extras-scheduled-jobs-heartbeat', as the alert service's
+validity rule requires."
+  (when (timerp simple-extras--scheduled-job-report-timer)
+    (cancel-timer simple-extras--scheduled-job-report-timer))
+  (setq simple-extras--scheduled-job-report-timer nil)
+  (let ((failures (reverse simple-extras--scheduled-job-failures)))
+    (setq simple-extras--scheduled-job-failures nil)
+    (if (null failures)
+        (when callback (funcall callback t))
+      (simple-extras--scheduled-job-call
+       "report" (simple-extras--scheduled-job-report-text failures)
+       (lambda (ok)
+         (unless ok
+           (setq simple-extras--scheduled-job-undelivered t)
+           (message "Could not report %d scheduled-job failure(s); see buffer \"%s\""
+                    (length failures) simple-extras--scheduled-job-buffer))
+         (when callback (funcall callback ok)))))))
+
+(defun simple-extras--scheduled-job-report-text (failures)
+  "Return the text of the report of FAILURES, as the queue holds them."
+  (concat "Scheduled jobs in Emacs failed:\n\n"
+          (mapconcat (lambda (failure)
+                       (format "- %s: %s%s" (caar failure) (cdar failure)
+                               (if (> (cdr failure) 1)
+                                   (format " (%d times)" (cdr failure))
+                                 "")))
+                     failures "\n")
+          "\n\nEach is also in Emacs's *Messages*.\n"))
+
+;;;###autoload
+(defun simple-extras-scheduled-jobs-heartbeat (&optional callback)
+  "Report queued scheduled-job failures, then send the daily heartbeat.
+Run as the last step of `midnight-hook'.  Withhold the heartbeat when this
+report, or any since the last heartbeat was due, was lost, so that the
+monitor goes stale.  Call CALLBACK, if non-nil, with whether the heartbeat
+was sent."
+  (simple-extras-scheduled-job-report
+   (lambda (_ok)
+     (if simple-extras--scheduled-job-undelivered
+         (progn
+           (setq simple-extras--scheduled-job-undelivered nil)
+           (message "Withheld the scheduled-jobs heartbeat: a failure report was lost")
+           (when callback (funcall callback nil)))
+       (simple-extras--scheduled-job-call
+        "send" nil
+        (lambda (ok)
+          (unless ok
+            (message "Could not send the scheduled-jobs heartbeat; see buffer \"%s\""
+                     simple-extras--scheduled-job-buffer))
+          (when callback (funcall callback ok))))))))
+
+(defun simple-extras--scheduled-job-call (command input callback)
+  "Run the alert client's COMMAND for the monitor, with INPUT on its stdin.
+Call CALLBACK once, with whether the client exited successfully.  The
+client reaches the network, so it runs as a subprocess and Emacs never
+waits."
+  (let* ((default-directory (expand-file-name "~/"))
+         (inhibit-message t)
+         (called nil)
+         (callback (lambda (ok)
+                     (unless called
+                       (setq called t)
+                       (funcall callback ok)))))
+    (condition-case err
+        (let ((process
+               (make-process
+                :name "scheduled-job-report"
+                :buffer (get-buffer-create simple-extras--scheduled-job-buffer)
+                :command (list (expand-file-name
+                                simple-extras-scheduled-job-alert-program)
+                               command simple-extras-scheduled-job-monitor)
+                :connection-type 'pipe
+                :noquery t
+                :sentinel (lambda (process _event)
+                            (unless (process-live-p process)
+                              (funcall callback
+                                       (and (eq (process-status process) 'exit)
+                                            (zerop (process-exit-status process)))))))))
+          (when input
+            (process-send-string process input))
+          (process-send-eof process))
+      (error
+       (message "scheduled-job report: %s" (error-message-string err))
+       (funcall callback nil)))))
 
 ;;;;; Stuck process-filter flag
 

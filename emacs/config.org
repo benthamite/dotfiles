@@ -2229,7 +2229,8 @@ CLOCK: [2021-04-15 Thu 13:37]--[2021-04-15 Thu 13:42] =>  0:05
   ;; Forge connects from Lisp, which freezes Emacs while DNS is slow; probe
   ;; GitHub from a subprocess first (emacs/freeze-incidents.org, 2026-10-25).
   (run-with-idle-timer 30 t #'simple-extras-call-when-reachable
-                       "https://api.github.com/" #'forge-extras-pull-notifications)
+                       "https://api.github.com/" #'simple-extras-run-scheduled-job
+                       #'forge-extras-pull-notifications)
 
   :bind
   (:map forge-issue-mode-map
@@ -7796,7 +7797,8 @@ To populate the database of historical prices:
     (cancel-timer pablo/tlon-pull-issues-timer))
   (setq pablo/tlon-pull-issues-timer
         (run-with-idle-timer (* 60 60) t #'simple-extras-call-when-reachable
-                             "https://api.github.com/" #'tlon-pull-issues-in-all-repos))
+                             "https://api.github.com/" #'simple-extras-run-scheduled-job
+                             #'tlon-pull-issues-in-all-repos))
 
   (with-eval-after-load 'tlon-db
     (defun tlon-db-extras--suppress-debugger (orig-fun &rest args)
@@ -7805,13 +7807,13 @@ When `tlon-db-get-entries-no-confirm' runs from its idle timer,
 `url-retrieve-synchronously' calls `accept-process-output', which
 can fire sentinels for unrelated connections (e.g. ghub/Forge).
 If those sentinels signal an error while `debug-on-error' is t,
-the debugger's `recursive-edit' freezes Emacs inside the timer."
+the debugger's `recursive-edit' freezes Emacs inside the timer.  A
+failure is reported with `simple-extras-scheduled-job-failed'."
       (let ((debug-on-error nil))
         (condition-case err
             (apply orig-fun args)
           (error
-           (message "tlon-db: periodic refresh failed: %s"
-                    (error-message-string err))))))
+           (simple-extras-scheduled-job-failed 'tlon-db-get-entries-no-confirm err)))))
     (advice-add 'tlon-db-get-entries-no-confirm :around
                 #'tlon-db-extras--suppress-debugger))
 
@@ -14426,7 +14428,8 @@ whose credential reads then time out (2026-11-13).
   :defer t
   :init
   (run-with-idle-timer (* 5 60) t #'simple-extras-call-when-reachable
-                       "https://www.google.com/generate_204" #'elfeed-extras-update)
+                       "https://www.google.com/generate_204" #'simple-extras-run-scheduled-job
+                       #'elfeed-extras-update)
 
   :custom
   (elfeed-curl-timeout 5)
@@ -15299,7 +15302,8 @@ result to a user-specified file."
     (cancel-timer pablo/epoch-pull-forge-repos-timer))
   (setq pablo/epoch-pull-forge-repos-timer
         (run-with-idle-timer (* 60 60) t #'simple-extras-call-when-reachable
-                             "https://api.github.com/" #'epoch-pull-forge-repos)))
+                             "https://api.github.com/" #'simple-extras-run-scheduled-job
+                             #'epoch-pull-forge-repos)))
 #+end_src
 
 ** =forethought=
@@ -15420,6 +15424,13 @@ CLOCK: [2021-05-28 Fri 14:34]--[2021-05-28 Fri 14:46] =>  0:12
 
 /midnight runs custom processes every night./
 
+Each step runs through =simple-extras-call-verbosely-in-background=, which
+reports its failure through the shared alert service (monitor
+=emacs-scheduled-jobs=, one email per batch), and the last step sends that
+monitor's daily heartbeat. Recurring timers elsewhere in this file that sync or fetch run
+through =simple-extras-run-scheduled-job= for the same reason: until 7 Dec 2026
+their failures only reached =*Messages*=.
+
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-feature midnight
   :defer 30
@@ -15449,7 +15460,8 @@ CLOCK: [2021-05-28 Fri 14:34]--[2021-05-28 Fri 14:46] =>  0:12
                            org-extras-agenda-maintain-current-day
                            mu4e-extras-update-all-mail-and-index
                            org-gcal-sync
-                           elfeed-update)))
+                           elfeed-update
+                           simple-extras-scheduled-jobs-heartbeat)))
     (add-hook 'midnight-hook
               (apply-partially #'simple-extras-call-verbosely-in-background
                                fun "Midnight hook now calling `%s'..."))))

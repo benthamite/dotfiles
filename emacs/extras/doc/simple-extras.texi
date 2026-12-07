@@ -78,6 +78,7 @@ Functions
 * Asciifying strings::
 * Slug helpers::
 * Network reachability::
+* Scheduled jobs::
 * Reaping closed server clients::
 * Server connection queue::
 * Replies to disconnected clients::
@@ -441,6 +442,7 @@ The command @code{simple-extras-set-python-virtual-environment} creates a Python
 * Asciifying strings::
 * Slug helpers::
 * Network reachability::
+* Scheduled jobs::
 * Reaping closed server clients::
 * Server connection queue::
 * Replies to disconnected clients::
@@ -531,6 +533,34 @@ The function @code{simple-extras-call-when-reachable} takes a URL@comma{} a func
 @end lisp
 
 A timer whose job needs the network but connects from a subprocess can use it too@comma{} to skip runs while the network is down. Idle time includes the time the Mac sleeps@comma{} so an idle timer fires in the first maintenance wake after the lid closes@comma{} when the network is often not yet up. Elfeed's update timer is gated this way.
+
+Calls that differ only in their arguments each get their own probe: the key is the URL@comma{} the function and the arguments. So several timers can pass @code{simple-extras-run-scheduled-job} (@ref{Scheduled jobs, , Scheduled jobs}) as the function@comma{} each with its own job.
+
+@node Scheduled jobs
+@section Scheduled jobs
+
+Nothing Emacs runs unattended may fail silently. Until 7 December 2026 the steps of @code{midnight-hook} and the timers that sync or fetch wrote their errors only to @samp{*Messages*}: the nightly push of one repository failed unseen for three months. A scheduled job therefore reports its failures through the shared alert service@comma{} the same route the nightly repository sync uses.
+
+@findex simple-extras-run-scheduled-job
+The function @code{simple-extras-run-scheduled-job} calls a job with its arguments@comma{} with @code{debug-on-error} bound to @code{nil} and @code{enable-local-variables} to @code{:safe}. If the job signals an error or quits@comma{} it reports the failure and returns @code{nil}; otherwise it returns the job's value. Give a timer this function and the job:
+
+@lisp
+(run-with-idle-timer (* 5 60) t #'simple-extras-call-when-reachable
+                     "https://www.google.com/generate_204"
+                     #'simple-extras-run-scheduled-job #'elfeed-extras-update)
+@end lisp
+
+@findex simple-extras-scheduled-job-failed
+@vindex simple-extras-scheduled-job-report-delay
+The function @code{simple-extras-scheduled-job-failed} records a failure: it echoes it and queues it for the next report. A job that catches its own errors calls it from its handler. The report goes out @code{simple-extras-scheduled-job-report-delay} seconds (default 15 minutes) after the first failure it holds@comma{} so failures close together arrive as one email@comma{} and a failure repeated meanwhile is counted rather than listed again. Only errors signaled while the job's function runs are caught; an error in a callback the job left behind (a process sentinel@comma{} a network reply) is not.
+
+@findex simple-extras-scheduled-job-report
+@vindex simple-extras-scheduled-job-alert-program
+@vindex simple-extras-scheduled-job-monitor
+The function @code{simple-extras-scheduled-job-report} sends the queued failures at once@comma{} in one report@comma{} by running @code{simple-extras-scheduled-job-alert-program} (@samp{launchd-heartbeat.py} in the @samp{launchd} repository) as @samp{report} for the monitor @code{simple-extras-scheduled-job-monitor} (@samp{emacs-scheduled-jobs}). The client reaches the network in a subprocess@comma{} so Emacs never waits for it. A report that cannot be delivered is echoed and not kept for later.
+
+@findex simple-extras-scheduled-jobs-heartbeat
+The function @code{simple-extras-scheduled-jobs-heartbeat}@comma{} the last step of @code{midnight-hook}@comma{} sends any queued report and then the monitor's daily heartbeat. It withholds the heartbeat when a report was lost since the last one@comma{} so the monitor goes stale and the alert service reports that instead.
 
 @node Reaping closed server clients
 @section Reaping closed server clients
@@ -683,7 +713,7 @@ The function @code{simple-extras-call-verbosely} calls a function and displays a
 The function @code{simple-extras-call-verbosely-in-background} is the
 background-maintenance variant. It logs the function call@comma{} runs it with
 @code{debug-on-error} locally disabled@comma{} catches errors@comma{} reports them with
-@code{message}@comma{} and returns @code{nil} on failure so hooks such as @code{midnight-hook}
+@code{simple-extras-scheduled-job-failed} (@ref{Scheduled jobs, , Scheduled jobs})@comma{} and returns @code{nil} on failure so hooks such as @code{midnight-hook}
 do not enter the debugger or abort the rest of the hook. A quit is
 handled like an error@comma{} because that is how a background question
 abandoned for lack of an answer ends. It also binds

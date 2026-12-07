@@ -281,8 +281,9 @@ entire Org Roam database without needing to visit individual files.
 The function @code{org-roam-extras-setup-db-sync} disables Org Roam's
 autosync mode and installs a repeating idle timer that calls
 @code{org-roam-db-sync} every 20 minutes.  Because this timer runs as
-background maintenance@comma{} it inhibits debugger entry and reports sync failures
-with @code{message} instead of opening the debugger.
+background maintenance@comma{} it calls the sync through
+@code{simple-extras-run-scheduled-job}@comma{} which keeps the debugger out and reports
+a failure through the shared alert service.
 
 @node Fast file check
 @section Fast file check

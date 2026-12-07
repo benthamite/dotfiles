@@ -605,18 +605,15 @@ satisfies these criteria."
 
 ;;;;; DB sync
 
+(declare-function simple-extras-run-scheduled-job "simple-extras")
+
 (defun org-roam-extras-setup-db-sync ()
-  "Disable autosync and schedule periodic DB sync via an idle timer."
+  "Disable autosync and schedule periodic DB sync via an idle timer.
+The sync runs through `simple-extras-run-scheduled-job', which reports
+its failures."
   (org-roam-db-autosync-mode -1)
   (run-with-idle-timer (* 20 60) t
-   (lambda ()
-     (let ((inhibit-debugger t))
-       (condition-case err
-         (org-roam-db-sync)
-       (quit nil)
-       (error
-        (message "org-roam-db-sync: skipped due to error: %S" err)
-        nil))))))
+                       #'simple-extras-run-scheduled-job #'org-roam-db-sync))
 
 ;;;;; Statistics
 

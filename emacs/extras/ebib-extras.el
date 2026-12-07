@@ -1981,15 +1981,19 @@ The idle period is `ebib-extras-pdf-queue-idle-seconds'."
           (run-with-idle-timer ebib-extras-pdf-queue-idle-seconds t
                                #'ebib-extras--pdf-queue-idle-drain))))
 
+(declare-function simple-extras-scheduled-job-failed "simple-extras")
+
 (defun ebib-extras--pdf-queue-idle-drain ()
-  "Drain the queue from the idle timer, reporting failures as warnings."
+  "Drain the queue from the idle timer, reporting failures as warnings.
+A failure is also reported with `simple-extras-scheduled-job-failed'."
   (unless ebib-extras--pdf-queue-current
     (condition-case err
         (when (ebib-extras--pdf-queue-records '("staged" "attaching"))
           (ebib-extras-pdf-queue-drain))
       (error (display-warning 'ebib-extras-pdf-queue
                               (format "Drain failed: %s" (error-message-string err))
-                              :error)))))
+                              :error)
+             (simple-extras-scheduled-job-failed 'ebib-extras-pdf-queue-drain err)))))
 
 ;;;###autoload
 (defun ebib-extras-pdf-queue-drain ()

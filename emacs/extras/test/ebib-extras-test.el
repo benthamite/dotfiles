@@ -1485,6 +1485,21 @@ save the file field, as the real operation does, without OCR or network."
                       "english"))
        (should-not ebib-extras--pdf-queue-current)))))
 
+(ert-deftest ebib-extras-test-pdf-queue-idle-drain-reports-failure ()
+  "A drain that fails from the idle timer is reported as a scheduled job."
+  (let ((ebib-extras--pdf-queue-current nil)
+        reported)
+    (cl-letf (((symbol-function 'ebib-extras--pdf-queue-records)
+               (lambda (_states) '(record)))
+              ((symbol-function 'ebib-extras-pdf-queue-drain)
+               (lambda () (error "queue boom")))
+              ((symbol-function 'display-warning) #'ignore)
+              ((symbol-function 'simple-extras-scheduled-job-failed)
+               (lambda (job err)
+                 (push (cons job (error-message-string err)) reported))))
+      (ebib-extras--pdf-queue-idle-drain))
+    (should (equal reported '((ebib-extras-pdf-queue-drain . "queue boom"))))))
+
 ;; An operation that finished with ERRORS, as a failed step leaves it.
 (defun ebib-extras-test--pdf-queue-drain-with-errors (errors)
   "Drain once with the attachment operation reporting ERRORS and `blocked'."

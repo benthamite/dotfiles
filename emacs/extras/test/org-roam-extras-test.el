@@ -333,32 +333,29 @@
 
 ;;;; DB sync
 
-(ert-deftest org-roam-extras-test-db-sync-timer-catches-errors ()
-  "Scheduled DB sync reports arbitrary errors without entering the debugger."
+(ert-deftest org-roam-extras-test-db-sync-timer-reports-errors ()
+  "Scheduled DB sync reports its errors without entering the debugger."
   (skip-unless (featurep 'org-roam))
-  (let (timer-function inhibit-debugger-seen messages)
+  (require 'simple-extras)
+  (let (timer-function timer-args debug-on-error-seen reported)
     (cl-letf (((symbol-function 'org-roam-db-autosync-mode)
                #'ignore)
               ((symbol-function 'run-with-idle-timer)
-               (lambda (_seconds _repeat function &rest _args)
-                 (setq timer-function function)))
+               (lambda (_seconds _repeat function &rest args)
+                 (setq timer-function function
+                       timer-args args)))
               ((symbol-function 'org-roam-db-sync)
                (lambda ()
-                 (setq inhibit-debugger-seen inhibit-debugger)
+                 (setq debug-on-error-seen debug-on-error)
                  (error "db boom")))
-              ((symbol-function 'message)
-               (lambda (format-string &rest args)
-                 (push (apply #'format-message format-string args) messages))))
+              ((symbol-function 'simple-extras-scheduled-job-failed)
+               (lambda (job err)
+                 (push (cons job (error-message-string err)) reported))))
       (org-roam-extras-setup-db-sync)
-      (let ((debug-on-error t)
-            (debug-on-quit t))
-        (should-not (funcall timer-function)))
-      (should inhibit-debugger-seen)
-      (should (seq-some
-               (lambda (message)
-                 (string-match-p "org-roam-db-sync: skipped due to error"
-                                 message))
-               messages)))))
+      (let ((debug-on-error t))
+        (should-not (apply timer-function timer-args)))
+      (should-not debug-on-error-seen)
+      (should (equal reported '((org-roam-db-sync . "db boom")))))))
 
 ;;;; get-id-of-title
 

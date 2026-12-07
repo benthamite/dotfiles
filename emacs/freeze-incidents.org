@@ -141,6 +141,26 @@ the "Already tried" list in place.
 
 * Incidents
 
+** 2026-12-06 evening: Backblaze at a 37 GB footprint, swap full, a Claude Code process lost with seven agents (investigation, no change)
+- =top -o mem=: =bztransmit= 37 GB footprint (7 GB resident); 62 of 64 GB
+  used, 20 GB compressed, swap 7.9 of 9.2 GB. Load 240-250, 0% idle, 29%
+  system time. JetsamEvent 2026-12-06 17:30: largest process =bztransmit=.
+  No Jetsam report covers the Claude Code exit later that evening; its cause
+  is not established.
+- =bzfileids.dat= 15.3 GB (5 Dec): 5.5 GB on 10-07, 12.5 GB on 11-18.
+  =bzinfo.xml= has no rule for =/Volumes/AgentScratch=,
+  =~/repos/.worktrees= or =~/.local=: the trees the 10-07 rules missed are
+  still backed up. Every TangoDB matcher or test run clones the 9-15 GB repo
+  into AgentScratch, and with 1-year history no deleted path leaves the index.
+- Watchdog samples, 29 Nov-6 Dec: =bztransmit= daily maximum resident 18-25
+  GB; swap 9-11 GB on average every day since 2 Dec; Emacs outages 172 on
+  12-04, 199 on 12-06.
+- Why earlier changes did not hold: the 10-07 exclusions missed the clone
+  trees; the fresh backup (open since 10-07) and the 30-day history
+  (PAB-1769, deferred to 16 Dec) were never decided; the global agent cap
+  (open since 10-19) was never decided, and TangoDB's CPU gate (4-5 Dec)
+  limits CPU only, not memory or swap.
+
 ** 2026-12-06 08:19 → 08:21: LanguageTool responses nested to the Lisp depth limit (fixed: flycheck-languagetool =11647fc=, agent =1ec29a1=)
 
 - Two minutes after the dialog below was answered, many LanguageTool

@@ -974,6 +974,8 @@ date semantics; it does not rewrite unfinished work or create follow-ups.
 All mutations preserve foreign index/buffer state and inspect actual postimages
 before committing. Failed or ambiguous publication retains recovery evidence.
 
+Since 2026-12-07 =update-log= keeps at most three short summaries in a =Latest session= map. The rule had said to update the section and never to remove anything, so the dotfiles map had grown to 74 KB.
+
 The paired =update-log= skill runs only on an explicit bookkeeping request or
 the deliberate =--auto= chain. It preserves established map modes, intentionally
 different agent instructions, foreign changes and actual file-tracking policy.

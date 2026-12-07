@@ -504,6 +504,8 @@ Agent Log's separate catalog and rendered index are part of its resume path.
 Moves used through Agent Log are verified by invoking =agent-log-resume-session=
 from the original rendered file, then reconciling that file's indexed location.
 
+Since 2026-12-07 =update-log= keeps at most three short summaries in a =Latest session= map. The rule had said to update the section and never to remove anything, so the dotfiles map had grown to 74 KB.
+
 The paired =update-log= skill runs only on an explicit bookkeeping request or
 the deliberate =--auto= chain. It preserves established map modes, intentionally
 different agent instructions, foreign changes and actual file-tracking policy.

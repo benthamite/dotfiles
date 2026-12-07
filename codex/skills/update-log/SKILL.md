@@ -232,8 +232,12 @@ unverified when copied into a map. Keep summaries within project word caps.
 
 ### Latest-session map
 
-For an established `Latest session` map, update only that section with a short
-summary of this session and `Full details: <log_dir>/YYYY-MM-DD.md`. Do not
+For an established `Latest session` map, update only that section. Put this
+session's summary first, as its own bullet, and keep the two before it: three at
+most, each under 600 characters. Delete older ones once their log entries exist;
+the logs are the history, and this section loads in every session of the project.
+A summary gives the outcome and what is still open, not the work. End the section
+with `Full details: <log_dir>/YYYY-MM-DD.md`. Do not
 use an `@` import for the full log. Migrate a legacy dated-log import without
 removing unrelated imports or instructions. Attribute event-dependent claims
 to the time of the actual check; do not turn an old observation into present

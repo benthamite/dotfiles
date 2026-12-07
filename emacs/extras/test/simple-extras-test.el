@@ -1204,10 +1204,15 @@ way back to the contents of one killed by accident."
   "Return a timer with REPEAT stranded by nesting, as the defect leaves one.
 The nesting function is byte-compiled, so that each call adds one level and
 the scan cannot step over the few levels at which a timer is stranded.
+`debug-on-error' is nil during the scan: ERT before Emacs 30 sets it, and
+then a one-shot timer's nesting error at a shallower level, which
+`timer-event-handler' would catch, reaches ERT's debugger and fails the test
+before the scan reaches the stranding level.
 Signal an error if no nesting depth strands it."
   (unless (compiled-function-p (symbol-function 'simple-extras-test--nest))
     (byte-compile 'simple-extras-test--nest))
-  (let* ((max-lisp-eval-depth (+ 600 (length (backtrace-frames))))
+  (let* ((debug-on-error nil)
+         (max-lisp-eval-depth (+ 600 (length (backtrace-frames))))
          (limit (simple-extras-test--depth-limit))
          (depth nil)
          (stranded nil))

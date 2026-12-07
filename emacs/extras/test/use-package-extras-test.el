@@ -113,6 +113,52 @@ does not stand for its `:custom' form."
     (let ((startup (use-package-extras-configured-forms init-file)))
       (should-not (use-package-extras-stale-options init-file startup)))))
 
+(ert-deftest use-package-extras-test-stale-options-accepts-a-value-set-by-hand ()
+  "Leave out an option that already has the constant its changed form gives.
+That holds although its `use-package' theme still records the old form.  A
+form that is no constant is not evaluated, so its option is still named."
+  (use-package-extras-test--with-init
+      "(use-package foo :custom (upe-test-a \"new\") (upe-test-b '(1 2)) (upe-test-c (list 1)))"
+    (put 'upe-test-a 'theme-value '((use-package "old")))
+    (unwind-protect
+        (progn
+          (set-default 'upe-test-a "old")
+          (set-default 'upe-test-b '(1 2))
+          (set-default 'upe-test-c '(1))
+          (should (equal (use-package-extras-stale-options init-file nil)
+                         '(upe-test-a upe-test-c)))
+          (set-default 'upe-test-a "new")
+          (should (equal (use-package-extras-stale-options init-file nil)
+                         '(upe-test-c))))
+      (mapc #'makunbound '(upe-test-a upe-test-b upe-test-c)))))
+
+(ert-deftest use-package-extras-test-report-stale-options-warns-once-per-change ()
+  "Warn once about a stale form, however many builds follow.
+Another change to the option, or another stale option, warns again."
+  (use-package-extras-test--with-init
+      "(use-package foo :custom (upe-test-a (list 1)))"
+    (let ((warnings nil)
+          (user-init-file init-file)
+          (init-file-user-init init-file)
+          (use-package-extras--startup-forms nil)
+          (use-package-extras--reported-forms nil))
+      (cl-letf (((symbol-function 'display-warning)
+                 (lambda (_type message &rest _) (push message warnings)))
+                ((symbol-function 'message) #'ignore))
+        (dotimes (_ 3) (use-package-extras-report-stale-options))
+        (should (= (length warnings) 1))
+        (write-region "(use-package foo :custom (upe-test-a (list 1)) (upe-test-b (list 2)))"
+                      nil init-file nil 'silent)
+        (dotimes (_ 2) (use-package-extras-report-stale-options))
+        (should (= (length warnings) 2))
+        (should (string-match-p "upe-test-b" (car warnings)))
+        (should-not (string-match-p "upe-test-a" (car warnings)))
+        (write-region "(use-package foo :custom (upe-test-a (list 3)) (upe-test-b (list 2)))"
+                      nil init-file nil 'silent)
+        (use-package-extras-report-stale-options)
+        (should (= (length warnings) 3))
+        (should (string-match-p "upe-test-a" (car warnings)))))))
+
 (ert-deftest use-package-extras-test-report-stale-options-after-build ()
   "After a build of the running profile, warn about each stale option.
 A build of another profile reports nothing."
@@ -120,7 +166,8 @@ A build of another profile reports nothing."
       "(use-package foo :custom (upe-test-a \"new\"))"
     (put 'upe-test-a 'theme-value '((use-package "old")))
     (let ((warnings nil)
-          (use-package-extras--startup-forms nil))
+          (use-package-extras--startup-forms nil)
+          (use-package-extras--reported-forms nil))
       (cl-letf (((symbol-function 'display-warning)
                  (lambda (_type message &rest _) (push message warnings)))
                 ((symbol-function 'message) #'ignore))

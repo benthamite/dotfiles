@@ -48,6 +48,11 @@
 An alist as `use-package-extras-configured-forms' returns.
 Recorded by `use-package-extras-record-startup-forms'.")
 
+(defvar use-package-extras--reported-forms nil
+  "The stale option forms found by the last report.
+An alist as `use-package-extras-configured-forms' returns.  A form in it
+has had its warning, so it gets no other one while it stays stale.")
+
 ;;;; Functions
 
 ;; github.com/raxod502/radian/blob/develop/emacs/radian.el
@@ -87,37 +92,71 @@ Call this while the init file loads, before it is tangled again."
   "Warn about options whose configuration changed but was not reapplied.
 Meant for `init-post-build-hook'.  Act only when the profile just built is
 the running one, whose tangled init file is `init-file-user-init'.  Each
-option is named in *Messages* and in a warning: its form in the freshly
-tangled init file differs from the one the running Emacs applied, so its
-value is the old one until the form is evaluated again or Emacs restarts."
+option is named in *Messages* after every build, and in a warning only the
+first time its changed form is found: its form in the freshly tangled init
+file differs from the one the running Emacs applied, so its value is the old
+one until the form is evaluated again or Emacs restarts."
   (when (and (bound-and-true-p init-file-user-init) user-init-file
              (file-equal-p init-file-user-init user-init-file))
-    (when-let* ((stale (use-package-extras-stale-options
-                        init-file-user-init use-package-extras--startup-forms)))
-      (let ((text (format "Configuration changed but not applied in this Emacs: %s.  Evaluate their forms again or restart Emacs"
-                          (mapconcat #'symbol-name stale ", "))))
+    (let* ((stale (use-package-extras--stale-forms
+                   init-file-user-init use-package-extras--startup-forms))
+           (new (cl-set-difference stale use-package-extras--reported-forms
+                                   :test #'equal)))
+      (setq use-package-extras--reported-forms stale)
+      (when stale
         (let ((inhibit-message t))
-          (message "use-package-extras: %s" text))
-        (display-warning 'use-package-extras text :warning)))))
+          (message "use-package-extras: %s"
+                   (use-package-extras--stale-text stale))))
+      (when new
+        (display-warning 'use-package-extras
+                         (use-package-extras--stale-text new) :warning)))))
+
+(defun use-package-extras--stale-text (forms)
+  "Return the text that reports the options of the stale FORMS."
+  (format "Configuration changed but not applied in this Emacs: %s.  Evaluate their forms again or restart Emacs"
+          (mapconcat #'symbol-name (use-package-extras--form-options forms)
+                     ", ")))
 
 (defun use-package-extras-stale-options (file startup-forms)
   "Return the options whose configuration in FILE changed but was not applied.
 STARTUP-FORMS is what `use-package-extras-configured-forms' returned for the
 init file Emacs started with.  A form in FILE has changed when it differs from
 the form STARTUP-FORMS has for the same option and kind, or STARTUP-FORMS has
-none.  A changed `:custom' form was applied if it equals the form recorded in
-the option's `use-package' theme, which evaluating its block again updates; a
-changed `setopt' or `customize-set-variable' form leaves no record, so it
-counts as not applied.  Nothing is evaluated."
+none.  A changed form was applied if it is a constant and the option has that
+value, however it was set.  A changed `:custom' form was also applied if it
+equals the form recorded in the option's `use-package' theme, which evaluating
+its block again updates.  Any other changed `setopt' or
+`customize-set-variable' form leaves no record, so it counts as not applied.
+Nothing is evaluated."
+  (use-package-extras--form-options
+   (use-package-extras--stale-forms file startup-forms)))
+
+(defun use-package-extras--form-options (forms)
+  "Return the options FORMS configure, each once, in order.
+FORMS is an alist as `use-package-extras-configured-forms' returns."
+  (seq-uniq (mapcar #'caar forms)))
+
+(defun use-package-extras--stale-forms (file startup-forms)
+  "Return the entries of FILE whose form changed but was not applied.
+STARTUP-FORMS and the test are those of `use-package-extras-stale-options'."
   (let (stale)
     (pcase-dolist (`(,key . ,form) (use-package-extras-configured-forms file))
       (let ((startup (assoc key startup-forms))
             (theme (and (eq (cdr key) :custom)
                         (assq 'use-package (get (car key) 'theme-value)))))
         (unless (or (and startup (equal (cdr startup) form))
-                    (and theme (equal (cadr theme) form)))
-          (cl-pushnew (car key) stale))))
+                    (and theme (equal (cadr theme) form))
+                    (use-package-extras--constant-applied-p (car key) form))
+          (push (cons key form) stale))))
     (nreverse stale)))
+
+(defun use-package-extras--constant-applied-p (option form)
+  "Return non-nil if FORM is a constant and OPTION's default value equals it."
+  (and (default-boundp option)
+       (pcase form
+         (`(quote ,value) (equal (default-value option) value))
+         ((or 'nil 't (pred keywordp) (and (pred atom) (pred (not symbolp))))
+          (equal (default-value option) form)))))
 
 (defun use-package-extras-configured-forms (file)
   "Return an alist of ((OPTION . KIND) . FORM) for the options FILE configures.

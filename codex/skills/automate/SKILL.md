@@ -77,7 +77,9 @@ unrelated definitions and resolve collisions rather than overwriting/shadowing t
 
 ### Agent skill
 
-1. Use `skill-creator` for both creation and updates. Inspect a small number of
+1. Use `skill-creator` for both creation and updates (where two are listed, the
+   plugin's `skill-creator:skill-creator`: `anthropic-skills:skill-creator` stores
+   tests in another format). Inspect a small number of
    relevant neighboring skills as conventions, not blanket authority.
 2. Resolve identity and destination first. Honor the exact supplied/runtime-catalog
    path for updates; inspect project instructions and supported roots for new

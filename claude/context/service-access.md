@@ -70,9 +70,10 @@ checks that read it back are unaffected. Email to other people stays plain
 
 Instances (2026-11-09): The Hinge's audit and watchdog, launchd's monitor
 and responder, finance-automation's digest, airbnb-pricing's monitoring, the
-Home Assistant health check. Inactive email channels to bring under the rule
-if enabled (TODO): the heartbeat Worker's SMTP channel (`ALERT_CHANNEL` is
-`telegram`) and stafforini.com's `sa-lp-13f-check.py` SMTP (no SMTP secrets
+Home Assistant health check. Not yet compliant (TODO): the heartbeat Worker,
+which has emailed `/report` and `/notice` since 2026-12-04 as plain text
+(`~/repos/launchd/heartbeat/src/smtp.ts`). Inactive, to bring under the rule if
+enabled: stafforini.com's `sa-lp-13f-check.py` SMTP (no SMTP secrets
 set).
 
 ## Paper PDFs
@@ -173,7 +174,7 @@ or as a photo if it is an image, with the text as caption), archives it, and
 `wa-send` prints the receipt. Send only what Pablo approved: his confirmation of the
 exact text and recipients (as in a session he starts on a Protean task), his explicit OK in chat, or a step of a skill he
 invoked that names the message. Run in `~/repos/forethought` or below,
-`wa-send`, `slack.py send` and `gmail.py send|reply` add the `[agent] ` prefix
+`wa-send` and `slack.py send` add the `[agent] ` prefix
 themselves (`claude/bin/agent_prefix.py`; rule in that folder's `AGENTS.md`);
 elsewhere they send no prefix, except that `slack.py` and `copy-slack-draft`
 add it to anything posted to the forethought workspace, and that a text you

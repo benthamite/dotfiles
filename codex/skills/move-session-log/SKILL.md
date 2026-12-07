@@ -9,7 +9,7 @@ Import one explicitly identified Codex session into a project, or relocate
 metadata after a project-directory rename. Codex stores transcripts globally:
 this changes metadata, not their physical project directory. It does not rename
 the project, unarchive sessions, merge histories or operate on Claude stores.
-Use `open-session-log` for simple inspection. Review, diagnosis and planning
+Use `find-past-session` to find or read a past session. Review, diagnosis and planning
 requests remain read-only.
 
 Use the bundled [adapter](scripts/move_session_log.py), its

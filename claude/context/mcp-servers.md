@@ -1,6 +1,9 @@
 # MCP servers
 
 Read this file when adding, removing, debugging, or choosing placement for Claude Code MCP servers.
+Codex's servers are separate: the shared ones are in `codex/config.toml`, and the
+launcher adds `playwright` (`codex/README.org`, "Local sessions get their browser
+from Playwright MCP").
 
 ## Placement
 
@@ -8,7 +11,7 @@ Claude Code can load MCP servers through five mechanisms:
 
 | Mechanism | Source of truth | Loaded when | Edit how |
 |-----------|-----------------|-------------|----------|
-| User-level | `~/.claude.json` top-level `mcpServers` | Every session, every directory | Edit `~/.claude.json`, then run `claude/bin/sync-mcp-servers.sh` to propagate to `~/.claude-epoch/`, `~/.claude-personal/`, `~/.claude-personal2/`, and `~/.claude-tlon/` |
+| User-level | `~/.claude.json` top-level `mcpServers` | Every session, every directory | Edit `~/.claude.json`, then run `claude/bin/sync-mcp-servers.sh` to propagate to every account home in `emacs/agent-accounts.json` |
 | Project-local | `<project>/.mcp.json` | Only when CWD is that project | Edit the file directly; no sync needed |
 | claude.ai connectors | Server-side, no local file | Every session, regardless of CWD | Manage in claude.ai Settings > Connectors |
 | Plugin-managed | `~/.claude/plugins/...` | When the plugin is enabled | Use `/plugin enable/disable <name>` |
@@ -18,7 +21,7 @@ Do not use `~/.claude.json`'s `projects.<path>.mcpServers` block. Claude Code su
 
 When an explicitly requested MCP repository needs to be cloned locally, use
 `~/repos/mcp-servers/<name>/`; do not create repositories or dependency trees
-under Google Drive. The canonical dotfiles tree is the existing exception.
+under Google Drive.
 
 ## Multi-account notes
 

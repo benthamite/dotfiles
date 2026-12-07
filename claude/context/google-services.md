@@ -231,9 +231,9 @@ through the Google APIs via `gdoc`, never by assuming one command covers both.
 | `GOOGLE_WORKSPACE_REFRESH_TOKEN_BAISH` | baish | refresh token authenticated as `pablostafforini@baish.com.ar`, scopes `gmail.modify` and `spreadsheets`; `password` field of `google-workspace-refresh-token-baish` in the personal 1Password `Automation` vault (exception in `secrets.md`), used by `gmail.py` and `sheets.py` |
 | `GOOGLE_WORKSPACE_REFRESH_TOKEN_FORETHOUGHT` | forethought | refresh token authenticated as `pablo@forethought.org`, scope `https://mail.google.com/` only; `password` field of `google-workspace-refresh-token-forethought` in the Forethought 1Password `Automation` vault (`op-automations @forethought`), read only by `bin/gmail-maildir-sync --account forethought` |
 
-Pick the account with `--account epoch` (default), `--account personal`, or
-`--account email-triage` on `gmail.py`; `sheets.py` supports the two human
-accounts. The wrapper exchanges the refresh token for an access token and
+Pick the account with `--account epoch` (default), `--account personal`,
+`--account baish` or `--account email-triage` on `gmail.py`; `sheets.py` takes
+the first three. The wrapper exchanges the refresh token for an access token and
 caches per-account at `/tmp/gworkspace-access-token-<account>.json`.
 `bin/gmail-maildir-sync --account <epoch|forethought>` (default `epoch`) injects
 that account's address (`GMAIL_SYNC_EMAIL`) and refresh token before running the
@@ -246,7 +246,7 @@ bot account uses the existing local OAuth credential file at
 
 **Other copies of Epoch's client secret.** The Epoch item `op://Automations/Google Admin OAuth - Staff Data` (fields `client_id`, `client_secret`) holds its own copy for the CI staff-data refresh, and the Epoch account's local tools read it from there. When the client secret is rotated, update that item in the same step and prove it with a token refresh, then retire the old secret in GCP. The 2026-09-30 rotation missed it, and the staff-data refresh failed with `invalid_client` from 2026-10-08, once the old secret stopped working.
 
-If a token expires (`invalid_grant` errors), regenerate it with `claude/bin/update-gworkspace-refresh-token --account <epoch|personal|forethought>`. The helper opens the OAuth browser flow (`--no-browser` prints the URL so it can be opened in the matching Chrome profile), refuses to store a token granted for a different address, updates the appropriate backing store (the Epoch `Automations` vault for the Epoch token, the personal 1Password `Automation` vault for the personal and Forethought tokens, creating the item on first grant), and prints only status metadata, never token values. The Forethought grant on 10 October 2026 succeeded without adding a test user, which shows the shared OAuth app is in production (the "test user" note above predates that). The manual recipe under "Generating a new refresh token" remains available for unusual recovery cases.
+If a token expires (`invalid_grant` errors), regenerate it with `claude/bin/update-gworkspace-refresh-token --account <epoch|personal|forethought|baish>`. The helper opens the OAuth browser flow (`--no-browser` prints the URL so it can be opened in the matching Chrome profile), refuses to store a token granted for a different address, updates the appropriate backing store (the Epoch `Automations` vault for the Epoch token, Forethought's own `Automation` vault for the Forethought token, the personal `Automation` vault for the personal and BAISH tokens, creating the item on first grant), and prints only status metadata, never token values. The manual recipe under "Generating a new refresh token" remains available for unusual recovery cases.
 
 ## Enabled APIs on both projects
 
@@ -290,8 +290,9 @@ Choose your scopes by what the token will be used for:
   sync on 13 Nov.
 
 ```bash
-SCOPES="https://mail.google.com/ https://www.googleapis.com/auth/spreadsheets"
-# Add ' https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/documents' for the Epoch full set.
+# The Epoch full set. For any other account, use its entry in SCOPES in
+# claude/bin/update-gworkspace-refresh-token: a token with other scopes breaks its tools.
+SCOPES="https://mail.google.com/ https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/documents"
 
 uv run --with google-auth-oauthlib --no-project python3 -c "
 import os

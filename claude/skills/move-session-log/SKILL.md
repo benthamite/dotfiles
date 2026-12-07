@@ -8,8 +8,8 @@ argument-hint: "<session-id> | --rename <old-project-path> <new-project-path>"
 
 Relocate one explicitly identified Claude Code session, or its history after a
 project-directory rename. This does not rename the project itself, merge stores,
-or authorize changes to Codex sessions. Simple inspection belongs to
-`open-session-log`. A review, diagnosis or planning request remains read-only.
+or authorize changes to Codex sessions. Finding or reading a past session belongs to
+`find-past-session`. A review, diagnosis or planning request remains read-only.
 
 Use the bundled [adapter](scripts/move_session_log.py) and its
 [safety helper](scripts/migration_safety.py). Do not substitute inline `mv`,

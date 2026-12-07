@@ -52,8 +52,8 @@ walked; archive-file contents are not inspected.
 A basename match is only a candidate, not `LIVE`/`STALE` proof. Resolve its exact
 path, file type, contents, account, and creation workflow before any mutation.
 Zero matches means none were found in the traversed scope, not that the row is
-stale. Active repositories belong under `~/repos`; dotfiles remains the sole
-repository under Drive, which also contains notes, archives, and retained git
+stale. Every repository belongs under `~/repos`, dotfiles included, and none
+under Drive. Drive still contains documents, archives, and retained git
 metadata. Do not treat the whole root as disposable development state.
 
 ## Repair the evidenced cause

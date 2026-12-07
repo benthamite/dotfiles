@@ -19,8 +19,8 @@ retain the separate decision boundaries below.
 Cover one named personal Git repository/worktree and, optionally, a narrower
 directory. Use the current repository only when it is clearly the intended
 personal notes corpus. Otherwise resolve the user's established personal notes
-checkout from context, or ask when multiple plausible owners remain. Do not
-silently select an old `~/repos/notes` path, assume a basename proves
+checkout from context, or ask when multiple plausible owners remain. His
+main personal notes repository is `~/repos/notes`. Do not assume a basename proves
 ownership, or scan every personal repository to answer a single-repository
 request. State the selected root and scope first.
 

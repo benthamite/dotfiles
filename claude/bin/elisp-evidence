@@ -266,7 +266,7 @@ def live_label(root: Path, path: str, deleted: bool) -> str | None:
 def built_package(root: Path) -> str | None:
     """Return the package the active profile builds from ROOT, if any.
     Elpaca builds a package whose recipe names a local `:repo' in place, from
-    a checkout outside its sources directory (Protean, from ~/repos/protean),
+    a checkout outside its sources directory (as Protean was until November 2026),
     so a commit there changes what Emacs loads.  Such a package is found by
     its build directory's links into ROOT.  Read from disk, not from Emacs:
     a hook that called emacsclient could deadlock a git process Emacs runs."""

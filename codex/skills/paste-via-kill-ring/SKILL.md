@@ -1,6 +1,6 @@
 ---
 name: paste-via-kill-ring
-description: Stage text Pablo genuinely must paste himself in the Emacs kill ring, or the macOS clipboard for a Chrome/native target. Use instead of printing text for manual copying; not when the agent can perform the authorized action directly. Credentials require the secrets workflow and must not enter the persistent kill ring by default.
+description: Stage text Pablo genuinely must paste himself in the Emacs kill ring, or the macOS clipboard for a Chrome/native target. Use instead of printing text for manual copying; not when the agent can perform the authorized action directly. Credentials require the secrets workflow and must not enter the kill ring by default.
 ---
 
 # Paste via the Emacs kill ring
@@ -45,8 +45,8 @@ erasure.
 ## Credentials
 
 Before handling credentials, read the canonical dotfiles
-`claude/context/secrets.md`. Pablo's profile persists the kill ring through
-savehist, so a credential must not go through this helper, and the secret
+`claude/context/secrets.md`. The kill ring is not saved to disk, but anything
+in Emacs, agents included, can read it, so a credential must not go through this helper, and the secret
 guards deny piping a 1Password read into it. For an authorized native-form
 handoff use a permitted direct broker-to-clipboard route (`read REF | pbcopy`)
 without also copying into Emacs. If no allowed route exists, report the blocked

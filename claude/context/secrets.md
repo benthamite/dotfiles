@@ -39,7 +39,7 @@ everything else including shapes it cannot place:
   `BROKER read REF | gh secret set NAME -R OWNER/REPO` with a literal,
   allowlisted repo and nothing else in the command.
 - `op-automations` may take its account selector first (`@personal`,
-  `@tlon`, `@epoch`); the guard strips it and applies the same shapes, so
+  `@tlon`, `@forethought`, `@epoch`); the guard strips it and applies the same shapes, so
   `op-automations @personal read REF > file` passes and a bare
   `op-automations @personal read REF` is denied. Any other `@…` is denied.
 - `op-automations [@ACCOUNT] cache read [--ttl D] REF` takes the same shapes
@@ -96,7 +96,7 @@ table is `tests/test_op_policy.py`.
 
 ## Minimizing 1Password biometric prompts
 
-Desktop-gated `op` operations (any write, and reads outside the `Automations` vault) cost the user one Touch ID approval **per shell invocation**. Treat each prompt as a real interruption of the user and design around it.
+Desktop-gated `op` operations (any write, and reads outside the owner's automation vault: `Automation` in the personal, Tlön and Forethought accounts, `Automations` in Epoch's) cost the user one Touch ID approval **per shell invocation**. Treat each prompt as a real interruption of the user and design around it.
 
 **Why this happens** (1Password's [app-integration security model](https://www.1password.dev/cli/biometric-security/), confirmed against the desktop app's own logs on 2026-07-28): on macOS an authorization is identified by the **controlling terminal — the tty plus its start time** — and survives 10 minutes of inactivity, 12 hours maximum, extending to every sub-shell in that terminal. It is revoked outright whenever the app locks, which `AutoLockMonitor` does on screen lock or sleep. Agent tool calls run each command in a shell with **no controlling terminal at all** (`tty` returns "not a tty"), so every invocation presents a new session identity and re-authorizes. Those repeat prompts are pure waste: the app log shows each one driving a system-unlock challenge that returns `NoNewAccountsUnlocked`, because the vault was already open.
 
@@ -104,9 +104,9 @@ Desktop-gated `op` operations (any write, and reads outside the `Automations` va
 - **Use `op-desktop` for every desktop-gated operation.** It keeps one detached broker process that owns a real pty and runs each `op` command inside that session, so they all share a single authorization: one prompt per 10-minute idle window instead of one per command. It forwards protected stdin through its mode-0600 broker socket, so piped item templates are supported. It does not extend 1Password's limits, it just stops us discarding the session between commands. **Measured 2026-07-28:** five `op` commands across four separate agent shells produced *one* biometric challenge in the 1Password log, against five before.
 - **Inventory first, then batch.** List every desktop-gated operation the task will need (non-printing reads of personal vaults, item creates/edits, share links) before starting. Use `op-desktop` for each in an allowed shape; the broker keeps them in the same authorization window.
 - **Never `op signin --force`.** It discards any live session and forces re-auth. `op-desktop` reuses its broker session automatically. If the broker is unavailable, stop and repair it rather than bypassing it with raw `op`.
-- **Prefer the promptless path when placing secrets.** Agents run read-only `Automations` operations through `op-automations`, which injects the read-only service-account token without a Touch ID prompt; a deliberately biometric operation against another vault uses `op-desktop`. Raw `op`, Keychain, and clipboard commands are blocked in agent shells, and broker commands must take one of the non-printing shapes above. The shell shim refuses to fall through when the broker is missing. If an automation needs to consume a secret repeatedly, weigh placing it in `Automations` at creation time; reserve `Employee`/other vaults for credentials only humans consume.
+- **Prefer the promptless path when placing secrets.** Agents run read-only operations on an automation vault through `op-automations [@ACCOUNT]`, which injects that account's read-only service-account token without a Touch ID prompt; a deliberately biometric operation against another vault uses `op-desktop`. Raw `op`, Keychain, and clipboard commands are blocked in agent shells, and broker commands must take one of the non-printing shapes above. The shell shim refuses to fall through when the broker is missing. If an automation needs to consume a secret repeatedly, weigh placing it in its owner's automation vault at creation time; reserve `Employee`/other vaults for credentials only humans consume.
 - **Warn before prompting.** Tell the user a Touch ID prompt is coming before running the command, so they're at the keyboard — a timed-out prompt means a retry, which is another prompt.
-- **Steady state should be silent.** Prompt bursts are acceptable during one-time provisioning; if routine operation of an automation requires recurring biometric approval, that's a design smell — restructure so runtime reads come from `Automations`.
+- **Steady state should be silent.** Prompt bursts are acceptable during one-time provisioning; if routine operation of an automation requires recurring biometric approval, that's a design smell — restructure so runtime reads come from the owner's automation vault.
 
 ## Epoch 1Password vaults
 

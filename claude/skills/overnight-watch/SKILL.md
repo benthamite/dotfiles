@@ -1,6 +1,6 @@
 ---
 name: overnight-watch
-description: Watch every live agent.el session overnight while Pablo sleeps, and unstick any session that has stopped for a reason that does not need him. Use when Pablo asks for an overnight watch, overnight review or babysitting of live sessions, or runs /overnight-watch before bed. Not for reporting one session's state (live-session-status) or for running unattended TODOs (overnight-todos).
+description: Watch every live agent.el session overnight while Pablo sleeps, and unstick any session that has stopped for a reason that does not need him. Use when Pablo asks for an overnight watch, overnight review or babysitting of live sessions, or runs /overnight-watch before bed. Not for reporting one session's state (live-session-status) or for running unattended TODOs.
 argument-hint: "[--until HH:MM] [--every MIN]"
 user-invocable: true
 ---

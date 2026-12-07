@@ -1673,13 +1673,12 @@ CLOCK: [2021-05-29 Sat 12:33]--[2021-05-29 Sat 13:02] =>  0:29
                "github.com/benthamite" "home-assistant.io/stafforini" "omdbapi.com"
                "themoviedb.org/stafforini" "signal" "erc/libera"
                "accounts.spotify.com" "mercadolibre.com/benthamite"
-               "tlon-ai-github-token")
+               "tlon-ai-github-token" "annas-archive")
      (tlon "deepl.com"
            "openai.com" "anthropic.com"
            "aistudio.google.com" "deepseek.com"
            "perplexity.ai" "x.ai"
-           "slack.com/ea-translations" "isbndb.com"
-           "annas-archive")))
+           "slack.com/ea-translations" "isbndb.com")))
 
   :config
   (add-to-list 'auth-sources '1password-automation)

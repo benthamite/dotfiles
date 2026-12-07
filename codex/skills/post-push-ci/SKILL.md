@@ -120,6 +120,12 @@ checks explicit. A concrete access, approval, unavailable-runner or scope
 blocker may end the repair step; ordinary unchanged pending state is not a
 blocker during requested monitoring.
 
+Once a fixed failure's revision is observed green, archive the GitHub
+notification of each failed run it fixed (`gh api -X DELETE
+notifications/threads/THREAD_ID`; find the threads with `gh api
+notifications`), and leave notifications of failures not yet fixed unread
+(owner, 7 Dec 2026).
+
 Give the repository/SHA, concise observed result and relevant run URLs.
 Include repaired causes, local evidence or remaining gaps only when they change
 the conclusion. Do not imply that checking CI sent a fix, or that passing the

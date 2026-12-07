@@ -23,6 +23,9 @@ import anger_lock  # noqa: E402
 
 class AngerLockTests(unittest.TestCase):
     def setUp(self):
+        enabled = mock.patch.object(anger_lock, "ENABLED", True)
+        enabled.start()
+        self.addCleanup(enabled.stop)
         self.tmp = tempfile.TemporaryDirectory()
         state = Path(self.tmp.name)
         for name, value in (("STATE_DIR", state), ("LOCK_FILE", state / "locked-until"),
@@ -101,6 +104,16 @@ class AngerLockTests(unittest.TestCase):
         self.assertEqual(anger_lock.format_duration(5), "5 seconds")
         self.assertEqual(anger_lock.format_duration(300), "5 minutes")
         self.assertEqual(anger_lock.format_duration(1), "1 second")
+
+    def test_disabled_lock_checks_and_blocks_nothing(self):
+        anger_lock.STATE_DIR.mkdir(parents=True, exist_ok=True)
+        anger_lock.LOCK_FILE.write_text(f"{time.time() + 60}\n")
+        with mock.patch.object(anger_lock, "ENABLED", False), \
+                mock.patch.object(anger_lock, "classify") as classify, \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(anger_lock.main(["anger_lock.py", "claude"]), 0)
+        classify.assert_not_called()
+        self.assertEqual(out.getvalue(), "")
 
 
 if __name__ == "__main__":

@@ -48,6 +48,9 @@ import time
 import urllib.error
 import urllib.request
 
+# Off at Pablo's request (2026-12-07): it was blocking frustrated prompts that
+# held no swearing or insult. Set to True to turn the lock back on.
+ENABLED = False
 LOCK_SECONDS = 5
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "anger-lock"
 LOCK_FILE = STATE_DIR / "locked-until"
@@ -271,6 +274,8 @@ def emit(agent: str, *, block: str | None = None, warning: str | None = None) ->
 
 
 def main(argv: list[str]) -> int:
+    if not ENABLED:
+        return 0
     agent = argv[1] if len(argv) > 1 and argv[1] in ("claude", "codex") else "claude"
     try:
         payload = json.load(sys.stdin)

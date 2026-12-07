@@ -67,7 +67,7 @@ everything else including shapes it cannot place:
 - `SUBCOMMAND --help`, `command -v op-automations` (not `which` or `type`), and
   `account get … | jq` with only `.state`, `.type` or `.name`.
 - `document get … --out-file F`, `inject … --out-file F`; `item create|edit`
-  without `--format`; `item delete`, `document create|edit|delete`, `vault
+  without `--format`; `item delete --archive`, `document create|edit`, `document delete --archive`, `vault
   create`; `whoami`, `vault|user|group list|get`, `vault user|group list`, `vault user grant|revoke`,
   `group user list`, `account list`, `service-account ratelimit`, `document list`, `item template
   list|get`, `--status`, `--stop`.

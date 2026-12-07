@@ -389,7 +389,9 @@ def _strip_wrappers(words: list[Word]) -> list[Word]:
 
 
 def _is_broker(word: Word) -> bool:
-    return _basename(word.text) in BROKERS and not word.expands
+    # `"$HOME/repos/dotfiles/bin/op-desktop"` names the broker too: only the
+    # last path component matters, and it is literal if it equals the name.
+    return _basename(word.text) in BROKERS
 
 
 def _regular_path(target: str, captured: set[str]) -> bool:
@@ -774,6 +776,17 @@ def _parse_global_flags(words: list[str]) -> tuple[list[str], list[str]]:
 # Invocation classification
 
 
+def _require_archive(sub, words):
+    """Deny a deletion that does not archive (Pablo, 2026-12-07). Words after a
+    comment sign do not count, nor does an option built by an expansion."""
+    for word in words:
+        if word.raw.startswith("#"):
+            break
+        if word.text == "--archive" and not word.expands:
+            return
+    raise Deny(f"`{sub} delete` without --archive destroys the item for good; with the user's approval, add --archive")
+
+
 def classify_invocation(
     simple: Simple,
     words: list[Word],
@@ -901,6 +914,7 @@ def classify_invocation(
                 raise Deny(f"`item {verb}` output redirected somewhere visible")
             return
         if verb == "delete":
+            _require_archive(sub, args_words)
             return
         # Share links restricted to named recipients are Pablo's standard way
         # to hand a secret to someone. Such a link opens only after its
@@ -927,6 +941,8 @@ def classify_invocation(
             if out_file is None and stdout == "file":
                 return
             raise Deny("`document get` must write to a regular file with --out-file")
+        if verb == "delete":
+            _require_archive(sub, args_words)
         if verb in ("create", "edit", "delete", "list"):
             return
         raise Deny(f"unclassified 1Password command `document {verb}`")

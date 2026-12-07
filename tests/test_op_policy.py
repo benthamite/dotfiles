@@ -102,7 +102,7 @@ ALLOW = [
     "op-desktop item create --vault Automations --title Example --category login",
     "op-desktop item edit abc 'credential[password]=x'",
     "echo '{}' | op-desktop item create --vault Automations",
-    "op-desktop item delete abc",
+    "op-desktop item delete abc --archive",
     # metadata
     "op-desktop --status",
     "op-desktop --stop",

@@ -16,22 +16,6 @@
       "created_at": "2026-10-06T21:20:16.747614+00:00",
       "expires_at": "2026-10-07T01:20:16.747614+00:00",
       "body_sha256": "bb766418e5995d6b2ab7edac54a379f18331818e905c17f5cba5cb0f5c390348"
-    },
-    {
-      "command": "gh repo fork minad/jinx --clone=false",
-      "account": "benthamite",
-      "authorization": "Owner approved the jinx fork, upstream PR and fork pin in session, 2026-12-07",
-      "created_at": "2026-12-07T15:16:56.973389+00:00",
-      "expires_at": "2026-12-07T19:16:56.973389+00:00",
-      "body_sha256": null
-    },
-    {
-      "command": "gh pr create --repo minad/jinx --base main --head benthamite:fix-stale-window-end --title \"jinx--check-pending: Restrict region to accessible portion\" --body-file /private/tmp/claude-501/s/918192023176/scratchpad/jinx-pr-body.md",
-      "account": "benthamite",
-      "authorization": "Owner approved the jinx fork, upstream PR and fork pin in session, 2026-12-07",
-      "created_at": "2026-12-07T15:16:57.301180+00:00",
-      "expires_at": "2026-12-07T19:16:57.301180+00:00",
-      "body_sha256": "24d4684c9a2348792112b315677f21ce4977024aa1edb0a5d690f1978128e27a"
     }
   ]
 }

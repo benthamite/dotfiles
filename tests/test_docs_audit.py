@@ -1525,6 +1525,7 @@ class DocsAuditInventoryTests(DocsAuditTestCase):
             "archive/claude/programmatic-skills/old/SKILL.md": "Archived",
             ".claude/programmatic-skills/hidden/SKILL.md": "Programmatic",
             "codex/programmatic-skills/script/SKILL.md": "Programmatic",
+            "agents/.claude/skills/agents-local/SKILL.md": "Project-local: agents",
             "emacs/.claude/skills/emacs-local/SKILL.md": "Project-local: emacs",
             "macos/.codex/skills/macos-local/SKILL.md": "Project-local: macos",
             ".codex/skills/dotfiles-local/SKILL.md": "Project-local: dotfiles",

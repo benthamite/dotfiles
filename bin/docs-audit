@@ -62,6 +62,7 @@ ORG_COMMENT_LINE = re.compile(r"^[ \t]*#[ \t].*(?:\n|$)", re.MULTILINE)
 SKILL_SCOPES = (
     "Global",
     "Project-local: dotfiles",
+    "Project-local: agents",
     "Project-local: emacs",
     "Project-local: macos",
     "Programmatic",
@@ -337,6 +338,8 @@ def _skill_scope(relative: str) -> str | None:
         return "Archived"
     if "programmatic-skills" in parts:
         return "Programmatic"
+    if parts[:2] in {("agents", ".claude"), ("agents", ".codex")}:
+        return "Project-local: agents"
     if parts[:2] in {("emacs", ".claude"), ("emacs", ".codex")}:
         return "Project-local: emacs"
     if parts[:2] in {("macos", ".claude"), ("macos", ".codex")}:

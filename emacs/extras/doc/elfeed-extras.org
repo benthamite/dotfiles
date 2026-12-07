@@ -112,6 +112,11 @@ These commands use the internal helper ~elfeed-extras-follow-entry~ for the core
 #+findex: elfeed-extras-update
 The standard ~elfeed-update~ command requires Elfeed to be open. The function ~elfeed-extras-update~ first processes ~elfeed-org~ feed definitions (if =elfeed-org= is available), then ensures the database is loaded with ~elfeed-db-ensure~, and finally triggers the update. This allows it to run from timers, hooks, or scripts without requiring an open Elfeed buffer. A message confirms that the update has started.
 
+#+findex: elfeed-extras-record-feed-failure
+#+findex: elfeed-extras-record-feed-update
+#+vindex: elfeed-extras-feed-failure-report-after
+A feed that fails once is retried by the next update, so that is not reported. One that fails every update for ~elfeed-extras-feed-failure-report-after~ seconds (default one day) has probably moved, died or changed format, and is reported once, as a failure of the scheduled job ~elfeed-update~, with ~simple-extras-scheduled-job-failed~. ~elfeed-extras-record-feed-failure~ runs from ~elfeed-http-error-hook~ and ~elfeed-parse-error-hook~, and ~elfeed-extras-record-feed-update~ from ~elfeed-update-hook~, which forgets a feed's failures once an update of it succeeds. The record lives only in the running Emacs.
+
 ** Filtering and display helpers
 :PROPERTIES:
 :CUSTOM_ID: h:filtering-helpers

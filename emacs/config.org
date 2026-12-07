@@ -3383,6 +3383,16 @@ with the sweep once Emacs is fixed.
   ;; Workaround (approved 2026-11-28): see the section's text.
   (simple-extras-filter-flag-mode)
   ;; Workaround (approved 2026-12-06): see the section's text.
+  ;; Failures of the jobs these packages run unattended reach the shared
+  ;; alert service, as every scheduled job's do (`simple-extras-run-scheduled-job').
+  (dolist (hook '(agent-auto-failure-functions
+                  epoch-failure-functions
+                  org-linear-failure-functions
+                  protean-failure-functions
+                  sgn-failure-functions
+                  tlon-failure-functions
+                  wikipedia-failure-functions))
+    (add-hook hook #'simple-extras-scheduled-job-failed))
   (dolist (entry `((spofy-player--poll . spofy-player-start-polling)
                    (slack-ws--reconnect
                     . ,(lambda (team-id &rest _)
@@ -14441,6 +14451,10 @@ whose credential reads then time out (2026-11-13).
 
   :config
   (setq-default elfeed-search-filter "@15-days-ago +unread")
+  ;; A feed failing every update for a day is reported (`elfeed-extras').
+  (add-hook 'elfeed-http-error-hook #'elfeed-extras-record-feed-failure)
+  (add-hook 'elfeed-parse-error-hook #'elfeed-extras-record-feed-failure)
+  (add-hook 'elfeed-update-hook #'elfeed-extras-record-feed-update)
 
   :hook
   (elfeed-show-mode-hook . visual-line-mode)
@@ -15432,7 +15446,9 @@ reports its failure through the shared alert service (monitor
 =emacs-scheduled-jobs=, one email per batch), and the last step sends that
 monitor's daily heartbeat. Recurring timers elsewhere in this file that sync or fetch run
 through =simple-extras-run-scheduled-job= for the same reason: until 7 Dec 2026
-their failures only reached =*Messages*=.
+their failures only reached =*Messages*=. Packages that schedule their own work (agent-auto, epoch, org-linear,
+Protean, sgn, tlon, wikipedia) expose a =*-failure-functions= hook, which
+the =simple-extras= section connects to the same route.
 
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-feature midnight

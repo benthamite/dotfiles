@@ -1508,8 +1508,13 @@ spelling does not win over the one the directory walk finds.
 
 If `org-id-update-id-locations' reports duplicate IDs, this
 command will automatically call `org-extras-id-find-duplicate-ids'
-to display them in a dedicated buffer."
+to display them in a dedicated buffer.  A failure of the scan is echoed."
   (interactive)
+  (org-extras-id--update-id-locations nil))
+
+(defun org-extras-id--update-id-locations (signal-errors)
+  "Do the work of `org-extras-id-update-id-locations'.
+When SIGNAL-ERRORS is nil, echo a failure of the scan; otherwise signal it."
   (org-extras-id--clear-duplicate-buffer)
   (org-extras-id--prune-locations)
   (let ((filtered-files
@@ -1520,15 +1525,20 @@ to display them in a dedicated buffer."
     (unwind-protect
         (condition-case err
             (org-id-update-id-locations filtered-files)
-          (error (message "org-extras-id-update-id-locations: %s" (error-message-string err))))
+          (error
+           (if signal-errors
+               (signal (car err) (cdr err))
+             (message "org-extras-id-update-id-locations: %s"
+                      (error-message-string err)))))
       (advice-remove 'display-warning #'org-extras--id-update-warning-handler))))
 
 (defun org-extras-id-update-id-locations-background ()
   "Run `org-extras-id-update-id-locations' from background hooks.
 Keep interactive debugging enabled elsewhere, but avoid opening the
-debugger from idle maintenance such as `midnight-hook'."
+debugger from idle maintenance such as `midnight-hook'.  A failure of the
+scan is signaled, so that the scheduled job running this reports it."
   (let ((debug-on-error nil))
-    (org-extras-id-update-id-locations)))
+    (org-extras-id--update-id-locations t)))
 
 (defun org-extras--id-update-filter-files (orig-fun &rest args)
   "Call ORIG-FUN with ARGS, excluding ignored files."

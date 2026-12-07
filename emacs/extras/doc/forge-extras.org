@@ -233,7 +233,19 @@ notifications for the host named by
 without blocking Emacs.  It guards against running when an Elfeed
 update is in progress (detected via
 ~elfeed-extras-auto-update-in-process~), because concurrent database
-access was found to cause problems.
+access was found to cause problems.  When a scheduled job asks for the
+pull, a failure that arrives later in a network callback is reported under
+that job with ~simple-extras-scheduled-job-failed~.
+
+#+findex: forge-extras--tag-scheduled-request
+#+findex: forge-extras--report-scheduled-request-failure
+Forge pulls (~forge--pull~) send GraphQL requests without an errorback,
+so ghub signals their failure inside a network callback, where it would
+only reach =*Messages*=.  Two pieces of advice, a labeled workaround, tag
+each such request that a scheduled job starts (the job named by
+~simple-extras-scheduled-job-current~) and report its failure under that
+job at ghub's failure point.  Requests with their own errorback are left to
+it.
 
 This command is primarily intended for use in timers or hooks (for
 example, to refresh notifications periodically in the background) rather

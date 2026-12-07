@@ -1103,6 +1103,13 @@ take a single argument, the name of the function being called."
     (message format-string (symbol-name fun))
     (funcall fun)))
 
+(defvar simple-extras-scheduled-job-current nil
+  "The scheduled job whose run is in progress, or nil.
+`simple-extras-run-scheduled-job' binds it around the job.  Code that
+starts asynchronous work can save it, and report a failure that arrives
+later in a callback or sentinel with `simple-extras-scheduled-job-failed'
+under that job; nil means the work was not started by a scheduled job.")
+
 ;;;###autoload
 (defun simple-extras-call-verbosely-in-background (fun &optional format-string)
   "Call FUN verbosely from background maintenance.
@@ -1115,7 +1122,8 @@ to `:safe', so files FUN visits apply only safe file-local and
 directory-local variables and never stop to ask about the rest:
 nobody is there to answer, and the question blocks Emacs."
   (let ((debug-on-error nil)
-        (enable-local-variables :safe))
+        (enable-local-variables :safe)
+        (simple-extras-scheduled-job-current fun))
     (condition-case err
         (simple-extras-call-verbosely fun format-string)
       ((error quit)
@@ -1563,10 +1571,11 @@ Each element is ((JOB . TEXT) . COUNT).")
 Bind `debug-on-error' to nil and `enable-local-variables' to `:safe', as
 `simple-extras-call-verbosely-in-background' does.  When JOB signals an
 error or quits, pass it to `simple-extras-scheduled-job-failed' and return
-nil; otherwise return JOB's value.  Give a timer this function and JOB
-rather than JOB alone."
+nil; otherwise return JOB's value.  Bind `simple-extras-scheduled-job-current'
+to JOB meanwhile.  Give a timer this function and JOB rather than JOB alone."
   (let ((debug-on-error nil)
-        (enable-local-variables :safe))
+        (enable-local-variables :safe)
+        (simple-extras-scheduled-job-current job))
     (condition-case err
         (apply job args)
       ((error quit)

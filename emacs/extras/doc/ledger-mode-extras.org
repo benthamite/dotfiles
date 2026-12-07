@@ -191,13 +191,18 @@ Each calls ~ledger-report~ with the appropriate report name.
 #+findex: ledger-mode-extras-update-commodities
 The command ~ledger-mode-extras-update-commodities~ runs the external
 Python script =commodities.py= (located in ~paths-dir-ledger~)
-asynchronously.  This script fetches current prices for the
-commodities tracked in your ledger.
+in the background, with its output in the buffer
+=*ledger-update-commodities*=, shown when it is called as a command.
+This script fetches current prices for the commodities tracked in your
+ledger.  When a scheduled job such as ~midnight-hook~ runs either update
+and the script exits unsuccessfully, the failure is reported under that
+job with ~simple-extras-scheduled-job-failed~; otherwise it is echoed.
 
 #+findex: ledger-mode-extras-update-coin-prices
 The command ~ledger-mode-extras-update-coin-prices~ runs the external
 Python script =coinprices.py= (located in
-=paths-dir-ledger/coinprices/=) asynchronously and appends its output
+=paths-dir-ledger/coinprices/=) in the same way, with its messages in
+=*ledger-update-coin-prices*=, and appends its output
 to the price database file (~paths-file-ledger-db~).
 
 ** Sorting

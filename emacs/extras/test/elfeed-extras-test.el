@@ -81,5 +81,48 @@
                      (concat "Showing " tags))
                    "Showing +unread +wiki"))))
 
+;;;; Feeds that keep failing
+
+(ert-deftest elfeed-extras-test-feed-failing-for-a-day-is-reported-once ()
+  "A feed that fails every update for the set time is reported once."
+  (skip-unless (require 'elfeed-extras nil t))
+  (require 'simple-extras)
+  (let ((elfeed-extras--feed-failures (make-hash-table :test #'equal))
+        (elfeed-extras--feeds-failed-now (make-hash-table :test #'equal))
+        (elfeed-extras-feed-failure-report-after 3600)
+        (now 1000000.0)
+        reported)
+    (cl-letf (((symbol-function 'float-time) (lambda (&rest _) now))
+              ((symbol-function 'simple-extras-scheduled-job-failed)
+               (lambda (job err) (push (cons job (error-message-string err)) reported))))
+      (dolist (step '(0 1800 3599 3600 7200))
+        (setq now (+ 1000000.0 step))
+        (elfeed-extras-record-feed-failure "https://bad.example/feed" "404 Not Found")
+        (elfeed-extras-record-feed-update "https://bad.example/feed")))
+    (should (= 1 (length reported)))
+    (should (eq (caar reported) 'elfeed-update))
+    (should (string-match-p "https://bad.example/feed.*404 Not Found" (cdar reported)))))
+
+(ert-deftest elfeed-extras-test-feed-recovery-resets-the-clock ()
+  "A successful update forgets the feed's earlier failures."
+  (skip-unless (require 'elfeed-extras nil t))
+  (require 'simple-extras)
+  (let ((elfeed-extras--feed-failures (make-hash-table :test #'equal))
+        (elfeed-extras--feeds-failed-now (make-hash-table :test #'equal))
+        (elfeed-extras-feed-failure-report-after 3600)
+        (now 1000000.0)
+        reported)
+    (cl-letf (((symbol-function 'float-time) (lambda (&rest _) now))
+              ((symbol-function 'simple-extras-scheduled-job-failed)
+               (lambda (job _err) (push job reported))))
+      (elfeed-extras-record-feed-failure "https://flaky.example/feed" "timeout")
+      (elfeed-extras-record-feed-update "https://flaky.example/feed")
+      (setq now (+ now 1800))
+      (elfeed-extras-record-feed-update "https://flaky.example/feed")
+      (setq now (+ now 3000))
+      (elfeed-extras-record-feed-failure "https://flaky.example/feed" "timeout")
+      (elfeed-extras-record-feed-update "https://flaky.example/feed"))
+    (should-not reported)))
+
 (provide 'elfeed-extras-test)
 ;;; elfeed-extras-test.el ends here

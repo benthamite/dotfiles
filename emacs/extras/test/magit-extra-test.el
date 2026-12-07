@@ -80,18 +80,20 @@
     (should (equal (sort reverted #'string<) '("/r/one/" "/r/two/")))))
 
 (ert-deftest magit-extra-test-sync-sentinel-reverts-and-reports-failure ()
-  "After the program exits, reverts buffers and echoes a non-zero exit."
+  "After the program exits, reverts buffers and reports a non-zero exit."
+  (require 'simple-extras)
   (let ((paths-dir-all-repos '("/r/one/"))
-        reverted messages)
+        reverted reported)
     (cl-letf (((symbol-function 'process-status) (lambda (_) 'exit))
               ((symbol-function 'process-exit-status) (lambda (_) 1))
               ((symbol-function 'magit-extras-revert-clean-buffers-in-directory)
                (lambda (dir) (push dir reverted)))
-              ((symbol-function 'message)
-               (lambda (fmt &rest a) (push (apply #'format fmt a) messages))))
+              ((symbol-function 'simple-extras-scheduled-job-failed)
+               (lambda (job err) (push (cons job (error-message-string err)) reported))))
       (magit-extras--midnight-repo-sync-sentinel 'proc "exited abnormally\n"))
     (should (equal reverted '("/r/one/")))
-    (should (string-match-p "midnight-repo-sync" (car messages)))))
+    (should (eq (caar reported) 'magit-extras-stage-commit-and-push-all-repos))
+    (should (string-match-p "midnight-repo-sync" (cdar reported)))))
 
 (provide 'magit-extra-test)
 ;;; magit-extra-test.el ends here

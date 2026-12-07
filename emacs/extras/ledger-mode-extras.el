@@ -179,22 +179,70 @@ If FILE is nil, use `paths-file-ledger'."
 
 ;;;;; Fetch prices
 
+(defvar simple-extras-scheduled-job-current)
+(declare-function simple-extras-scheduled-job-failed "simple-extras")
+
 ;;;###autoload
 (defun ledger-mode-extras-update-commodities ()
-  "Update `commodities.py'."
+  "Update `commodities.py'.
+Run it in the background, showing its output when called as a command."
   (interactive)
-  (async-shell-command
+  (ledger-mode-extras--run-update
+   "ledger-update-commodities"
    (format "python3 %s"
-	   (file-name-concat paths-dir-ledger "commodities.py"))))
+	   (shell-quote-argument (file-name-concat paths-dir-ledger "commodities.py")))
+   (called-interactively-p 'any)))
 
 ;;;###autoload
 (defun ledger-mode-extras-update-coin-prices ()
-  "Update `coinprices.py'."
+  "Update `coinprices.py'.
+Run it in the background, showing its output when called as a command."
   (interactive)
-  (async-shell-command
+  (ledger-mode-extras--run-update
+   "ledger-update-coin-prices"
    (format "python3 %s >> %s"
-	   (file-name-concat paths-dir-ledger "coinprices/coinprices.py")
-	   paths-file-ledger-db)))
+	   (shell-quote-argument
+	    (file-name-concat paths-dir-ledger "coinprices/coinprices.py"))
+	   (shell-quote-argument paths-file-ledger-db))
+   (called-interactively-p 'any)))
+
+(defun ledger-mode-extras--run-update (name command &optional show)
+  "Run the shell COMMAND in the background as process NAME and return it.
+Its output goes to the buffer *NAME*, displayed when SHOW is non-nil.  If
+a scheduled job started it (`simple-extras-scheduled-job-current') and it
+exits unsuccessfully, report that under the job: the process ends after the
+job's run has returned."
+  (let ((job (bound-and-true-p simple-extras-scheduled-job-current))
+        (buffer (get-buffer-create (format "*%s*" name)))
+        (default-directory (expand-file-name "~/")))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t))
+        (erase-buffer)))
+    (when show
+      (display-buffer buffer))
+    (make-process :name name
+                  :buffer buffer
+                  :command (list shell-file-name shell-command-switch command)
+                  :noquery t
+                  :sentinel (lambda (process _event)
+                              (unless (process-live-p process)
+                                (ledger-mode-extras--update-finished process job))))))
+
+(defun ledger-mode-extras--update-finished (process job)
+  "Report how the price update PROCESS ended, under scheduled JOB if it failed."
+  (let ((status (process-exit-status process)))
+    (if (and (eq (process-status process) 'exit) (zerop status))
+        (let ((inhibit-message t))
+          (message "%s finished" (process-name process)))
+      (let ((text (format "%s ended with status %d: %s"
+                          (process-name process) status
+                          (with-current-buffer (process-buffer process)
+                            (string-trim (buffer-substring-no-properties
+                                          (max (point-min) (- (point-max) 300))
+                                          (point-max)))))))
+        (if job
+            (simple-extras-scheduled-job-failed job (list 'error text))
+          (message "%s" text))))))
 
 ;;;;; Sort
 

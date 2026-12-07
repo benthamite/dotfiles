@@ -112,6 +112,59 @@ isn’t open."
   (elfeed-update)
   (message "Elfeed update started in background."))
 
+;;;;; Feeds that keep failing
+
+;; A feed that fails once is retried by the next update; one that fails
+;; every update for a day needs Pablo (it moved, died or changed format).
+;; Until 7 Dec 2026 both only reached elfeed's log.  The second is reported
+;; as a failure of the scheduled job `elfeed-update' (dotfiles
+;; claude/context/repair.md, principle 4); the first is not, since the
+;; next update covers it (alerting.md, "Nothing to do, no alert").
+
+(defvar simple-extras-scheduled-job-current)
+(declare-function simple-extras-scheduled-job-failed "simple-extras")
+
+(defcustom elfeed-extras-feed-failure-report-after (* 24 60 60)
+  "Seconds a feed must fail every update before its failure is reported."
+  :type 'natnum
+  :group 'elfeed)
+
+(defvar elfeed-extras--feed-failures (make-hash-table :test #'equal)
+  "Feeds failing since their last successful update.
+Each URL maps to (SINCE ERROR REPORTED): when the failures began, the
+latest error, and whether they were reported.")
+
+(defvar elfeed-extras--feeds-failed-now (make-hash-table :test #'equal)
+  "Feeds whose current update failed, until `elfeed-update-hook' runs for it.")
+
+(defun elfeed-extras-record-feed-failure (url error)
+  "Record that updating the feed at URL failed with ERROR.
+Run from `elfeed-http-error-hook' and `elfeed-parse-error-hook'.  Report
+the feed once it has failed every update for
+`elfeed-extras-feed-failure-report-after' seconds."
+  (let* ((now (float-time))
+         (text (if (stringp error) error (format "%S" error)))
+         (entry (or (gethash url elfeed-extras--feed-failures) (list now nil nil))))
+    (setf (nth 1 entry) text)
+    (puthash url entry elfeed-extras--feed-failures)
+    (puthash url t elfeed-extras--feeds-failed-now)
+    (when (and (not (nth 2 entry))
+               (>= (- now (car entry)) elfeed-extras-feed-failure-report-after))
+      (setf (nth 2 entry) t)
+      (simple-extras-scheduled-job-failed
+       'elfeed-update
+       (list 'error (format "the feed %s has failed every update for over %s; last error: %s"
+                            url (format-seconds "%Y, %D, %H" elfeed-extras-feed-failure-report-after)
+                            (truncate-string-to-width text 200)))))))
+
+(defun elfeed-extras-record-feed-update (url)
+  "Forget the failures of the feed at URL if its update just succeeded.
+Run from `elfeed-update-hook', which elfeed runs after every update,
+failed or not."
+  (if (gethash url elfeed-extras--feeds-failed-now)
+      (remhash url elfeed-extras--feeds-failed-now)
+    (remhash url elfeed-extras--feed-failures)))
+
 (defun elfeed-extras-disable-undo ()
   "Disable undo in the *elfeed-search* buffer."
   (when (eq major-mode 'elfeed-search-mode)

@@ -626,6 +626,56 @@
         (forge-extras--pull-notifications-now)
         (should-not forge-extras--pull-started)))))
 
+(ert-deftest forge-extras-test-pull-failed-reports-scheduled-pull ()
+  "A failed pull is reported under the scheduled job that started it."
+  (require 'simple-extras)
+  (let (reported)
+    (cl-letf (((symbol-function 'simple-extras-scheduled-job-failed)
+               (lambda (job err) (push (cons job (error-message-string err)) reported))))
+      (let ((forge-extras--pull-job 'forge-extras-pull-notifications))
+        (forge-extras--pull-failed '(ghub-http-error 502 "Bad Gateway") nil nil nil))
+      (let ((forge-extras--pull-job nil))
+        (forge-extras--pull-failed '(error "not scheduled"))))
+    (should (equal (length reported) 1))
+    (should (eq (caar reported) 'forge-extras-pull-notifications))))
+
+(ert-deftest forge-extras-test-pull-notifications-keeps-the-scheduled-job ()
+  "The job running when the pull is asked for is kept past the DNS probe."
+  (require 'simple-extras)
+  (let ((forge-extras--pull-started nil)
+        (forge-extras--pull-job nil)
+        (elfeed-extras-auto-update-in-process nil)
+        pending)
+    (cl-letf (((symbol-function 'forge-extras--call-when-host-resolves)
+               (lambda (_host callback) (setq pending callback)))
+              ((symbol-function 'forge-extras--pull-notifications-async) #'ignore))
+      (let ((simple-extras-scheduled-job-current 'forge-extras-pull-notifications))
+        (forge-extras-pull-notifications))
+      (funcall pending)
+      (should (eq forge-extras--pull-job 'forge-extras-pull-notifications)))))
+
+(ert-deftest forge-extras-test-scheduled-graphql-failure-is-reported ()
+  "A GraphQL request a scheduled job started without an errorback reports its failure."
+  (require 'simple-extras)
+  (let (reported)
+    (cl-letf (((symbol-function 'simple-extras-scheduled-job-failed)
+               (lambda (job err) (push (cons job (error-message-string err)) reported))))
+      (let ((scheduled (ghub--make-graphql-req))
+            (own-errorback (ghub--make-graphql-req :errorback #'ignore))
+            (unscheduled (ghub--make-graphql-req)))
+        (let ((simple-extras-scheduled-job-current 'epoch-pull-forge-repos))
+          (forge-extras--tag-scheduled-request scheduled)
+          (forge-extras--tag-scheduled-request own-errorback))
+        (forge-extras--tag-scheduled-request unscheduled)
+        (dolist (req (list scheduled own-errorback unscheduled))
+          (forge-extras--report-scheduled-request-failure
+           req '(((message . "Could not resolve to a Repository")))))))
+    (should (equal (mapcar #'car reported) '(epoch-pull-forge-repos)))
+    (should (string-match-p "Could not resolve" (cdar reported)))
+    (should (advice-member-p #'forge-extras--tag-scheduled-request 'ghub--graphql-retrieve))
+    (should (advice-member-p #'forge-extras--report-scheduled-request-failure
+                             'ghub--graphql-handle-failure))))
+
 (ert-deftest forge-extras-test-pull-notifications-now-skips-when-running ()
   "No second pull starts while one is in progress."
   (let ((forge-extras--pull-started (current-time))

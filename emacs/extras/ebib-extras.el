@@ -2421,7 +2421,8 @@ result then carries `abstract_error'."
 (defun ebib-extras--pdf-queue-finish (key attempt status reason &optional details)
   "Record STATUS and REASON for KEY's ATTEMPT and end the current attempt.
 DETAILS is an alist of verified facts saved with the outcome.  An
-`attach-error' is shown as a warning: the book waits for review."
+`attach-error' is echoed and reported with
+`simple-extras-scheduled-job-failed': the book waits for review."
   (let ((operation-id (alist-get 'operation_id details
                                  (when-let* ((operation (plist-get ebib-extras--pdf-queue-current
                                                                    :operation)))
@@ -2440,9 +2441,13 @@ DETAILS is an alist of verified facts saved with the outcome.  An
     ;; One book's failure is recorded in the ledger and listed by
     ;; `ebib-extras-pdf-queue-status'.  It is not a warning: the drain runs
     ;; unattended, and a `*Warnings*' window per failed book interrupts Pablo.
+    ;; It is reported through the shared alert service instead, with every
+    ;; other failure of a scheduled job.
     (if (equal status "attach-error")
-        (message "Could not attach staged PDF for %s: %s (see `ebib-extras-pdf-queue-status')"
-                 key reason)
+        (simple-extras-scheduled-job-failed
+         'ebib-extras-pdf-queue-drain
+         (list 'error (format "could not attach the staged PDF for %s: %s (see `ebib-extras-pdf-queue-status')"
+                              key reason)))
       (message "Attached staged PDF for %s" key))))
 
 ;;;;;; Review

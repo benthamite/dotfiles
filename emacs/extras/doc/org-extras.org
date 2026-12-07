@@ -960,8 +960,9 @@ share with the notes they copy as a duplicate.
 The companion function ~org-extras-id-update-id-locations-background~
 runs the same update with ~debug-on-error~ locally disabled.  It is for
 background hooks such as ~midnight-hook~, where maintenance failures
-should be reported without opening a recursive debugger.  The main
-interactive command keeps its normal behavior.
+should be reported without opening a recursive debugger: it signals a
+failure of the scan, so the scheduled job running it reports it.  The main
+interactive command keeps its normal behavior and only echoes a failure.
 
 Two ~:around~ advices on ~org-id-update-id-locations~ improve
 performance.  The first (~org-extras--inhibit-modification-hooks~)

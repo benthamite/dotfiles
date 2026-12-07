@@ -12,6 +12,7 @@
 (defvar tlon-file-db "/tmp/test-db.bib")
 
 (require 'ebib-extras)
+(require 'simple-extras)
 (require 'tlon-core)
 
 (defconst ebib-extras-test--directory
@@ -687,6 +688,7 @@
 
 (require 'cl-lib)
 (require 'ebib-extras)
+(require 'simple-extras)
 (require 'files-extras)
 (defvar tlon-languages-properties)
 (defvar pdf-view-mode-hook)
@@ -1499,6 +1501,20 @@ save the file field, as the real operation does, without OCR or network."
                  (push (cons job (error-message-string err)) reported))))
       (ebib-extras--pdf-queue-idle-drain))
     (should (equal reported '((ebib-extras-pdf-queue-drain . "queue boom"))))))
+
+(ert-deftest ebib-extras-test-pdf-queue-attach-error-is-reported ()
+  "A book that could not be attached is reported; an attached one is not."
+  (let ((ebib-extras--pdf-queue-current nil)
+        (inhibit-message t)
+        reported)
+    (cl-letf (((symbol-function 'ebib-extras--pdf-queue-write-json) #'ignore)
+              ((symbol-function 'ebib-extras--pdf-queue-ledger) #'ignore)
+              ((symbol-function 'simple-extras-scheduled-job-failed)
+               (lambda (job err) (push (cons job (error-message-string err)) reported))))
+      (ebib-extras--pdf-queue-finish "Key2020" "/tmp/attempt" "attach-error" "OCR failed")
+      (ebib-extras--pdf-queue-finish "Other2021" "/tmp/attempt" "attached" "ok"))
+    (should (equal (mapcar #'car reported) '(ebib-extras-pdf-queue-drain)))
+    (should (string-match-p "Key2020.*OCR failed" (cdar reported)))))
 
 ;; An operation that finished with ERRORS, as a failed step leaves it.
 (defun ebib-extras-test--pdf-queue-drain-with-errors (errors)

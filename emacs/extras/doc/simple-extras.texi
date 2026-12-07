@@ -550,9 +550,12 @@ The function @code{simple-extras-run-scheduled-job} calls a job with its argumen
                      #'simple-extras-run-scheduled-job #'elfeed-extras-update)
 @end lisp
 
+@vindex simple-extras-scheduled-job-current
+While a job runs@comma{} @code{simple-extras-scheduled-job-current} names it. Code that starts asynchronous work saves it@comma{} and reports a failure that arrives later@comma{} in a callback or process sentinel@comma{} under that job: Forge pulls@comma{} org-gcal's sync chain@comma{} the all-mail sync@comma{} the ledger price updates. Packages that schedule their own work expose a @samp{*-failure-functions} hook instead@comma{} which the configuration connects to @code{simple-extras-scheduled-job-failed}.
+
 @findex simple-extras-scheduled-job-failed
 @vindex simple-extras-scheduled-job-report-delay
-The function @code{simple-extras-scheduled-job-failed} records a failure: it echoes it and queues it for the next report. A job that catches its own errors calls it from its handler. The report goes out @code{simple-extras-scheduled-job-report-delay} seconds (default 15 minutes) after the first failure it holds@comma{} so failures close together arrive as one email@comma{} and a failure repeated meanwhile is counted rather than listed again. Only errors signaled while the job's function runs are caught; an error in a callback the job left behind (a process sentinel@comma{} a network reply) is not.
+The function @code{simple-extras-scheduled-job-failed} records a failure: it echoes it and queues it for the next report. A job that catches its own errors calls it from its handler. The report goes out @code{simple-extras-scheduled-job-report-delay} seconds (default 15 minutes) after the first failure it holds@comma{} so failures close together arrive as one email@comma{} and a failure repeated meanwhile is counted rather than listed again. Only errors signaled while the job's function runs are caught here; an error in a callback the job left behind (a process sentinel@comma{} a network reply) is reported where that callback ends@comma{} as below.
 
 @findex simple-extras-scheduled-job-report
 @vindex simple-extras-scheduled-job-alert-program

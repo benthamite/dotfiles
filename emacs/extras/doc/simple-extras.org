@@ -472,9 +472,12 @@ The function ~simple-extras-run-scheduled-job~ calls a job with its arguments, w
                      #'simple-extras-run-scheduled-job #'elfeed-extras-update)
 #+end_src
 
+#+vindex: simple-extras-scheduled-job-current
+While a job runs, ~simple-extras-scheduled-job-current~ names it. Code that starts asynchronous work saves it, and reports a failure that arrives later, in a callback or process sentinel, under that job: Forge pulls, org-gcal's sync chain, the all-mail sync, the ledger price updates. Packages that schedule their own work expose a =*-failure-functions= hook instead, which the configuration connects to ~simple-extras-scheduled-job-failed~.
+
 #+findex: simple-extras-scheduled-job-failed
 #+vindex: simple-extras-scheduled-job-report-delay
-The function ~simple-extras-scheduled-job-failed~ records a failure: it echoes it and queues it for the next report. A job that catches its own errors calls it from its handler. The report goes out ~simple-extras-scheduled-job-report-delay~ seconds (default 15 minutes) after the first failure it holds, so failures close together arrive as one email, and a failure repeated meanwhile is counted rather than listed again. Only errors signaled while the job's function runs are caught; an error in a callback the job left behind (a process sentinel, a network reply) is not.
+The function ~simple-extras-scheduled-job-failed~ records a failure: it echoes it and queues it for the next report. A job that catches its own errors calls it from its handler. The report goes out ~simple-extras-scheduled-job-report-delay~ seconds (default 15 minutes) after the first failure it holds, so failures close together arrive as one email, and a failure repeated meanwhile is counted rather than listed again. Only errors signaled while the job's function runs are caught here; an error in a callback the job left behind (a process sentinel, a network reply) is reported where that callback ends, as below.
 
 #+findex: simple-extras-scheduled-job-report
 #+vindex: simple-extras-scheduled-job-alert-program

@@ -77,18 +77,22 @@ that fetching and pushing never block Emacs, and report its failures."
                 :noquery t
                 :sentinel #'magit-extras--midnight-repo-sync-sentinel))
 
+(declare-function simple-extras-scheduled-job-failed "simple-extras")
+
 (defun magit-extras--midnight-repo-sync-sentinel (process event)
   "Revert buffers changed by PROCESS's merges and report a failure EVENT.
 The program reports each repository's failure through the shared alert
 service; a non-zero exit means that report or its heartbeat was not
-delivered, so it is echoed here."
+delivered, so it is reported here with `simple-extras-scheduled-job-failed'."
   (when (memq (process-status process) '(exit signal))
     (let ((enable-local-variables :safe))
       (dolist (directory paths-dir-all-repos)
         (magit-extras-revert-clean-buffers-in-directory directory)))
     (unless (zerop (process-exit-status process))
-      (message "midnight-repo-sync %s; see buffer \" *midnight-repo-sync*\""
-               (string-trim event)))))
+      (simple-extras-scheduled-job-failed
+       'magit-extras-stage-commit-and-push-all-repos
+       (list 'error (format "midnight-repo-sync %s; see buffer \" *midnight-repo-sync*\""
+                            (string-trim event)))))))
 
 (defun magit-extras-revert-clean-buffers-in-directory (directory)
   "Revert unmodified file-visiting buffers under DIRECTORY.

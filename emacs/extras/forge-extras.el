@@ -204,16 +204,27 @@ fires, the in-progress guard would otherwise block all later pulls.")
 Set by `forge-extras--pull-notifications-now' and cleared when the pull
 finishes or fails.")
 
+(defvar forge-extras--pull-job nil
+  "Scheduled job that started the current notification pull, or nil.
+Its failure is reported under this job (`simple-extras-scheduled-job-failed').")
+
+(defvar simple-extras-scheduled-job-current)
+(declare-function simple-extras-scheduled-job-failed "simple-extras")
+
 (defun forge-extras-pull-notifications ()
   "Fetch notifications for all repositories from the current forge.
 Probe DNS resolution of the GitHub API host in a subprocess first, and
 skip the pull when the probe fails, so that Emacs does not freeze inside
-the synchronous resolver call in `open-network-stream' when offline."
-  (forge-extras--call-when-host-resolves "api.github.com"
-                                         #'forge-extras--pull-notifications-now))
+the synchronous resolver call in `open-network-stream' when offline.
+When a scheduled job asks for the pull, report its failure under that job."
+  (let ((job (bound-and-true-p simple-extras-scheduled-job-current)))
+    (forge-extras--call-when-host-resolves
+     "api.github.com"
+     (lambda () (forge-extras--pull-notifications-now job)))))
 
-(defun forge-extras--pull-notifications-now ()
-  "Start an asynchronous pull of GitHub notifications.
+(defun forge-extras--pull-notifications-now (&optional job)
+  "Start an asynchronous pull of GitHub notifications for scheduled JOB.
+JOB, if non-nil, is the scheduled job whose failure report covers it.
 Do nothing while a pull is in progress or while `elfeed' is updating,
 since concurrent database access caused problems.  Every network request
 carries a callback, so Emacs never blocks on the connection.  An error
@@ -222,7 +233,8 @@ message rather than allowed to escape from a background job, since an
 unhandled quit enters the debugger whenever `debug-on-quit' is enabled."
   (unless (or (forge-extras--pull-in-progress-p)
               (bound-and-true-p elfeed-extras-auto-update-in-process))
-    (setq forge-extras--pull-started (current-time))
+    (setq forge-extras--pull-started (current-time)
+          forge-extras--pull-job job)
     (condition-case err
         (forge-extras--pull-notifications-async
          forge-extras-pull-notifications-githost
@@ -245,9 +257,60 @@ The limit is `forge-extras-pull-notifications-stale-seconds'."
 
 (defun forge-extras--pull-failed (err &rest _)
   "Record that the current notification pull failed with ERR.
-Accept and ignore the extra arguments ghub passes to error callbacks."
+Accept and ignore the extra arguments ghub passes to error callbacks.
+Report the failure when a scheduled job started the pull."
   (setq forge-extras--pull-started nil)
-  (forge-extras-message-debug "Skipping notifications due to error: %S" err))
+  (forge-extras-message-debug "Skipping notifications due to error: %S" err)
+  (when forge-extras--pull-job
+    (simple-extras-scheduled-job-failed forge-extras--pull-job
+                                        (forge-extras--error-object err))))
+
+(defun forge-extras--error-object (err)
+  "Return ERR as an error object, as `condition-case' binds one.
+ERR is what ghub or a handler passed: an error object, `quit', or other
+data, which is printed into the message."
+  (cond ((and (consp err) (symbolp (car err)) (get (car err) 'error-conditions))
+         err)
+        ((eq err 'quit) '(quit))
+        (t (list 'error (truncate-string-to-width (format "%S" err) 300)))))
+
+;;;;; Failures of scheduled GraphQL requests
+
+;; Workaround (2026-12-07): Forge pulls (`forge--pull') send GraphQL
+;; requests without an errorback, so ghub signals their failure inside a
+;; network callback, where it only reaches *Messages*.  The scheduled jobs
+;; that pull Forge topics (Tlön's and Epoch's) would then fail silently
+;; (dotfiles claude/context/repair.md, principle 4).  So a request started
+;; while a scheduled job runs is tagged with that job, and its failure is
+;; reported under it at ghub's single failure point.  Requests with their
+;; own errorback are left to it.  Remove once Forge takes an errorback.
+
+(defvar forge-extras--scheduled-requests (make-hash-table :test #'eq :weakness 'key)
+  "GraphQL requests started by a scheduled job, mapped to that job.")
+
+(defun forge-extras--tag-scheduled-request (req &rest _)
+  "Remember the scheduled job, if any, that started the GraphQL request REQ.
+Only a request with no errorback of its own is tagged."
+  (when-let* ((job (bound-and-true-p simple-extras-scheduled-job-current))
+              ((memq (ghub--req-errorback req) '(nil t)))
+              ((not (gethash req forge-extras--scheduled-requests))))
+    (puthash req job forge-extras--scheduled-requests)))
+
+(defun forge-extras--report-scheduled-request-failure (req errors &rest _)
+  "Report that the GraphQL request REQ failed with ERRORS, if a job started it."
+  (when-let* ((job (gethash req forge-extras--scheduled-requests)))
+    (remhash req forge-extras--scheduled-requests)
+    (simple-extras-scheduled-job-failed
+     job (list 'error (format "GitHub GraphQL request failed: %s"
+                              (truncate-string-to-width
+                               (if (and (consp errors) (symbolp (car errors)))
+                                   (error-message-string errors)
+                                 (format "%S" errors))
+                               300))))))
+
+(advice-add 'ghub--graphql-retrieve :before #'forge-extras--tag-scheduled-request)
+(advice-add 'ghub--graphql-handle-failure :before
+            #'forge-extras--report-scheduled-request-failure)
 
 (defmacro forge-extras--pull-stage (errorback &rest body)
   "Run BODY as one stage of the pull, reporting any error to ERRORBACK.

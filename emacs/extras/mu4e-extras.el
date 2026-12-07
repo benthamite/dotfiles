@@ -33,6 +33,9 @@
 (require 'mu4e)
 (require 'seq)
 
+(defvar simple-extras-scheduled-job-current)
+(declare-function simple-extras-scheduled-job-failed "simple-extras")
+
 ;;;; User options
 
 (defgroup mu4e-extras ()
@@ -338,8 +341,29 @@ Inbox folders whose name is empty are omitted."
 If RUN-IN-BACKGROUND is non-nil (or called with prefix-argument), run in the
 background; otherwise, pop up a window."
   (interactive "P")
-  (let ((mu4e-get-mail-command (mu4e-extras-all-mail-command)))
-    (mu4e-update-mail-and-index run-in-background)))
+  (let ((mu4e-get-mail-command (mu4e-extras-all-mail-command))
+        (job (bound-and-true-p simple-extras-scheduled-job-current)))
+    (mu4e-update-mail-and-index run-in-background)
+    (when job
+      (mu4e-extras--report-update-failure job))))
+
+(defun mu4e-extras--report-update-failure (job)
+  "Report under the scheduled JOB if the running mail update fails.
+The update process ends after JOB's run has returned, so its exit status
+is checked in its sentinel.  The mail syncs every five minutes report
+through their own heartbeats; this covers the all-mail sync."
+  (when-let* ((process (get-process mu4e--update-name)))
+    (add-function :after (process-sentinel process)
+                  (lambda (proc _event)
+                    (unless (or (process-live-p proc)
+                                (and (eq (process-status proc) 'exit)
+                                     (zerop (process-exit-status proc))))
+                      (simple-extras-scheduled-job-failed
+                       job (list 'error (format "the mail update %s with status %d; see buffer %s"
+                                                (if (eq (process-status proc) 'exit)
+                                                    "exited" "was killed")
+                                                (process-exit-status proc)
+                                                mu4e-last-update-buffer))))))))
 
 (defun mu4e-extras-all-mail-command ()
   "Return the shell command that syncs all mail, archives included.

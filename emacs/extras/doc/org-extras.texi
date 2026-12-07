@@ -1127,8 +1127,9 @@ share with the notes they copy as a duplicate.
 The companion function @code{org-extras-id-update-id-locations-background}
 runs the same update with @code{debug-on-error} locally disabled.  It is for
 background hooks such as @code{midnight-hook}@comma{} where maintenance failures
-should be reported without opening a recursive debugger.  The main
-interactive command keeps its normal behavior.
+should be reported without opening a recursive debugger: it signals a
+failure of the scan@comma{} so the scheduled job running it reports it.  The main
+interactive command keeps its normal behavior and only echoes a failure.
 
 Two @code{:around} advices on @code{org-id-update-id-locations} improve
 performance.  The first (@code{org-extras--inhibit-modification-hooks})

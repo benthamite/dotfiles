@@ -356,7 +356,9 @@ API account in parallel.  The shell command@comma{} built by
 @code{mu4e-extras-all-mail-command}@comma{} waits for each process separately and
 exits with a non-zero status if any of them failed@comma{} so one failed sync
 is not hidden by the others.  With a prefix argument@comma{} it runs in the
-background; otherwise@comma{} it shows a progress window.
+background; otherwise@comma{} it shows a progress window.  When a scheduled job
+such as @code{midnight-hook} runs it and the sync exits unsuccessfully@comma{} the
+failure is reported under that job with @code{simple-extras-scheduled-job-failed}.
 
 Mail updates run from the current buffer's @code{default-directory} when that
 directory still exists@comma{} and from the user's home directory otherwise.

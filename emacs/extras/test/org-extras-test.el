@@ -1188,14 +1188,29 @@
   "Disable debugger entry only around the background Org ID update wrapper."
   (let ((called nil)
         (debug-on-error-seen nil))
-    (cl-letf (((symbol-function 'org-extras-id-update-id-locations)
-               (lambda ()
+    (cl-letf (((symbol-function 'org-extras-id--update-id-locations)
+               (lambda (&rest _)
                  (setq called t)
                  (setq debug-on-error-seen debug-on-error))))
       (let ((debug-on-error t))
         (org-extras-id-update-id-locations-background)))
     (should called)
     (should-not debug-on-error-seen)))
+
+(ert-deftest org-extras-test-id-update-background-lets-errors-through ()
+  "The background update signals a failure, so the scheduled job reports it.
+The command still only echoes it."
+  (cl-letf (((symbol-function 'org-extras-id--clear-duplicate-buffer) #'ignore)
+            ((symbol-function 'org-extras-id--prune-locations) #'ignore)
+            ((symbol-function 'org-extras-org-files) (lambda () nil))
+            ((symbol-function 'org-extras-id--drop-saved-aliases) #'ignore)
+            ((symbol-function 'org-id-update-id-locations)
+             (lambda (&rest _) (error "Scan failed"))))
+    (should-error (org-extras-id-update-id-locations-background))
+    (let ((inhibit-message t))
+      (should-not (condition-case nil
+                      (progn (org-extras-id-update-id-locations) nil)
+                    (error t))))))
 
 (ert-deftest org-extras-test-id-update-excludes-test-fixtures ()
   "Skip notes inside test fixture trees, which copy canonical IDs verbatim."

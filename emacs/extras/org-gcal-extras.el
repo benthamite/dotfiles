@@ -36,6 +36,9 @@
 (require 'el-patch)
 (require 'transient)
 
+(defvar simple-extras-scheduled-job-current)
+(declare-function simple-extras-scheduled-job-failed "simple-extras")
+
 ;;;; Re-entrancy and prompt guards
 
 (defvar org-gcal-extras--sync-active nil
@@ -94,11 +97,12 @@ to top-level sync entry points so that internal calls within the chain
 call `org-gcal-extras--reset-sync-chain' if it is stuck")
     (setq org-gcal-extras--sync-chain-active t)
     (condition-case err
-        (let ((result (apply orig-fun args)))
+        (let ((result (apply orig-fun args))
+              (job (bound-and-true-p simple-extras-scheduled-job-current)))
           (if (deferred-p result)
               (deferred:error
                 (deferred:nextc result #'org-gcal-extras--clear-sync-chain)
-                #'org-gcal-extras--clear-sync-chain-on-error)
+                (lambda (err) (org-gcal-extras--clear-sync-chain-on-error err job)))
             (setq org-gcal-extras--sync-chain-active nil)
             result))
       (error
@@ -110,9 +114,15 @@ call `org-gcal-extras--reset-sync-chain' if it is stuck")
   (setq org-gcal-extras--sync-chain-active nil)
   value)
 
-(defun org-gcal-extras--clear-sync-chain-on-error (err)
-  "Clear `org-gcal-extras--sync-chain-active' and re-raise ERR."
+(defun org-gcal-extras--clear-sync-chain-on-error (err &optional job)
+  "Clear `org-gcal-extras--sync-chain-active' and re-raise ERR.
+When JOB, the scheduled job that started the chain, is non-nil, report
+ERR under it first: the chain fails in a callback, after the job's run
+has returned."
   (setq org-gcal-extras--sync-chain-active nil)
+  (when job
+    (simple-extras-scheduled-job-failed
+     job (if (and (consp err) (symbolp (car err))) err (list 'error (format "%S" err)))))
   (signal (car-safe err) (cdr-safe err)))
 
 (dolist (fn '(org-gcal-sync

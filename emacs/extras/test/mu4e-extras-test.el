@@ -629,5 +629,27 @@
                                 "mbsync gmail-all\\|gmail-maildir-sync --account b pull --include-all"
                                 "true" base)))))))))
 
+;;;; Unattended all-mail sync
+
+(ert-deftest mu4e-extras-test-scheduled-all-mail-failure-is-reported ()
+  "A failed all-mail sync started by a scheduled job is reported under it."
+  (skip-unless mu4e-extras-test--loadable)
+  (require 'simple-extras)
+  (let (reported process)
+    (cl-letf (((symbol-function 'mu4e-update-mail-and-index)
+               (lambda (&rest _)
+                 (setq process (make-process :name mu4e--update-name
+                                             :command '("sh" "-c" "exit 3")
+                                             :noquery t
+                                             :sentinel #'ignore))))
+              ((symbol-function 'simple-extras-scheduled-job-failed)
+               (lambda (job err) (push (cons job (error-message-string err)) reported))))
+      (let ((simple-extras-scheduled-job-current 'mu4e-extras-update-all-mail-and-index))
+        (mu4e-extras-update-all-mail-and-index t))
+      (with-timeout (10) (while (process-live-p process) (accept-process-output process 0.05)))
+      (accept-process-output nil 0.1))
+    (should (equal (mapcar #'car reported) '(mu4e-extras-update-all-mail-and-index)))
+    (should (string-match-p "exit\\|3" (cdar reported)))))
+
 (provide 'mu4e-extras-test)
 ;;; mu4e-extras-test.el ends here

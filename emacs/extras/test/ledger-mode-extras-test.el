@@ -222,5 +222,32 @@
     (should (equal (ledger-mode-extras--find-next-wise-amount-line lines 0)
                    "+ 100.00 USD"))))
 
+;;;; Price updates
+
+(defun ledger-mode-extras-test--run (command job)
+  "Run COMMAND as a price update under scheduled JOB; return what was reported."
+  (require 'simple-extras)
+  (let (reported)
+    (cl-letf (((symbol-function 'simple-extras-scheduled-job-failed)
+               (lambda (job err) (push (cons job (error-message-string err)) reported))))
+      (let* ((simple-extras-scheduled-job-current job)
+             (inhibit-message t)
+             (process (ledger-mode-extras--run-update "ledger-test-update" command)))
+        (with-timeout (10) (while (process-live-p process) (accept-process-output process 0.05)))
+        (accept-process-output nil 0.1)))
+    reported))
+
+(ert-deftest ledger-mode-extras-test-failed-scheduled-update-is-reported ()
+  "A price update started by a scheduled job reports a non-zero exit."
+  (let ((reported (ledger-mode-extras-test--run "echo boom >&2; exit 2"
+                                                'ledger-mode-extras-update-coin-prices)))
+    (should (equal (mapcar #'car reported) '(ledger-mode-extras-update-coin-prices)))
+    (should (string-match-p "status 2.*boom" (cdar reported)))))
+
+(ert-deftest ledger-mode-extras-test-successful-or-manual-update-is-not-reported ()
+  "A successful update, or one no scheduled job started, reports nothing."
+  (should-not (ledger-mode-extras-test--run "true" 'ledger-mode-extras-update-commodities))
+  (should-not (ledger-mode-extras-test--run "exit 1" nil)))
+
 (provide 'ledger-mode-extras-test)
 ;;; ledger-mode-extras-test.el ends here

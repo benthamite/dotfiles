@@ -1750,6 +1750,17 @@ The timer repeats without waiting for Emacs to be idle."
     (should (equal simple-extras--scheduled-job-failures
                    '(((simple-extras-test--midnight-step . "boom") . 1))))))
 
+(ert-deftest simple-extras-test-scheduled-job-current-names-the-running-job ()
+  "While a scheduled job runs, `simple-extras-scheduled-job-current' names it."
+  (simple-extras-test--with-scheduled-jobs (_log _exit)
+    (let (seen)
+      (cl-letf (((symbol-function 'simple-extras-test--job)
+                 (lambda () (push simple-extras-scheduled-job-current seen))))
+        (simple-extras-run-scheduled-job 'simple-extras-test--job)
+        (simple-extras-call-verbosely-in-background 'simple-extras-test--job))
+      (should (equal seen '(simple-extras-test--job simple-extras-test--job)))
+      (should-not simple-extras-scheduled-job-current))))
+
 (ert-deftest simple-extras-test-call-when-reachable-keys-on-arguments ()
   "Calls that differ only in their arguments each get their own probe."
   (let* ((server (simple-extras-test--server

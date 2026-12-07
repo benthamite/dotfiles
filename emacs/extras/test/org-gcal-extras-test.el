@@ -28,6 +28,24 @@ to `org-gcal-sync', so fetching never ran."
     (should-not (advice-member-p guard 'org-gcal-fetch))
     (should-not (advice-member-p guard 'org-gcal-fetch-buffer))))
 
+(ert-deftest org-gcal-extras-test-scheduled-sync-chain-failure-is-reported ()
+  "A sync chain that a scheduled job started reports its later failure."
+  (skip-unless org-gcal-extras-test--loadable)
+  (require 'simple-extras)
+  (let ((org-gcal-extras--sync-chain-active nil)
+        reported chain)
+    (cl-letf (((symbol-function 'simple-extras-scheduled-job-failed)
+               (lambda (job err)
+                 (push (cons job (error-message-string err)) reported))))
+      (let ((simple-extras-scheduled-job-current 'org-gcal-sync))
+        (setq chain (org-gcal-extras--prevent-concurrent-sync
+                     (lambda ()
+                       (deferred:nextc (deferred:succeed nil)
+                         (lambda (_) (error "Got error 401")))))))
+      (ignore-errors (deferred:sync! chain)))
+    (should (equal reported '((org-gcal-sync . "Got error 401"))))
+    (should-not org-gcal-extras--sync-chain-active)))
+
 ;;;; event filters
 
 (ert-deftest org-gcal-extras-test-not-working-location-p ()

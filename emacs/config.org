@@ -3388,11 +3388,24 @@ with the sweep once Emacs is fixed.
   (dolist (hook '(agent-auto-failure-functions
                   epoch-failure-functions
                   org-linear-failure-functions
-                  protean-failure-functions
                   sgn-failure-functions
                   tlon-failure-functions
                   wikipedia-failure-functions))
     (add-hook hook #'simple-extras-scheduled-job-failed))
+  ;; Protean reports each failure once while it lasts, so it would never
+  ;; outlast the grace period; nor would these jobs (Pablo, 2026-12-07): the
+  ;; Tlön and Epoch pulls run on idle timers of an hour or more, and the
+  ;; rest are failures their package reports once per condition.
+  (add-hook 'protean-failure-functions #'simple-extras-scheduled-job-failed-at-once)
+  (setopt simple-extras-scheduled-job-immediate-jobs
+          '(tlon-db-get-entries-no-confirm
+            tlon-pull-issues-in-all-repos
+            epoch-pull-forge-repos
+            org-linear-stall
+            org-linear-rejection
+            agent-auto-item
+            wikipedia-auto-update-prefetch
+            wikipedia-auto-update-scoring))
   (dolist (entry `((spofy-player--poll . spofy-player-start-polling)
                    (slack-ws--reconnect
                     . ,(lambda (team-id &rest _)
@@ -15443,12 +15456,17 @@ CLOCK: [2021-05-28 Fri 14:34]--[2021-05-28 Fri 14:46] =>  0:12
 
 Each step runs through =simple-extras-call-verbosely-in-background=, which
 reports its failure through the shared alert service (monitor
-=emacs-scheduled-jobs=, one email per batch), and the last step sends that
-monitor's daily heartbeat. Recurring timers elsewhere in this file that sync or fetch run
-through =simple-extras-run-scheduled-job= for the same reason: until 7 Dec 2026
-their failures only reached =*Messages*=. Packages that schedule their own work (agent-auto, epoch, org-linear,
-Protean, sgn, tlon, wikipedia) expose a =*-failure-functions= hook, which
-the =simple-extras= section connects to the same route.
+=emacs-scheduled-jobs=, one email per batch) at once, since the step runs once
+a day, and the last step sends that monitor's daily heartbeat. Recurring timers
+elsewhere in this file that sync or fetch run through
+=simple-extras-run-scheduled-job= for the same reason: until 7 Dec 2026 their
+failures only reached =*Messages*=. Their failures are reported only when they
+persist: once a job has kept failing for an hour, each failure within two hours
+of the last. Packages that schedule their own work (agent-auto, epoch,
+org-linear, Protean, sgn, tlon, wikipedia) expose a =*-failure-functions= hook,
+which the =simple-extras= section connects to the same route; that section also
+lists the jobs that run too seldom, or report a lasting failure only once, and
+so skip the hour's wait.
 
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-feature midnight

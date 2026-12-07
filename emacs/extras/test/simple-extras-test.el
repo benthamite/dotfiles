@@ -204,6 +204,7 @@ status."
             (simple-extras-scheduled-job-alert-program
              (expand-file-name "alert" ,dir))
             (simple-extras--scheduled-job-failures nil)
+            (simple-extras--scheduled-job-streaks (make-hash-table :test #'equal))
             (simple-extras--scheduled-job-report-timer nil)
             (simple-extras--scheduled-job-undelivered nil)
             (inhibit-message t))
@@ -1676,13 +1677,14 @@ The timer repeats without waiting for Emacs to be idle."
     (should (equal (simple-extras-test--log-contents log) ""))))
 
 (ert-deftest simple-extras-test-run-scheduled-job-reports-failures-in-one-batch ()
-  "Failures of scheduled jobs are reported together, once, with their counts."
+  "Failures queued at once are reported together, once, with their counts."
   (simple-extras-test--with-scheduled-jobs (log _exit)
     (cl-letf (((symbol-function 'simple-extras-test--failing-job)
                (lambda () (error "Remote rejected the push")))
               ((symbol-function 'simple-extras-test--quitting-job)
                (lambda () (signal 'quit nil))))
-      (let ((debug-on-error t))
+      (let ((debug-on-error t)
+            (simple-extras-scheduled-job-immediate t))
         (should-not (simple-extras-run-scheduled-job 'simple-extras-test--failing-job))
         (should-not (simple-extras-run-scheduled-job 'simple-extras-test--failing-job))
         (should-not (simple-extras-run-scheduled-job 'simple-extras-test--quitting-job))))
@@ -1709,7 +1711,7 @@ The timer repeats without waiting for Emacs to be idle."
 (ert-deftest simple-extras-test-scheduled-jobs-heartbeat-after-delivered-report ()
   "The heartbeat first reports pending failures, then sends the heartbeat."
   (simple-extras-test--with-scheduled-jobs (log _exit)
-    (simple-extras-scheduled-job-failed 'some-job '(error "boom"))
+    (simple-extras-scheduled-job-failed 'some-job '(error "boom") t)
     (should (simple-extras-test--await #'simple-extras-scheduled-jobs-heartbeat))
     (let* ((sent (simple-extras-test--log-contents log))
            (report (string-search "ARGS report emacs-scheduled-jobs" sent))
@@ -1721,7 +1723,7 @@ The timer repeats without waiting for Emacs to be idle."
   "A report that could not be delivered withholds the next heartbeat."
   (simple-extras-test--with-scheduled-jobs (log exit)
     (with-temp-file exit (insert "1"))
-    (simple-extras-scheduled-job-failed 'some-job '(error "boom"))
+    (simple-extras-scheduled-job-failed 'some-job '(error "boom") t)
     (should-not (simple-extras-test--await #'simple-extras-scheduled-job-report))
     (should simple-extras--scheduled-job-undelivered)
     (should-not simple-extras--scheduled-job-failures)
@@ -1737,7 +1739,7 @@ The timer repeats without waiting for Emacs to be idle."
   "A missing alert program counts as an undelivered report, not an error."
   (simple-extras-test--with-scheduled-jobs (_log _exit)
     (let ((simple-extras-scheduled-job-alert-program "/nonexistent/alert"))
-      (simple-extras-scheduled-job-failed 'some-job '(error "boom"))
+      (simple-extras-scheduled-job-failed 'some-job '(error "boom") t)
       (should-not (simple-extras-test--await #'simple-extras-scheduled-job-report))
       (should simple-extras--scheduled-job-undelivered))))
 
@@ -1748,7 +1750,107 @@ The timer repeats without waiting for Emacs to be idle."
                (lambda () (error "boom"))))
       (simple-extras-call-verbosely-in-background 'simple-extras-test--midnight-step))
     (should (equal simple-extras--scheduled-job-failures
-                   '(((simple-extras-test--midnight-step . "boom") . 1))))))
+                   '((simple-extras-test--midnight-step "boom" 1 nil nil))))
+    (should (timerp simple-extras--scheduled-job-report-timer))))
+
+(defun simple-extras-test--fail-at (time job &optional text)
+  "Report that JOB failed with TEXT, or \"boom\", at TIME in seconds."
+  (cl-letf (((symbol-function 'float-time) (lambda (&optional _) time)))
+    (simple-extras-scheduled-job-failed job (list 'error (or text "boom")))))
+
+(ert-deftest simple-extras-test-scheduled-job-single-failure-not-reported ()
+  "A scheduled job that fails once and not again is echoed, not reported."
+  (simple-extras-test--with-scheduled-jobs (log _exit)
+    (let (messages)
+      (cl-letf (((symbol-function 'simple-extras-test--blip)
+                 (lambda () (error "Connection reset by peer")))
+                ((symbol-function 'message)
+                 (lambda (format-string &rest args)
+                   (push (apply #'format-message format-string args) messages))))
+        (should-not (simple-extras-run-scheduled-job 'simple-extras-test--blip)))
+      (should (member "simple-extras-test--blip failed: Connection reset by peer"
+                      messages)))
+    (should-not simple-extras--scheduled-job-failures)
+    (should-not simple-extras--scheduled-job-report-timer)
+    (should (simple-extras-test--await #'simple-extras-scheduled-job-report))
+    (should (equal (simple-extras-test--log-contents log) ""))))
+
+(ert-deftest simple-extras-test-scheduled-job-streak-reported-after-an-hour ()
+  "A failure streak is reported once it spans an hour, with its count."
+  (simple-extras-test--with-scheduled-jobs (log _exit)
+    (let ((start 1800000000.0))
+      (simple-extras-test--fail-at start 'sync)
+      (simple-extras-test--fail-at (+ start 1800) 'sync)
+      (simple-extras-test--fail-at (+ start 3599) 'sync)
+      (should-not simple-extras--scheduled-job-failures)
+      (simple-extras-test--fail-at (+ start 3600) 'sync "SSL_ERROR_SYSCALL")
+      (should (equal simple-extras--scheduled-job-failures
+                     `((sync "SSL_ERROR_SYSCALL" 4 ,start ,(+ start 3600)))))
+      (should (simple-extras-test--await #'simple-extras-scheduled-job-report))
+      (should (string-search
+               (format "- sync: failed 4 times from %s to %s; last error: SSL_ERROR_SYSCALL"
+                       (format-time-string "%F %R" start)
+                       (format-time-string "%F %R" (+ start 3600)))
+               (simple-extras-test--log-contents log))))))
+
+(ert-deftest simple-extras-test-scheduled-job-streak-reminder-after-a-day ()
+  "A reported streak is reported again only after another day of failures."
+  (simple-extras-test--with-scheduled-jobs (_log _exit)
+    (let ((start 1800000000.0))
+      (dotimes (i 3)
+        (simple-extras-test--fail-at (+ start (* i 1800)) 'sync))
+      (should (= 1 (length simple-extras--scheduled-job-failures)))
+      (let ((reported (+ start 3600)))
+        (cl-loop for time from (+ reported 1800) below (+ reported 86400) by 1800
+                 do (simple-extras-test--fail-at time 'sync))
+        (should (= 1 (length simple-extras--scheduled-job-failures)))
+        (simple-extras-test--fail-at (+ reported 86400) 'sync)
+        (should (= 2 (length simple-extras--scheduled-job-failures)))
+        (should (equal (car simple-extras--scheduled-job-failures)
+                       `(sync "boom" 51 ,start ,(+ reported 86400))))))))
+
+(ert-deftest simple-extras-test-scheduled-job-gap-starts-new-streak ()
+  "A failure more than two hours after the previous one starts a new streak."
+  (simple-extras-test--with-scheduled-jobs (_log _exit)
+    (let* ((start 1800000000.0)
+           (restart (+ start 3000 7201)))
+      (simple-extras-test--fail-at start 'sync)
+      (simple-extras-test--fail-at (+ start 3000) 'sync)
+      (simple-extras-test--fail-at restart 'sync)
+      (simple-extras-test--fail-at (+ restart 3599) 'sync)
+      (should-not simple-extras--scheduled-job-failures)
+      (simple-extras-test--fail-at (+ restart 3600) 'sync)
+      (should (equal simple-extras--scheduled-job-failures
+                     `((sync "boom" 3 ,restart ,(+ restart 3600))))))))
+
+(ert-deftest simple-extras-test-scheduled-job-immediate-saved-for-later-failure ()
+  "A failure reported later under a midnight step skips the grace period."
+  (simple-extras-test--with-scheduled-jobs (_log _exit)
+    (let (job immediate)
+      (cl-letf (((symbol-function 'simple-extras-test--async-step)
+                 (lambda ()
+                   (setq job simple-extras-scheduled-job-current
+                         immediate simple-extras-scheduled-job-immediate))))
+        (simple-extras-call-verbosely-in-background 'simple-extras-test--async-step))
+      (should-not simple-extras-scheduled-job-immediate)
+      (simple-extras-scheduled-job-failed job '(error "exit 1") immediate)
+      (should (equal simple-extras--scheduled-job-failures
+                     '((simple-extras-test--async-step "exit 1" 1 nil nil)))))))
+(ert-deftest simple-extras-test-scheduled-job-immediate-jobs-skip-grace ()
+  "A job in `simple-extras-scheduled-job-immediate-jobs' is queued at once."
+  (simple-extras-test--with-scheduled-jobs (_log _exit)
+    (let ((simple-extras-scheduled-job-immediate-jobs '(hourly-pull)))
+      (simple-extras-test--fail-at 1800000000.0 'hourly-pull)
+      (simple-extras-test--fail-at 1800000000.0 'other-job))
+    (should (equal simple-extras--scheduled-job-failures
+                   '((hourly-pull "boom" 1 nil nil))))))
+
+(ert-deftest simple-extras-test-scheduled-job-failed-at-once ()
+  "A failure hook connected through the at-once variant skips the grace period."
+  (simple-extras-test--with-scheduled-jobs (_log _exit)
+    (simple-extras-scheduled-job-failed-at-once 'protean-doctor '(error "stuck"))
+    (should (equal simple-extras--scheduled-job-failures
+                   '((protean-doctor "stuck" 1 nil nil))))))
 
 (ert-deftest simple-extras-test-scheduled-job-current-names-the-running-job ()
   "While a scheduled job runs, `simple-extras-scheduled-job-current' names it."

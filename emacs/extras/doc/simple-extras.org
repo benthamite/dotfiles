@@ -477,7 +477,17 @@ While a job runs, ~simple-extras-scheduled-job-current~ names it. Code that star
 
 #+findex: simple-extras-scheduled-job-failed
 #+vindex: simple-extras-scheduled-job-report-delay
-The function ~simple-extras-scheduled-job-failed~ records a failure: it echoes it and queues it for the next report. A job that catches its own errors calls it from its handler. The report goes out ~simple-extras-scheduled-job-report-delay~ seconds (default 15 minutes) after the first failure it holds, so failures close together arrive as one email, and a failure repeated meanwhile is counted rather than listed again. Only errors signaled while the job's function runs are caught here; an error in a callback the job left behind (a process sentinel, a network reply) is reported where that callback ends, as below.
+The function ~simple-extras-scheduled-job-failed~ records a failure: it echoes it and, if it persists, queues it for the next report. A job that catches its own errors calls it from its handler. The report goes out ~simple-extras-scheduled-job-report-delay~ seconds (default 15 minutes) after the first failure it holds, so failures close together arrive as one email.
+
+#+vindex: simple-extras-scheduled-job-grace
+#+vindex: simple-extras-scheduled-job-streak-gap
+#+vindex: simple-extras-scheduled-job-reminder
+A failure that the next run clears is not reported. Jobs report their failures but not their successes, so persistence is judged from the times of the failures alone. Each job keeps a failure streak: failures each within ~simple-extras-scheduled-job-streak-gap~ seconds (default two hours) of the previous one; a longer gap starts a new streak. A streak is reported once it spans ~simple-extras-scheduled-job-grace~ seconds (default one hour) from its first failure to its latest, with the number of failures, the times of the first and the latest, and the latest error. It is reported again only after another ~simple-extras-scheduled-job-reminder~ seconds (default one day) while it lasts.
+
+#+vindex: simple-extras-scheduled-job-immediate
+#+vindex: simple-extras-scheduled-job-immediate-jobs
+#+findex: simple-extras-scheduled-job-failed-at-once
+A job that runs less often than every two hours, or that reports a lasting failure only once, never forms a streak, so its failures skip the grace period and are queued at once. That holds for a failure reported with a non-nil third argument, for one of a job in ~simple-extras-scheduled-job-immediate-jobs~, for one reported through ~simple-extras-scheduled-job-failed-at-once~ (for a package hook whose every failure is reported once), and for every failure while ~simple-extras-scheduled-job-immediate~ is non-nil. ~simple-extras-call-verbosely-in-background~ binds that variable around the steps of ~midnight-hook~, which run once a day; code that saves ~simple-extras-scheduled-job-current~ to report a failure later saves this variable with it. A failure without a streak that the report already holds is counted rather than listed again. Only errors signaled while the job's function runs are caught here; an error in a callback the job left behind (a process sentinel, a network reply) is reported where that callback ends, as below.
 
 #+findex: simple-extras-scheduled-job-report
 #+vindex: simple-extras-scheduled-job-alert-program
@@ -658,7 +668,7 @@ The function ~simple-extras-call-verbosely~ calls a function and displays a mess
 The function ~simple-extras-call-verbosely-in-background~ is the
 background-maintenance variant. It logs the function call, runs it with
 ~debug-on-error~ locally disabled, catches errors, reports them with
-~simple-extras-scheduled-job-failed~ ([[#h:scheduled-jobs][Scheduled jobs]]), and returns ~nil~ on failure so hooks such as ~midnight-hook~
+~simple-extras-scheduled-job-failed~ ([[#h:scheduled-jobs][Scheduled jobs]]) without the grace period, since a step of ~midnight-hook~ runs once a day, and returns ~nil~ on failure so hooks such as ~midnight-hook~
 do not enter the debugger or abort the rest of the hook. A quit is
 handled like an error, because that is how a background question
 abandoned for lack of an answer ends. It also binds

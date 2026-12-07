@@ -3361,12 +3361,30 @@ Emacs's =src/process.c= and is kept as a tested patch, with its record, in
 every two seconds; its [[file:extras/doc/simple-extras.org::#h:stuck-process-filter-flag][manual section]] has the details.  Remove the call
 below, and the code behind it, once Emacs is fixed.
 
+A second Emacs defect leaves a timer marked as triggered, never to run again,
+when the C timer loop cannot call its handler because Lisp is nested to
+=max-lisp-eval-depth= (2026-12-06 08:19 in [[file:freeze-incidents.org][freeze-incidents.org]]: 19 timers
+for 13 hours).  =emacs-server-watchdog= calls =simple-extras-timer-sweep= every
+minute to restore them ([[file:extras/doc/simple-extras.org::#h:stranded-timers][manual section]]).  The entries below tell it how to
+restart the one-shot timers that schedule their own next run: Spotify polling,
+Slack's reconnection, and Elfeed's response callbacks, which are run late
+because a lost one keeps a connection slot taken for the session.  Remove them
+with the sweep once Emacs is fixed.
+
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-personal-package simple-extras
   :demand t
   :config
   ;; Workaround (approved 2026-11-28): see the section's text.
   (simple-extras-filter-flag-mode)
+  ;; Workaround (approved 2026-12-06): see the section's text.
+  (dolist (entry `((spofy-player--poll . spofy-player-start-polling)
+                   (slack-ws--reconnect
+                    . ,(lambda (team-id &rest _)
+                         (when-let* ((team (slack-team-find team-id)))
+                           (slack-ws-reconnect (slot-value team 'ws) team))))
+                   (elfeed-curl--call-callback . elfeed-curl--call-callback)))
+    (add-to-list 'simple-extras-timer-restarters entry))
   :bind
   (("A-C-H-a" . simple-extras-copy-whole-sexp)
    ("A-C-H-f" . simple-extras-delete-whole-sexp)

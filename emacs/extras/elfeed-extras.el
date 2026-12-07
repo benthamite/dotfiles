@@ -141,7 +141,9 @@ latest error, and whether they were reported.")
   "Record that updating the feed at URL failed with ERROR.
 Run from `elfeed-http-error-hook' and `elfeed-parse-error-hook'.  Report
 the feed once it has failed every update for
-`elfeed-extras-feed-failure-report-after' seconds."
+`elfeed-extras-feed-failure-report-after' seconds, without the grace period
+of `simple-extras-scheduled-job-failed': this report is made only once and
+already waited for the failure to persist."
   (let* ((now (float-time))
          (text (if (stringp error) error (format "%S" error)))
          (entry (or (gethash url elfeed-extras--feed-failures) (list now nil nil))))
@@ -155,7 +157,8 @@ the feed once it has failed every update for
        'elfeed-update
        (list 'error (format "the feed %s has failed every update for over %s; last error: %s"
                             url (format-seconds "%Y, %D, %H" elfeed-extras-feed-failure-report-after)
-                            (truncate-string-to-width text 200)))))))
+                            (truncate-string-to-width text 200)))
+       t))))
 
 (defun elfeed-extras-record-feed-update (url)
   "Forget the failures of the feed at URL if its update just succeeded.

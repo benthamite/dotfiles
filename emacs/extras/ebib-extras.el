@@ -2422,7 +2422,8 @@ result then carries `abstract_error'."
   "Record STATUS and REASON for KEY's ATTEMPT and end the current attempt.
 DETAILS is an alist of verified facts saved with the outcome.  An
 `attach-error' is echoed and reported with
-`simple-extras-scheduled-job-failed': the book waits for review."
+`simple-extras-scheduled-job-failed', without its grace period: the book
+waits for review, and is reported only once."
   (let ((operation-id (alist-get 'operation_id details
                                  (when-let* ((operation (plist-get ebib-extras--pdf-queue-current
                                                                    :operation)))
@@ -2447,7 +2448,8 @@ DETAILS is an alist of verified facts saved with the outcome.  An
         (simple-extras-scheduled-job-failed
          'ebib-extras-pdf-queue-drain
          (list 'error (format "could not attach the staged PDF for %s: %s (see `ebib-extras-pdf-queue-status')"
-                              key reason)))
+                              key reason))
+         t)
       (message "Attached staged PDF for %s" key))))
 
 ;;;;;; Review

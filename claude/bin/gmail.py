@@ -323,9 +323,11 @@ def cmd_draft(args):
 
 
 def _prefixed_body(args, tool):
-    """Apply the [agent] prefix rule to the body (agent_prefix.py)."""
+    """Check --reviewed and drop any [agent] prefix: email never carries it
+    (agent_prefix.py)."""
     import agent_prefix
-    args.body = agent_prefix.apply(_read_body(args), args.reviewed, tool, args.programmatic)
+    args.body = agent_prefix.apply(_read_body(args), args.reviewed, tool,
+                                   args.programmatic, email=True)
     args.body_file = None
 
 

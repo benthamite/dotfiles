@@ -72,3 +72,10 @@ def test_review_file_text_without_pablos_comment_is_refused(tmp_path):
     review.write_text("## Eitan\n\n**Borrador**\n\n> Mejor el mismo repo\n\n## Otro\n\n{>>send<<}\n")
     with pytest.raises(SystemExit):
         agent_prefix.apply("Mejor el mismo repo", str(review), "t")
+
+
+def test_email_never_carries_the_prefix(in_forethought):
+    # 2026-12-07: a reply to Remote.com went out with it.
+    assert agent_prefix.apply("Hola", None, "t", email=True) == "Hola"
+    assert agent_prefix.apply("[agent] Hola", None, "t", email=True) == "Hola"
+    assert agent_prefix.apply("Hola", None, "t", forethought=True, email=True) == "Hola"

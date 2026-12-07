@@ -17,6 +17,10 @@ Pablo's comment, or the send is refused.
 
 The destination counts as well as the folder because a Forethought message
 sent from another folder went out unmarked on 2026-11-08.
+
+Email never carries the prefix, wherever it is sent from and even if typed
+(Pablo, 2026-12-07: an email to Remote.com's onboarding team went out with it,
+and outside recipients cannot know what it means).  gmail.py passes email=True.
 """
 
 import re
@@ -39,11 +43,13 @@ def _norm(text: str) -> str:
 
 
 def apply(text: str, reviewed: str | None, tool: str,
-          programmatic: bool = False, forethought: bool = False) -> str:
+          programmatic: bool = False, forethought: bool = False,
+          email: bool = False) -> str:
     """Return TEXT as it must be sent, or exit if --reviewed does not hold.
 
     FORETHOUGHT true says the message goes to a Forethought destination, which
-    brings it under the rule wherever the tool runs.
+    brings it under the rule wherever the tool runs.  EMAIL true says the
+    message is an email, which never carries the prefix.
     """
     typed = text.startswith(PREFIX)
     body = text[len(PREFIX):] if typed else text
@@ -69,5 +75,7 @@ def apply(text: str, reviewed: str | None, tool: str,
             sys.exit(f"{tool}: the text is in {reviewed} but its item has no "
                      "comment from Pablo ({>>...<<}); send it before removing his "
                      "comment, or without --reviewed")
+        return body
+    if email:
         return body
     return PREFIX + body if typed or forethought or _in_forethought() else body

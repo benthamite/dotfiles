@@ -4,7 +4,7 @@
 
 ;; Author: Pablo Stafforini
 ;; URL: https://github.com/benthamite/dotfiles/tree/master/emacs/extras/use-package-extras.el
-;; Version: 0.2
+;; Version: 0.3
 ;; Package-Requires: ((use-package))
 
 ;; This file is NOT part of GNU Emacs.
@@ -29,6 +29,24 @@
 ;;; Code:
 
 (require 'use-package)
+(require 'cl-lib)
+
+(defvar init-file-user-init)
+
+;;;; User options
+
+(defcustom use-package-extras-custom-macros
+  '(use-package use-feature use-personal-package)
+  "Macros whose `:custom' items configure user options in the init file."
+  :type '(repeat symbol)
+  :group 'use-package)
+
+;;;; Variables
+
+(defvar use-package-extras--startup-forms nil
+  "The option forms of the init file Emacs started with.
+An alist as `use-package-extras-configured-forms' returns.
+Recorded by `use-package-extras-record-startup-forms'.")
 
 ;;;; Functions
 
@@ -55,6 +73,110 @@ NAME and ARGS as in `use-package'."
                    (float-time
                     (time-subtract after-init-time before-init-time)))
            gcs-done))
+
+;;;;; Options whose configuration changed since it was applied
+
+(defun use-package-extras-record-startup-forms ()
+  "Record the option forms of the init file Emacs is starting with.
+Call this while the init file loads, before it is tangled again."
+  (when user-init-file
+    (setq use-package-extras--startup-forms
+          (use-package-extras-configured-forms user-init-file))))
+
+(defun use-package-extras-report-stale-options ()
+  "Warn about options whose configuration changed but was not reapplied.
+Meant for `init-post-build-hook'.  Act only when the profile just built is
+the running one, whose tangled init file is `init-file-user-init'.  Each
+option is named in *Messages* and in a warning: its form in the freshly
+tangled init file differs from the one the running Emacs applied, so its
+value is the old one until the form is evaluated again or Emacs restarts."
+  (when (and (bound-and-true-p init-file-user-init) user-init-file
+             (file-equal-p init-file-user-init user-init-file))
+    (when-let* ((stale (use-package-extras-stale-options
+                        init-file-user-init use-package-extras--startup-forms)))
+      (let ((text (format "Configuration changed but not applied in this Emacs: %s.  Evaluate their forms again or restart Emacs"
+                          (mapconcat #'symbol-name stale ", "))))
+        (let ((inhibit-message t))
+          (message "use-package-extras: %s" text))
+        (display-warning 'use-package-extras text :warning)))))
+
+(defun use-package-extras-stale-options (file startup-forms)
+  "Return the options whose configuration in FILE changed but was not applied.
+STARTUP-FORMS is what `use-package-extras-configured-forms' returned for the
+init file Emacs started with.  A form in FILE has changed when it differs from
+the form STARTUP-FORMS has for the same option and kind, or STARTUP-FORMS has
+none.  A changed `:custom' form was applied if it equals the form recorded in
+the option's `use-package' theme, which evaluating its block again updates; a
+changed `setopt' or `customize-set-variable' form leaves no record, so it
+counts as not applied.  Nothing is evaluated."
+  (let (stale)
+    (pcase-dolist (`(,key . ,form) (use-package-extras-configured-forms file))
+      (let ((startup (assoc key startup-forms))
+            (theme (and (eq (cdr key) :custom)
+                        (assq 'use-package (get (car key) 'theme-value)))))
+        (unless (or (and startup (equal (cdr startup) form))
+                    (and theme (equal (cadr theme) form)))
+          (cl-pushnew (car key) stale))))
+    (nreverse stale)))
+
+(defun use-package-extras-configured-forms (file)
+  "Return an alist of ((OPTION . KIND) . FORM) for the options FILE configures.
+KIND is `:custom' for the `:custom' items of `use-package-extras-custom-macros'
+and `setopt' for the pairs of `setopt' and the forms of
+`customize-set-variable', read at any depth.  When FILE configures an option
+twice the same way, the later form wins, in the later place, as when it is
+loaded."
+  (let (forms)
+    (with-temp-buffer
+      (insert-file-contents file)
+      (goto-char (point-min))
+      (condition-case nil
+          (while t
+            (dolist (item (use-package-extras--option-forms
+                           (read (current-buffer))))
+              (setq forms (cons item (cl-remove (car item) forms
+                                                :key #'car :test #'equal)))))
+        (end-of-file nil)))
+    (nreverse forms)))
+
+(defun use-package-extras--option-forms (form)
+  "Return the ((OPTION . KIND) . FORM) entries configured in FORM, in order."
+  (when (and (consp form) (proper-list-p form))
+    (append
+     (pcase form
+       (`(,(pred (lambda (head) (memq head use-package-extras-custom-macros)))
+          . ,_)
+        (use-package-extras--tag :custom (use-package-extras--custom-items form)))
+       (`(setopt . ,pairs)
+        (use-package-extras--tag 'setopt (use-package-extras--setopt-pairs pairs)))
+       (`(customize-set-variable (quote ,(and option (pred symbolp))) ,value . ,_)
+        (use-package-extras--tag 'setopt (list (cons option value)))))
+     (mapcan #'use-package-extras--option-forms form))))
+
+(defun use-package-extras--tag (kind items)
+  "Return ITEMS, pairs of (OPTION . FORM), with KIND added to each key."
+  (mapcar (lambda (item) (cons (cons (car item) kind) (cdr item))) items))
+
+(defun use-package-extras--custom-items (form)
+  "Return the (OPTION . FORM) pairs in the `:custom' sections of FORM."
+  (let ((rest form)
+        items)
+    (while (setq rest (cdr (memq :custom rest)))
+      (while (and rest (not (keywordp (car rest))))
+        (let ((item (car rest)))
+          (when (and (consp item) (symbolp (car item)) (consp (cdr item)))
+            (push (cons (car item) (cadr item)) items)))
+        (setq rest (cdr rest))))
+    (nreverse items)))
+
+(defun use-package-extras--setopt-pairs (pairs)
+  "Return the (OPTION . FORM) pairs of the `setopt' arguments PAIRS."
+  (let (items)
+    (while (and (consp pairs) (consp (cdr pairs)))
+      (when (symbolp (car pairs))
+        (push (cons (car pairs) (cadr pairs)) items))
+      (setq pairs (cddr pairs)))
+    (nreverse items)))
 
 (provide 'use-package-extras)
 ;;; use-package-extras.el ends here

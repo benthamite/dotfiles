@@ -1025,7 +1025,12 @@ exec "$(dirname "$0")/sync-elpaca-clone.sh"
 (use-personal-package use-package-extras
   :demand t
   :hook
-  (init-post-init-hook . use-package-extras-display-startup-time))
+  (init-post-init-hook . use-package-extras-display-startup-time)
+  ;; After a tangle of this profile, name the options whose configuration
+  ;; changed but whose running value is still the old one (Pablo, 7 Dec 2026).
+  (init-post-build-hook . use-package-extras-report-stale-options)
+  :config
+  (use-package-extras-record-startup-forms))
 #+end_src
 
 ** =elpaca-extras=

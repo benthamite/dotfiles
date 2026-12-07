@@ -44,6 +44,7 @@ Macros
 Functions
 
 * Displaying startup time::
+* Reporting options whose configuration was not applied::
 
 Indices
 
@@ -56,7 +57,7 @@ Indices
 @node Overview
 @chapter Overview
 
-@samp{use-package-extras.el} provides helper macros and a utility function that simplify Emacs configuration when using the @samp{use-package} macro. In configurations where package installation is handled by an external manager such as @samp{elpaca}@comma{} you often want @samp{use-package} declarations to configure packages without attempting to install them. This package provides a dedicated macro for that pattern@comma{} along with a shorthand for interactive lambdas and a startup-time reporter.
+@samp{use-package-extras.el} provides helper macros and a utility function that simplify Emacs configuration when using the @samp{use-package} macro. In configurations where package installation is handled by an external manager such as @samp{elpaca}@comma{} you often want @samp{use-package} declarations to configure packages without attempting to install them. This package provides a dedicated macro for that pattern@comma{} along with a shorthand for interactive lambdas@comma{} a startup-time reporter and a report of options whose changed configuration the running Emacs has not applied.
 
 The package depends on @samp{use-package}.
 
@@ -118,6 +119,7 @@ This is particularly convenient in key-binding definitions and hook setups where
 
 @menu
 * Displaying startup time::
+* Reporting options whose configuration was not applied::
 @end menu
 
 @node Displaying startup time
@@ -127,6 +129,18 @@ This is particularly convenient in key-binding definitions and hook setups where
 The function @code{use-package-extras-display-startup-time} calculates and displays how long Emacs took to initialize and how many garbage collections occurred during startup. It computes the elapsed time from @code{before-init-time} to @code{after-init-time} and reads the @code{gcs-done} variable@comma{} then formats the result into a message like ``Emacs loaded in 0.52 seconds with 5 garbage collections.''
 
 This function is typically added to @code{emacs-startup-hook} so the information appears in the echo area once initialization is complete. It provides a quick way to monitor whether configuration changes are affecting startup performance.
+
+@node Reporting options whose configuration was not applied
+@section Reporting options whose configuration was not applied
+
+@findex use-package-extras-report-stale-options
+@findex use-package-extras-record-startup-forms
+@findex use-package-extras-stale-options
+@findex use-package-extras-configured-forms
+@vindex use-package-extras-custom-macros
+Tangling the configuration changes the init file but not the running Emacs: an option whose form changed keeps its old value until that form is evaluated again or Emacs restarts. @code{use-package-extras-report-stale-options}@comma{} meant for @code{init-post-build-hook}@comma{} names each such option after a build of the running profile@comma{} in @samp{*Messages*} and in a warning in the @samp{*Warnings*} buffer. A build of another profile reports nothing.
+
+It reads@comma{} without evaluating anything@comma{} every option the freshly tangled init file configures: the @samp{:custom} items of the macros in @code{use-package-extras-custom-macros} (@samp{use-package}@comma{} @samp{use-feature}@comma{} @samp{use-personal-package})@comma{} and the pairs of @code{setopt} and the forms of @code{customize-set-variable}@comma{} at any depth. An option is reported when its form differs from the one the init file had when Emacs started@comma{} which @code{use-package-extras-record-startup-forms} records while the init file loads@comma{} and the running Emacs has not applied the new form. A @samp{:custom} form counts as applied when it equals the form @samp{use-package} recorded in the option's @samp{use-package} theme@comma{} so evaluating the block again clears the report. A @code{setopt} or @code{customize-set-variable} form leaves no such record@comma{} so its option is reported until Emacs restarts@comma{} even if the form was evaluated again by hand. The two kinds are compared separately: a @code{setopt} in a @samp{:config} block does not stand for the same option's @samp{:custom} item. An option configured only since startup is reported too.
 
 @node Indices
 @chapter Indices

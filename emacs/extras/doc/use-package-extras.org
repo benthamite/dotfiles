@@ -17,7 +17,7 @@ This manual describes the features and customization options for the Emacs Lisp 
 :CUSTOM_ID: h:overview
 :END:
 
-=use-package-extras.el= provides helper macros and a utility function that simplify Emacs configuration when using the =use-package= macro. In configurations where package installation is handled by an external manager such as =elpaca=, you often want =use-package= declarations to configure packages without attempting to install them. This package provides a dedicated macro for that pattern, along with a shorthand for interactive lambdas and a startup-time reporter.
+=use-package-extras.el= provides helper macros and a utility function that simplify Emacs configuration when using the =use-package= macro. In configurations where package installation is handled by an external manager such as =elpaca=, you often want =use-package= declarations to configure packages without attempting to install them. This package provides a dedicated macro for that pattern, along with a shorthand for interactive lambdas, a startup-time reporter and a report of options whose changed configuration the running Emacs has not applied.
 
 The package depends on =use-package=.
 
@@ -89,6 +89,20 @@ This is particularly convenient in key-binding definitions and hook setups where
 The function ~use-package-extras-display-startup-time~ calculates and displays how long Emacs took to initialize and how many garbage collections occurred during startup. It computes the elapsed time from ~before-init-time~ to ~after-init-time~ and reads the ~gcs-done~ variable, then formats the result into a message like "Emacs loaded in 0.52 seconds with 5 garbage collections."
 
 This function is typically added to ~emacs-startup-hook~ so the information appears in the echo area once initialization is complete. It provides a quick way to monitor whether configuration changes are affecting startup performance.
+
+** Reporting options whose configuration was not applied
+:PROPERTIES:
+:CUSTOM_ID: h:reporting-stale-options
+:END:
+
+#+findex: use-package-extras-report-stale-options
+#+findex: use-package-extras-record-startup-forms
+#+findex: use-package-extras-stale-options
+#+findex: use-package-extras-configured-forms
+#+vindex: use-package-extras-custom-macros
+Tangling the configuration changes the init file but not the running Emacs: an option whose form changed keeps its old value until that form is evaluated again or Emacs restarts. ~use-package-extras-report-stale-options~, meant for ~init-post-build-hook~, names each such option after a build of the running profile, in =*Messages*= and in a warning in the =*Warnings*= buffer. A build of another profile reports nothing.
+
+It reads, without evaluating anything, every option the freshly tangled init file configures: the =:custom= items of the macros in ~use-package-extras-custom-macros~ (=use-package=, =use-feature=, =use-personal-package=), and the pairs of ~setopt~ and the forms of ~customize-set-variable~, at any depth. An option is reported when its form differs from the one the init file had when Emacs started, which ~use-package-extras-record-startup-forms~ records while the init file loads, and the running Emacs has not applied the new form. A =:custom= form counts as applied when it equals the form =use-package= recorded in the option's =use-package= theme, so evaluating the block again clears the report. A ~setopt~ or ~customize-set-variable~ form leaves no such record, so its option is reported until Emacs restarts, even if the form was evaluated again by hand. The two kinds are compared separately: a ~setopt~ in a =:config= block does not stand for the same option's =:custom= item. An option configured only since startup is reported too.
 
 * Indices
 :PROPERTIES:

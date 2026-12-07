@@ -21,6 +21,11 @@ refused connection points at the socket itself. Each outage and recovery is
 appended to LOG_FILE, with the probe's failure, so past incidents can be
 classified.
 
+After a successful probe it also asks Emacs to restore any timer stranded
+as triggered (`simple-extras-timer-sweep', a workaround for an Emacs
+defect that must run outside Emacs's own timers), and logs what was
+restored.
+
 Every run also appends one JSON line to SAMPLES_FILE: how long the server
 took to answer and why the probe failed, the state file's age, the garbage
 collections Emacs ran since the previous run, the load averages, swap use,
@@ -94,6 +99,13 @@ CAPTURE_INTERVAL = 300
 # showed; the server kept answering from inside it, garbage collection
 # stopped, and Emacs grew from 2.7 to 22 GB in 1 h 45 min.
 DEBUGGER_ALERT_AFTER = 300
+# Restores timers that Emacs left marked as triggered and will never run
+# again (`simple-extras-timer-sweep'). Workaround for an Emacs 31.1 defect,
+# from the incident of 2026-12-06 08:19 in emacs/freeze-incidents.org. It
+# is called from here, outside Emacs, because a timer calling it could be
+# stranded the same way.
+SWEEP_EXPRESSION = ("(if (fboundp 'simple-extras-timer-sweep) "
+                    "(json-encode (vconcat (simple-extras-timer-sweep))) \"[]\")")
 
 
 def main() -> int:
@@ -127,6 +139,8 @@ def check_server(now: float) -> dict:
               "socket": socket_status,
               "state_age_seconds": round(now - float(state.get("time", 0)), 1),
               **gc_activity(state, watchdog.get("gc"))}
+    if answered:
+        result.update(sweep_report(sweep_timers(socket)))
     failures = 0 if answered else watchdog.get("failures", 0) + 1
     last_capture = watchdog.get("last_capture", 0)
     reason = capture_reason(result)
@@ -468,6 +482,41 @@ def probe(socket: str) -> dict:
                     "detail": "unexpected answer: " + shorten(result.stdout)}
     return {"answer": None, "failure": classify_failure(result.stderr),
             "detail": f"exit {result.returncode}: " + shorten(result.stderr)}
+
+
+def sweep_timers(socket: str) -> list[str] | str:
+    """Ask the Emacs at SOCKET to restore its stranded timers.
+
+    Return the descriptions of what it restored, or a string saying why
+    the call failed.
+    """
+    try:
+        result = subprocess.run(
+            [EMACSCLIENT, f"--socket-name={socket}", f"--timeout={PROBE_TIMEOUT}",
+             "--eval", SWEEP_EXPRESSION],
+            capture_output=True, text=True, timeout=PROBE_TIMEOUT + 10)
+    except subprocess.TimeoutExpired:
+        return f"emacsclient hung past {PROBE_TIMEOUT + 10} s"
+    if result.returncode != 0:
+        return f"exit {result.returncode}: " + shorten(result.stderr)
+    try:
+        # emacsclient prints a Lisp string, whose escapes JSON reads too.
+        actions = json.loads(json.loads(result.stdout, strict=False))
+    except (ValueError, TypeError):
+        return "unexpected answer: " + shorten(result.stdout)
+    if not (isinstance(actions, list) and all(isinstance(a, str) for a in actions)):
+        return "unexpected answer: " + shorten(result.stdout)
+    return actions
+
+
+def sweep_report(outcome: list[str] | str) -> dict:
+    """Log the sweep's OUTCOME and return its fields for the sample."""
+    if isinstance(outcome, str):
+        log(f"timer sweep failed: {outcome}")
+        return {"timers_restored": None, "timer_sweep_error": outcome}
+    if outcome:
+        log("restored stranded Emacs timers: " + "; ".join(outcome))
+    return {"timers_restored": len(outcome)}
 
 
 def classify_failure(stderr: str) -> str:

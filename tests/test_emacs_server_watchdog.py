@@ -137,6 +137,32 @@ class ProbeTest(unittest.TestCase):
         self.assertLessEqual(len(outcome["detail"]), watchdog.DETAIL_LENGTH + 10)
 
 
+class SweepTimersTest(unittest.TestCase):
+    def run_sweep(self, returncode, stdout="", stderr=""):
+        result = mock.Mock(returncode=returncode, stdout=stdout, stderr=stderr)
+        with mock.patch.object(watchdog.subprocess, "run", return_value=result) as run:
+            outcome = watchdog.sweep_timers("/sock")
+        self.assertIn("simple-extras-timer-sweep", run.call_args.args[0][-1])
+        return outcome
+
+    def test_reads_the_lisp_string_of_json(self):
+        stdout = '"[\\"rescheduled foo (due 2026-12-06 08:19:35) to repeat every 10 s\\"]"\n'
+        self.assertEqual(self.run_sweep(0, stdout),
+                         ["rescheduled foo (due 2026-12-06 08:19:35) to repeat every 10 s"])
+
+    def test_nothing_to_restore(self):
+        self.assertEqual(self.run_sweep(0, '"[]"\n'), [])
+
+    def test_a_failed_call_is_described(self):
+        self.assertEqual(self.run_sweep(1, stderr="*ERROR*: boom"), "exit 1: *ERROR*: boom")
+        self.assertTrue(self.run_sweep(0, "nil\n").startswith("unexpected answer"))
+
+    def test_a_hung_emacsclient_is_described(self):
+        with mock.patch.object(watchdog.subprocess, "run",
+                               side_effect=watchdog.subprocess.TimeoutExpired("x", 15)):
+            self.assertIn("hung", watchdog.sweep_timers("/sock"))
+
+
 class SocketTest(unittest.TestCase):
     def test_compares_with_the_last_answer(self):
         self.assertEqual(watchdog.compare_socket(None, [1, 2]), "missing")
@@ -196,7 +222,9 @@ class MainTest(unittest.TestCase):
             mock.patch.object(watchdog, "swap_used_mb", lambda: 36000),
             mock.patch.object(watchdog, "capture_stack", self.fake_capture),
             mock.patch.object(watchdog, "STACKS_DIR", self.dir / "stacks"),
+            mock.patch.object(watchdog, "sweep_timers", lambda socket: self.swept),
         ]
+        self.swept = []
         self.captures = []
         for patch in patches:
             patch.start()
@@ -255,6 +283,31 @@ class MainTest(unittest.TestCase):
         for _ in range(3):
             self.run_with_answer(42)
         self.assertEqual(self.notified, [])
+        self.assertEqual(self.logged, [])
+
+    # Regression: on 2026-12-06 Lisp nested to its depth limit left 19 timers
+    # marked as triggered, never to run again, for 13 hours.
+    def test_restored_timers_are_logged_and_counted(self):
+        self.write_state()
+        self.swept = ["rescheduled a", "restarted b"]
+        self.run_with_answer(42)
+        self.assertEqual(self.logged,
+                         ["restored stranded Emacs timers: rescheduled a; restarted b"])
+        self.assertEqual(self.samples()[-1]["timers_restored"], 2)
+        self.assertEqual(self.notified, [])
+
+    def test_no_sweep_while_the_server_does_not_answer(self):
+        self.write_state()
+        self.swept = ["should not be used"]
+        self.run_with_answer(None)
+        self.assertNotIn("timers_restored", self.samples()[-1])
+
+    def test_a_failed_sweep_is_logged(self):
+        self.write_state()
+        self.swept = "exit 1: boom"
+        self.run_with_answer(42)
+        self.assertEqual(self.logged, ["timer sweep failed: exit 1: boom"])
+        self.assertEqual(self.samples()[-1]["timer_sweep_error"], "exit 1: boom")
 
     def run_at(self, now, answer=42, **state):
         self.write_state(time=now, **state)

@@ -153,6 +153,21 @@ the "Already tried" list in place.
 
 * Incidents
 
+** 2026-12-07 15:54: idle =ns_select= stopped servicing timers and the server with the screen locked and the display on (investigation, no change; still blocked at 16:02)
+
+- Watchdog: outage logged 15:55:21; state file last written 15:54:03.
+- Samples at 15:54:10 and 15:59:38: main thread idle in =read_char= →
+  =wait_reading_process_output= → =ns_select_1=, one =recursive_edit= frame
+  (the command loop), 0% CPU. Same stack as 11-20 15:49.
+- New: the display was on (since 08:43:54, =pmset -g log=), so the display
+  being off is not a necessary condition. The screen had been locked since
+  about 15:26 (=CGSSessionScreenLockedTime=); Emacs answered for the first
+  28 minutes of it.
+- Host: load 34-46, swap 4.2/5.1 GB, two Python processes at ~95% CPU.
+- Trigger unknown. The session that found this made its commits from 15:58:54
+  on, after the onset.
+- No recovery attempted, no signal sent. End not observed.
+
 ** 2026-12-07 13:38: Emacs crashed in CoreGraphics drawing an HDR photo, during an agent's test (a crash, not a freeze; worked around: sgn =8f005d5=; agents' interactive commands now refused)
 - Crash report =Emacs-2026-12-07-133835.ips= (moved to
   =~/Library/Logs/DiagnosticReports/Retired/= within minutes, so look there

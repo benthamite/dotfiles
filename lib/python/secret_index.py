@@ -254,7 +254,7 @@ def names_local_path(value: str) -> bool:
     counts, because a base64 secret can also start with a slash.
     """
     v = value.strip()
-    if not v.startswith(("/", "~/")):
+    if not v.startswith(("/", "~/", "./", "../")):
         return False
     try:
         return os.path.lexists(os.path.expanduser(v))
@@ -263,7 +263,11 @@ def names_local_path(value: str) -> bool:
 
 
 def home_paths() -> list[str]:
-    """Paths up to three levels below the home directory, without Library."""
+    """Paths up to three levels below the home directory, without Library.
+
+    For `audit` and `prune`, which see only fingerprints and so must guess the
+    path. A deeper path indexed before 2026-12-07 goes at the next `refresh`,
+    which rebuilds the index through names_local_path."""
     found = subprocess.run(["find", str(Path.home()), "-maxdepth", "3", "-not", "-path", "*/Library/*"],
                            capture_output=True, text=True)
     return found.stdout.splitlines()

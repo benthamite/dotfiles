@@ -4,6 +4,9 @@ Values are generated at runtime; the file holds no secret-shaped literal.
 Every test uses a throwaway index path and key (SECRET_INDEX_PATH /
 SECRET_INDEX_KEY_HEX), never the real Keychain key or index.
 """
+import contextlib
+import importlib.machinery
+import importlib.util
 import json
 import os
 import subprocess
@@ -96,6 +99,26 @@ class SecretIndexTests(unittest.TestCase):
                 self.assertIn("existing file or folder", refused.stderr)
                 self.assertEqual(env.path.read_text(), before)
 
+    def test_relative_paths_are_paths(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "a-file-with-a-long-name1").touch()
+            with contextlib.chdir(folder):
+                self.assertTrue(si.names_local_path("./a-file-with-a-long-name1"))
+                self.assertFalse(si.names_local_path("./" + HEX))
+
+    def test_refresh_keeps_a_secret_that_starts_with_a_slash(self):
+        # 2026-12-07: the collectors dropped every such value before build_entries.
+        loader = importlib.machinery.SourceFileLoader("secret_index_cli", str(ROOT / "bin/secret-index"))
+        cli = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(cli)
+        secret, slashes = "/" + HEX, "/" + HEX[:9] + "/" + HEX[9:]
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder, "credentials.json")
+            source.write_text(json.dumps({"token": secret, "password": slashes, "secret": folder, "api_key": "/Users/nobody/" + HEX}))
+            found = []
+            cli.collect_file(source, found)
+        self.assertEqual({value for value, _ in found}, {secret, slashes})
+
     def test_prune_removes_home_paths_and_keeps_secrets(self):
         with IndexEnv() as env, mock.patch.object(si, "home_paths", return_value=["/some/indexed/folder1"]), \
                 mock.patch.object(si, "public_strings", return_value=set()):
@@ -133,10 +156,16 @@ class SecretIndexTests(unittest.TestCase):
 class GuardKnownValueTests(unittest.TestCase):
     def test_redact_secrets_sh_masks_a_truncated_slack_cookie(self):
         # 2026-12-07: `cut` shortened a cookie, so the index did not match it.
-        cookie = "xoxd-" + "Fake%2BFake%2Ffake" * 4
-        done = subprocess.run([str(ROOT / "claude/hooks/redact-secrets.sh")], input=f"-  '{cookie}\n",
-                              capture_output=True, text=True)
-        self.assertEqual(done.stdout, "-  '[SLACK_COOKIE_REDACTED]\n")
+        # A home of its own and no index: only the shape rule is tested.
+        with tempfile.TemporaryDirectory() as home:
+            env = {**os.environ, "HOME": home, "REDACT_SKIP_INDEX": "1"}
+            body = "Fake%2BFake%2Ffake" * 4
+            for length, masked in ((len(body), True), (20, True), (19, False)):
+                with self.subTest(length=length):
+                    cookie = "xoxd-" + body[:length]
+                    done = subprocess.run([str(ROOT / "claude/hooks/redact-secrets.sh")], input=f"-  '{cookie}\n",
+                                          capture_output=True, text=True, env=env)
+                    self.assertEqual(done.stdout, f"-  '{'[SLACK_COOKIE_REDACTED]' if masked else cookie}\n")
 
     def test_commands_and_writes_carrying_a_known_value_are_denied(self):
         cases = [

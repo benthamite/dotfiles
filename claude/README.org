@@ -134,6 +134,8 @@ On 2026-12-07 several guard false alarms were narrowed after a configuration aud
 
 A Codex review of the day's guard changes (2026-12-07, brief in =docs/plans/2026-12-07-config-audit-changes.md=) led to stricter checks of =--archive=, process-ID variables, reassigned variables, environment files that are both loaded and printed, and file counts. A single literal command nested in Codex's =functions.exec= is now judged like a direct call.
 
+Since 2026-12-07 =secret-index refresh= keeps a secret that starts with a slash, as a base64 value can; only paths are left out. It takes effect at the next refresh.
+
 The reference note =context/xprotect-kills.md= was added on 2026-11-23: macOS XProtect reads file names on a command line as host names and kills the whole process tree, Emacs included, when one is on Apple's reputation list. It records how to confirm a kill, how to find the name from XProtect's block history, the names found so far, and what is not established. Origin: Emacs was killed twice that evening by a Protean replay that passed every =.org= name of the notes repository to one =git archive=. The agent-guard policy =emacs_tree_traversal= had explained these kills as "opening thousands of files"; its text now gives the real cause and points to the note.
 
 Unfamiliar code execution uses the shared =bin/untrusted-run= VM boundary;

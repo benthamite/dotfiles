@@ -79,6 +79,8 @@ This provides a convenient single-step workflow: update, build, and force-load t
 
 The command returns a status token after enqueueing the build. Reloading is driven by ~elpaca-post-queue-hook~ when Elpaca's build process actually finishes. The completion callback isolates the reload from any active ~current-load-list~, so definitions cannot be attributed to an unrelated package whose load or build callback happened to be in progress. Callers that need a deterministic completion point should poll ~elpaca-extras-build-reload-status~ or ~elpaca-extras-format-build-reload-status~ for that token with short calls; they should not call ~elpaca-wait~ inside the daemon.
 
+Every reload, here or through ~elpaca-extras-reload~ ([[#h:reload][Reload]]), reruns the configuration registered to follow each file it loads: a ~use-package~ block with =:after=, a ~with-eval-after-load~ form. That configuration is the one Emacs read at startup, so it can carry values older than the live ones; a reload of Org once reset Protean's board options to a superseded file (2026-12-05). The reload therefore lets that configuration run but undoes every change it makes to a user option, through the option's own setter, and restores how the option was recorded as set (its =customized-value=, =saved-value= and =theme-value=). The options kept are named in =*Messages*=. Changes the package's own code makes while its files load are kept, as is configuration that follows a file loading for the first time. Other effects of the rerun configuration, such as hooks it adds or modes it turns on, are not undone.
+
 ** Rebuild and reload
 :PROPERTIES:
 :CUSTOM_ID: h:rebuild-and-reload

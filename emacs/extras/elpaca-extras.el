@@ -712,10 +712,109 @@ preserved unless the new code changes their defaults."
       (elpaca-extras--call-with-class-layout-guard
        package
        (lambda ()
-         (dolist (artifact artifacts)
-           (load artifact nil 'nomessage)))))
+         (elpaca-extras--call-keeping-options
+          package
+          (lambda ()
+            (dolist (artifact artifacts)
+              (load artifact nil 'nomessage)))))))
     (when package-features
       (message "Reloaded: %s" (mapconcat #'symbol-name package-features " ")))))
+
+(defconst elpaca-extras--option-properties
+  '(customized-value saved-value theme-value)
+  "Symbol properties that record how a user option was last set.")
+
+(defun elpaca-extras--call-keeping-options (package function)
+  "Call FUNCTION so that configuration it reruns leaves user options alone.
+PACKAGE names the package being reloaded.  Return the options kept.
+
+Loading a file reruns the configuration registered to follow it, such as a
+`use-package' block with `:after' or a `with-eval-after-load' form.  That
+configuration is the one Emacs read at startup, so its values may be older
+than the live ones: a reload of Org reset Protean's board options to a
+superseded file (2026-12-05).  Such configuration runs from
+`do-after-load-evaluation' once each file has loaded, so every change it
+makes to a user option there is undone and named in *Messages*.  Changes
+made by the package's own code, while its files load, are kept, and so is
+configuration that follows a file loading for the first time."
+  (let* ((options (elpaca-extras--user-options))
+         (loaded (elpaca-extras--loaded-libraries))
+         (kept nil)
+         (guard
+          (lambda (run file)
+            (if (not (gethash (file-name-sans-extension file) loaded))
+                (funcall run file)
+              (let ((snapshot (elpaca-extras--option-snapshot options)))
+                (unwind-protect (funcall run file)
+                  (setq kept (nconc (elpaca-extras--restore-options
+                                     options snapshot)
+                                    kept))))))))
+    (advice-add 'do-after-load-evaluation :around guard)
+    (unwind-protect (funcall function)
+      (advice-remove 'do-after-load-evaluation guard))
+    (setq kept (delete-dups kept))
+    (when kept
+      (let ((inhibit-message t))
+        (message "Reload of %s kept the live values of %s: configuration read at startup would have changed them"
+                 package (mapconcat #'symbol-name kept ", "))))
+    kept))
+
+(defun elpaca-extras--loaded-libraries ()
+  "Return a table of the files in `load-history', without extensions."
+  (let ((loaded (make-hash-table :test #'equal)))
+    (dolist (entry load-history)
+      (when (stringp (car entry))
+        (puthash (file-name-sans-extension (car entry)) t loaded)))
+    loaded))
+
+(defun elpaca-extras--user-options ()
+  "Return a vector of every bound user option."
+  (let (options)
+    (mapatoms (lambda (symbol)
+                (when (and (get symbol 'standard-value) (default-boundp symbol))
+                  (push symbol options))))
+    (vconcat options)))
+
+(defun elpaca-extras--option-snapshot (options)
+  "Return the values and setting records of OPTIONS, a vector.
+The result holds, for the option at index I, its value at index I*K and
+its `elpaca-extras--option-properties' after it, where K is one more than
+the number of those properties."
+  (let* ((width (1+ (length elpaca-extras--option-properties)))
+         (snapshot (make-vector (* width (length options)) nil)))
+    (dotimes (i (length options))
+      (let ((option (aref options i))
+            (j (* width i)))
+        (aset snapshot j (and (default-boundp option)
+                              (default-toplevel-value option)))
+        (dolist (property elpaca-extras--option-properties)
+          (aset snapshot (setq j (1+ j)) (get option property)))))
+    snapshot))
+
+(defun elpaca-extras--restore-options (options snapshot)
+  "Restore each of OPTIONS whose value changed since SNAPSHOT; return them.
+SNAPSHOT is what `elpaca-extras--option-snapshot' returned for OPTIONS.
+The option's own setter applies the restored value, so whatever the change
+switched on or off follows it back."
+  (let ((width (1+ (length elpaca-extras--option-properties)))
+        restored)
+    (dotimes (i (length options))
+      (let* ((option (aref options i))
+             (j (* width i))
+             (value (aref snapshot j)))
+        (unless (and (default-boundp option)
+                     (let ((current (default-toplevel-value option)))
+                       (or (eq current value) (equal current value))))
+          (condition-case err
+              (funcall (or (get option 'custom-set) #'set-default-toplevel-value)
+                       option value)
+            (error
+             (message "Could not restore %s after a reload: %s"
+                      option (error-message-string err))))
+          (dolist (property elpaca-extras--option-properties)
+            (put option property (aref snapshot (setq j (1+ j)))))
+          (push option restored))))
+    restored))
 
 ;;;###autoload
 (defun elpaca-extras-update-and-reload (&optional pkg)

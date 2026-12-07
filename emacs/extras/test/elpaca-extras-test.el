@@ -882,6 +882,79 @@
           (should (equal loaded '(pkg))))
       (setq features saved-features))))
 
+(defmacro elpaca-extras-test--with-option-package (source &rest body)
+  "Run BODY after loading package `elpaca-extras-tpkg' made of SOURCE.
+The package lives in a temporary directory on `load-path'.  Its feature,
+options and after-load forms are removed afterwards."
+  (declare (indent 1))
+  `(let* ((dir (make-temp-file "elpaca-extras-tpkg" t))
+          (file (expand-file-name "elpaca-extras-tpkg.el" dir))
+          (load-path (cons dir load-path))
+          (saved-after-load after-load-alist))
+     (unwind-protect
+         (progn
+           (with-temp-file file
+             (insert ";;; elpaca-extras-tpkg.el -*- lexical-binding: t -*-\n"
+                     ,source
+                     "\n(provide 'elpaca-extras-tpkg)\n"))
+           (load file nil 'nomessage)
+           ,@body)
+       (setq after-load-alist saved-after-load)
+       (setq features (delq 'elpaca-extras-tpkg features))
+       (dolist (symbol '(elpaca-extras-tpkg-option elpaca-extras-tpkg-other))
+         (makunbound symbol)
+         (setplist symbol nil))
+       (delete-directory dir t))))
+
+(ert-deftest elpaca-extras-test-reload-keeps-options-from-stale-config ()
+  "A reload does not let startup configuration reset a live user option.
+Configuration evaluated after a package loads (a `use-package' block with
+`:after', say) is kept in `after-load-alist' as it was read at startup, so
+it reruns with the values of that time on every later load."
+  (elpaca-extras-test--with-option-package
+      "(defcustom elpaca-extras-tpkg-option nil \"Doc.\" :type 'sexp :group 'emacs)"
+    (with-eval-after-load 'elpaca-extras-tpkg
+      (customize-set-variable 'elpaca-extras-tpkg-option "startup"))
+    (customize-set-variable 'elpaca-extras-tpkg-option "current")
+    (let ((messages nil))
+      (cl-letf (((symbol-function 'message)
+                 (lambda (format-string &rest args)
+                   (push (apply #'format format-string args) messages))))
+        (elpaca-extras-reload 'elpaca-extras-tpkg))
+      (should (equal elpaca-extras-tpkg-option "current"))
+      (should (equal (get 'elpaca-extras-tpkg-option 'customized-value)
+                     '("current")))
+      (should (cl-some (lambda (m)
+                         (string-match-p "elpaca-extras-tpkg-option" m))
+                       messages)))))
+
+(ert-deftest elpaca-extras-test-reload-applies-package-code-to-options ()
+  "Option changes made by the package's own code still take effect."
+  (elpaca-extras-test--with-option-package
+      "(defcustom elpaca-extras-tpkg-option nil \"Doc.\" :type 'sexp :group 'emacs)
+(defcustom elpaca-extras-tpkg-other nil \"Doc.\" :type 'sexp :group 'emacs)
+(setq elpaca-extras-tpkg-other (list (length load-history)))"
+    (setq elpaca-extras-tpkg-other 'live)
+    (cl-letf (((symbol-function 'message) #'ignore))
+      (elpaca-extras-reload 'elpaca-extras-tpkg))
+    (should (consp elpaca-extras-tpkg-other))))
+
+(ert-deftest elpaca-extras-test-reload-applies-config-of-new-file ()
+  "Configuration that follows a file's first load still sets options."
+  (elpaca-extras-test--with-option-package
+      "(defcustom elpaca-extras-tpkg-option nil \"Doc.\" :type 'sexp :group 'emacs)"
+    (with-temp-file (expand-file-name "elpaca-extras-tpkg-extra.el" dir)
+      (insert ";;; elpaca-extras-tpkg-extra.el -*- lexical-binding: t -*-\n"
+              "(provide 'elpaca-extras-tpkg-extra)\n"))
+    (unwind-protect
+        (progn
+          (with-eval-after-load 'elpaca-extras-tpkg-extra
+            (customize-set-variable 'elpaca-extras-tpkg-option "configured"))
+          (cl-letf (((symbol-function 'message) #'ignore))
+            (elpaca-extras-reload 'elpaca-extras-tpkg 'allp))
+          (should (equal elpaca-extras-tpkg-option "configured")))
+      (setq features (delq 'elpaca-extras-tpkg-extra features)))))
+
 (defmacro elpaca-extras-test--with-struct-source (source &rest body)
   "Run BODY with package `pkg' reading SOURCE as its only file.
 Bind `loaded' to non-nil in BODY once the reload loads a file."

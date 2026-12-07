@@ -607,13 +607,19 @@ satisfies these criteria."
 
 (declare-function simple-extras-run-scheduled-job "simple-extras")
 
+(defvar org-roam-extras--db-sync-timer nil
+  "Idle timer that syncs the Org Roam database.")
+
 (defun org-roam-extras-setup-db-sync ()
   "Disable autosync and schedule periodic DB sync via an idle timer.
 The sync runs through `simple-extras-run-scheduled-job', which reports
-its failures."
+its failures.  Calling this again replaces the timer."
   (org-roam-db-autosync-mode -1)
-  (run-with-idle-timer (* 20 60) t
-                       #'simple-extras-run-scheduled-job #'org-roam-db-sync))
+  (when (timerp org-roam-extras--db-sync-timer)
+    (cancel-timer org-roam-extras--db-sync-timer))
+  (setq org-roam-extras--db-sync-timer
+        (run-with-idle-timer (* 20 60) t
+                             #'simple-extras-run-scheduled-job #'org-roam-db-sync)))
 
 ;;;;; Statistics
 

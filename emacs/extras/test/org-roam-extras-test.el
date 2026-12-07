@@ -357,6 +357,20 @@
       (should-not debug-on-error-seen)
       (should (equal reported '((org-roam-db-sync . "db boom")))))))
 
+(ert-deftest org-roam-extras-test-db-sync-setup-keeps-one-timer ()
+  "Setting up the DB sync again replaces its timer instead of adding one."
+  (skip-unless (featurep 'org-roam))
+  (let ((timer-idle-list timer-idle-list))
+    (cl-letf (((symbol-function 'org-roam-db-autosync-mode) #'ignore))
+      (unwind-protect
+          (progn
+            (org-roam-extras-setup-db-sync)
+            (org-roam-extras-setup-db-sync)
+            (should (= 1 (seq-count (lambda (timer)
+                                      (equal (timer--args timer) '(org-roam-db-sync)))
+                                    timer-idle-list))))
+        (cancel-function-timers #'simple-extras-run-scheduled-job)))))
+
 ;;;; get-id-of-title
 
 (ert-deftest org-roam-extras-test-get-id-of-title-single-match ()

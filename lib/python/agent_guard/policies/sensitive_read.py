@@ -218,8 +218,11 @@ def mask_ssh_identity(command: str) -> str:
     return command if _REDEFINES_COMMANDS.search(command) else _SSH_IDENTITY.sub(r"\1SSH_IDENTITY", command)
 
 
-_ENV_SOURCE = ere(r"""(^|[[:space:]&;|(])(\.|source)[[:space:]]+[^&;|[:space:]]*\.env([.[:space:]"';&|)]|$)"""
-                  r"""|(^|[[:space:]&;|(])(\.|source)[[:space:]]+[^&;|[:space:]]*\.envrc\b""")
+# `.` or `source` as a command, not as an argument: `jq . .env` prints the file
+# (found 2026-12-07).
+_COMMAND_START = r"(^|[&;|({]|\b(then|do|else|if|elif|while)[[:space:]]|![[:space:]])[[:space:]]*"
+_ENV_SOURCE = ere(_COMMAND_START + r"""(\.|source)[[:space:]]+[^&;|[:space:]]*\.env([.[:space:]"';&|)]|$)"""
+                  "|" + _COMMAND_START + r"""(\.|source)[[:space:]]+[^&;|[:space:]]*\.envrc\b""")
 _ENV_DUMPERS = (
     # These commands commonly dump the whole environment or shell state.
     ere(r"(^|[[:space:]&;|])(env|printenv|declare|typeset)([[:space:]&;|]|$)"),
@@ -387,10 +390,10 @@ def _check_command(runtime: str, command: str, home_dir: str) -> tuple[str, str,
     # Heredoc bodies fed to a data sink, printed text and search patterns are
     # data; a body fed to an interpreter stays in the scan because it may read
     # the file.
-    label = label_for_text(runtime, mask_ssh_identity(mask_inert_text(command)))
+    label = label_for_text(runtime, mask_ssh_identity(mask_inert_text(command, jq=True)))
     if not label:
         return "", "", ""
-    if not label_for_text(runtime, mask_inert_text(command, "all")):
+    if not label_for_text(runtime, mask_inert_text(command, "all", jq=True)):
         return label, _HEREDOC_DETAIL, ""
     if label == "shell secrets file" and is_safe_shell_export_classifier(command, home_dir):
         return "", "", ""

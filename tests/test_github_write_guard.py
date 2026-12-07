@@ -231,6 +231,12 @@ exit 1
             (f"git -C {plain} push", "allow"),
             (f"cd {fork} && git push fork topic", "allow"),
             (f"cd {fork} && git push origin topic", "deny"),
+            # Commands known to leave the directory unchanged (2026-12-07).
+            (f"cd {fork} && ~/repos/dotfiles/bin/commit-own commit -m x a.txt && git push fork topic", "allow"),
+            (f"cd {fork} && bin/commit-own commit -m x a.txt && git push fork topic", "allow"),
+            (f"cd {fork} && trash old.txt && git push fork topic", "allow"),
+            (f"cd {fork} && trash old.txt && git push origin topic", "deny"),
+            (f"cd {fork} && unknown-tool && git push fork topic", "deny"),
         ):
             with self.subTest(command=command):
                 self.assert_both(command, expected=expected)
@@ -261,6 +267,7 @@ exit 1
             'op-automations @personal read "op://Automation/x/credential" | gh secret set CLAUDE_CODE_OAUTH_TOKEN -R benthamite/rsa',
             "op-automations read op://Automations/x/credential | gh secret set TOKEN --repo benthamite/scratch",
             "op-automations @tlon read op://Automation/x/credential | gh secret set TOKEN --repo=benthamite/scratch",
+            "op-automations @forethought read op://Automation/x/credential | gh secret set TOKEN -R benthamite/scratch",
             "op-desktop read --account my.1password.com op://Employee/x/credential | gh secret set TOKEN -R benthamite/scratch",
             "op-desktop read op://Employee/x/credential | gh secret set -R benthamite/scratch TOKEN",
             'op-automations @personal read --no-newline "op://Automation/x/credential" | gh secret set TOKEN -R benthamite/scratch',

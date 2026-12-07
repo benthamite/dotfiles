@@ -130,6 +130,8 @@ The reference note =context/time-machine.md= was added on 2026-11-13 for diagnos
 
 Since 2026-12-07 the guard refuses =item delete= and =document delete= through the 1Password brokers unless =--archive= is given, and recognizes a broker named through a variable path (="$HOME/.../op-desktop"=), which had skipped the 1Password policy altogether.
 
+On 2026-12-07 several guard false alarms were narrowed after a configuration audit: variables assigned before a loop, process-ID variables, Python variables named =ps=, jq keys such as =.env=, heredocs read by =uv run python=, file lists cut by =find -name= or =head=, and =commit-own= or =trash= before a push. Each is tested next to the dangerous forms that stay refused (=tests/agent_guard/test_guard_false_alarms.py=).
+
 The reference note =context/xprotect-kills.md= was added on 2026-11-23: macOS XProtect reads file names on a command line as host names and kills the whole process tree, Emacs included, when one is on Apple's reputation list. It records how to confirm a kill, how to find the name from XProtect's block history, the names found so far, and what is not established. Origin: Emacs was killed twice that evening by a Protean replay that passed every =.org= name of the notes repository to one =git archive=. The agent-guard policy =emacs_tree_traversal= had explained these kills as "opening thousands of files"; its text now gives the real cause and points to the note.
 
 Unfamiliar code execution uses the shared =bin/untrusted-run= VM boundary;

@@ -124,6 +124,10 @@ invocation; its host substitutions and following commands remain checked.
 A variable assigned once, unconditionally, to a literal earlier in the same
 command is classified as that literal, as the executable (=F=/path; "$F" ...=)
 or the =cd= target, with any literal path suffix (=D=/dir; cd "$D/sub"=).
+With loops, conditions, groups or =||=, only assignments before the first of
+them count, and none does when the command names untrusted staging. A variable
+holding a wrapper such as =env= stays unresolved, because it hides the program
+that runs.
 Quoted data heredocs are distinguished from shell commands, including one
 owned by the last command on its line (=cd dir; python3 - <<'PY'=) and one
 read by =git= or =gh= or after an output redirection (=cat > file <<'EOF'=); an
@@ -480,8 +484,12 @@ unsafe listings. Literal wrappers, shell substitutions and compound commands
 are checked; relevant interpreter source that cannot be classified is denied.
 Computed executable names and external script contents are outside this
 static guard's coverage. The policy is not a general output redactor.
-Quoted Python-stdin heredocs distinguish ordinary =ps= / =pgrep= variable
-names from process inspection. An empty list with one binding in its own
+A quoted variable (or =$$=, =$!=) is accepted as the value of =ps -p= and
+=pgrep -P=, where it can only be a process ID.
+Quoted Python-stdin heredocs and =python3 -c= programs distinguish ordinary
+=ps= / =pgrep= variable names from process inspection, unless their output can
+reach another interpreter (a pipe to anything but a print-only filter, =|&=, a
+group or a loop). An empty list with one binding in its own
 module or function scope may use =append=. Parameters, rebinding, closure
 receivers, =global=/=nonlocal= and dynamic namespaces remain conservative.
 Indexed =read_text()= calls are also recognized for

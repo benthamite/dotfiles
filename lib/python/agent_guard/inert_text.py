@@ -164,7 +164,18 @@ def _sed_script(words: list[tuple[int, int, str]]) -> list[int]:
     return [i]
 
 
-def _masked_stage(stage: str, later: list[str]) -> str:
+def _jq_filter(words: list[tuple[int, int, str]]) -> list[int]:
+    """The index of a jq command's filter, or [] when its options are not all
+    plain output flags or the filter could load a file (`import`, `include`)."""
+    i = 1
+    while i < len(words) and re.fullmatch(r"-[rcesSnjaCM]+", words[i][2]):
+        i += 1
+    if i >= len(words) or words[i][2].startswith("-") or re.search(r"\b(?:import|include)\b", words[i][2]):
+        return []
+    return [] if any(value.startswith("-") for _, _, value in words[i + 1:]) else [i]
+
+
+def _masked_stage(stage: str, later: list[str], jq: bool = False) -> str:
     """STAGE with its inert arguments replaced, given the LATER stages of its pipeline."""
     words = _words(stage)
     if not words or _ASSIGNMENT.match(stage) or not _writes_no_file(stage):
@@ -180,6 +191,10 @@ def _masked_stage(stage: str, later: list[str]) -> str:
         if not all(_only_reads(s, _READERS) for s in later):
             return stage
         chosen = _sed_script(words) if program == "sed" else _grep_patterns(words, program == "rg")
+    elif program == "jq" and jq:
+        if not all(_only_reads(s, _READERS) for s in later):
+            return stage
+        chosen = _jq_filter(words)
     else:
         return stage
     for i in sorted(chosen, reverse=True):
@@ -189,10 +204,12 @@ def _masked_stage(stage: str, later: list[str]) -> str:
     return stage
 
 
-def mask_data_arguments(command: str) -> str:
+def mask_data_arguments(command: str, jq: bool = False) -> str:
     """COMMAND with the echo/printf text and search patterns described above
-    replaced by PLACEHOLDER; COMMAND itself when its shape is not proven."""
-    if not _CANDIDATE.search(command):
+    replaced by PLACEHOLDER; COMMAND itself when its shape is not proven.
+    With JQ, jq filters too: `.env` in one is a JSON key. A filter can print
+    the environment (`env`, `$ENV`), so only a check for file names may pass it."""
+    if not _CANDIDATE.search(command) and not (jq and re.search(r"\bjq\b", command)):
         return command
     try:
         segments = _parse_segments(command)
@@ -210,13 +227,13 @@ def mask_data_arguments(command: str) -> str:
             start = command.find(stage, position)
             if start < 0 or command[position:start].strip(BASH_SPACE + "|&;"):
                 return command
-            out += [command[position:start], _masked_stage(stage, segment.stages[index + 1:])]
+            out += [command[position:start], _masked_stage(stage, segment.stages[index + 1:], jq)]
             position = start + len(stage)
     return "".join(out) + command[position:]
 
 
-def mask_inert_text(command: str, heredocs: str = "sinks") -> str:
+def mask_inert_text(command: str, heredocs: str = "sinks", jq: bool = False) -> str:
     """COMMAND without the text it only carries. HEREDOCS is the
     mask_heredoc_bodies mode: "sinks", or "handoff" for a guard that must
     still see a script written with `cat > FILE` and run later."""
-    return mask_heredoc_bodies(mask_data_arguments(command), heredocs)
+    return mask_heredoc_bodies(mask_data_arguments(command, jq), heredocs)

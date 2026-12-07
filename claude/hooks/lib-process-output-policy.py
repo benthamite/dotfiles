@@ -23,6 +23,8 @@ RELEVANT = re.compile(r"(?<![\w-])(?:ps|pgrep)(?![\w-])|psutil|/proc/[^\s]+/(?:c
 # Programs that read a quoted heredoc as text. The last three are agent_guard's
 # HANDOFF_SINKS (lib/python/agent_guard/shell_text.py); keep them in step.
 DATA_READERS = {"cat", "tee", "sed", "grep", "rg", "copy-slack-draft", "kill-ring-put", "agent-send"}
+# Programs that cannot run the text a pipeline feeds them.
+PRINT_ONLY = {"cat", "head", "tail", "wc", "grep", "cut", "tr", "sort", "uniq", "column", "jq", "nl", "fold"}
 INTERPRETERS = {"node", "nodejs", "perl", "ruby", "awk", "osascript"}
 # Python modules that can neither start a process nor evaluate text. A program
 # importing only these, with no dynamic builtins, cannot run a string literal.
@@ -49,6 +51,23 @@ def fields(value):
     names = [part.partition("=")[0] for part in re.split(r"[,\s]+", value) if part]
     if not names or any(name not in FIELDS for name in names):
         raise Denied("ps must select only approved non-secret fields, such as pid,ppid,comm,etime")
+
+def literal_pids(base, arguments):
+    """ARGUMENTS with each variable that can only be a process ID replaced by
+    a literal.
+
+    The variable must be the whole, double-quoted value of `-p` (ps) or `-P`
+    (pgrep): unquoted, it could split into further options. `$$` and `$!` are
+    always numbers.
+    """
+    result = []
+    for index, word in enumerate(arguments):
+        previous = arguments[index - 1].text if index else ""
+        quoted = re.fullmatch(r'"\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\}|[0-9$!])"', word.raw)
+        if previous == ("-p" if base == "ps" else "-P") and (quoted or word.raw in {"$$", "$!"}):
+            word = TOKENS.Word("0", True, False, "0")
+        result.append(word)
+    return result
 
 def check_ps(arguments):
     selected = False
@@ -361,6 +380,22 @@ def project_python_names(source):
     return data.decode("utf-8")
 
 
+def python_source(words):
+    """Whether WORDS run Python on standard input, with no option that loads code."""
+    return (bool(words) and re.fullmatch(r"python[0-9.]*", Path(words[0].text).name) is not None
+            and re.fullmatch(r"(?:-[IBuEsS]+ )*(?:- )?", "".join(word.text + " " for word in words[1:])) is not None)
+
+def grouped(tokens):
+    """Whether TOKENS hold a group, loop, condition or `|&`, whose output may go
+    on to a program that the pipeline at hand does not show."""
+    tokens = list(tokens)
+    return any(token in {"(", ")", "{", "}", "&", ";;"} if isinstance(token, str)
+               else not token.quoted and token.text in TOKENS.CONTROL_WORDS for token in tokens)
+
+def only_printed(stages):
+    """Whether the later STAGES of a pipeline only print or count their input."""
+    return all(stage.words and stage.words[0].text in PRINT_ONLY and not stage.assignments for stage in stages)
+
 def classify(source, depth=0):
     if depth > 8: raise Denied("nested process inspection exceeds the classifier limit")
     # Deleting quotes exposes split names (p''s); treating them as separators
@@ -376,7 +411,15 @@ def classify(source, depth=0):
         if end is None: raise Denied("unclassified relevant heredoc")
         body = source[match.end():match.end() + end.start()]
         if "|" in source[:match.end()] and RELEVANT.search(body):
-            raise Denied("piped process-inspection heredoc cannot be classified")
+            # Python reads the heredoc, not the pipe; its own output must only be printed.
+            rest = source[match.start() + len(match[0].split("\n")[0].split(match[2], 1)[0]) + len(match[2]):match.end()]
+            rest = rest.removeprefix(match[1]).strip()
+            reader = unwrap(TOKENS._split_simple(TOKENS._tokenize(prefix))[-1][-1].words)
+            later = TOKENS._split_simple(TOKENS._tokenize("cat " + rest)) if rest else []
+            if not (match[1] and python_source(reader) and len(later) <= 1 and not re.search(r"[$`&;(){}\\]|\|$", rest)
+                    and not grouped(TOKENS._tokenize(prefix)) and not grouped(TOKENS._tokenize(source[match.end() + end.end():]))
+                    and all(only_printed(pipeline) for pipeline in later)):
+                raise Denied("piped process-inspection heredoc cannot be classified")
         # After a `#` the operator may be a comment, so the "body" may be shell.
         if "#" in prefix[prefix.rfind("\n") + 1:] and RELEVANT.search(body):
             raise Denied("process inspection after a possible comment cannot be classified")
@@ -385,8 +428,7 @@ def classify(source, depth=0):
         if base in SHELLS: classify(body, depth + 1)
         elif not match[1] or base not in DATA_READERS:
             inspected = body
-            if (match[1] and re.fullmatch(r"python[0-9.]*", base)
-                    and [word.text for word in head[1:]] in ([], ["-"])):
+            if match[1] and python_source(head):
                 inspected = project_python_names(body)
             if RELEVANT.search(inspected): raise Denied("process inspection inside interpreter source requires a directly checked shell command")
         source = prefix + "\n" + source[match.end() + end.end():]
@@ -402,7 +444,7 @@ def classify(source, depth=0):
             elif not isinstance(token, str) and token.raw.startswith("#"): comment = True
             if not comment: tokens.append(token)
         for pipeline in TOKENS._split_simple(tokens):
-            for simple in pipeline:
+            for position, simple in enumerate(pipeline):
                 try:
                     words = unwrap(simple.words)
                 except Denied:
@@ -414,7 +456,8 @@ def classify(source, depth=0):
                 if base in {"cat", "head", "tail", "less", "more", "od", "xxd", "strings", "grep", "rg", "sed", "awk"} and any(re.search(r"/proc/[^\s]+/(?:cmdline|environ)(?:$|/)", word.text) for word in arguments):
                     raise Denied("process command-line and environment files can expose credentials")
                 if base in {"ps", "pgrep"}:
-                    if any(word.expands or "\x00" in word.text for word in arguments): raise Denied("dynamic process-listing options cannot be classified")
+                    arguments = literal_pids(base, arguments)
+                    if any(word.expands or "\x00" in word.text for word in arguments): raise Denied('dynamic process-listing options cannot be classified; a variable is accepted only as a quoted process ID, as in ps -o pid,comm -p "$PID"')
                     (check_ps if base == "ps" else check_pgrep)([word.text for word in arguments])
                 elif base in SHELLS:
                     for index, word in enumerate(arguments):
@@ -426,7 +469,13 @@ def classify(source, depth=0):
                 elif base == "find" and any(word.text in {"-exec", "-execdir", "-ok", "-okdir"} for word in arguments) and relevant:
                     raise Denied("process inspection inside find execution cannot be classified")
                 elif base in INTERPRETERS or re.fullmatch(r"python[0-9.]*", base) or base in {"xargs", "watch"}:
-                    if any(RELEVANT.search(word.text) for word in arguments): raise Denied("process inspection inside interpreter or launcher source cannot be classified")
+                    texts = [word.text for word in arguments]
+                    # `python3 -c PROGRAM`: a variable may be called ps. Not inside
+                    # a substitution or before a pipe that could run the output.
+                    if (re.fullmatch(r"python[0-9.]*", base) and texts[:1] == ["-c"] and len(texts) > 1 and depth == 0 and not grouped(tokens)
+                            and not arguments[1].expands and "\x00" not in texts[1] and only_printed(pipeline[position + 1:])):
+                        texts[1] = project_python_names(texts[1])
+                    if any(RELEVANT.search(text) for text in texts): raise Denied("process inspection inside interpreter or launcher source cannot be classified")
     except TOKENS.Deny:
         if relevant: raise Denied("relevant process inspection could not be parsed") from None
 

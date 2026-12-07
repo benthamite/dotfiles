@@ -21,14 +21,17 @@ list has more than MAX_FILES entries:
   `rg --files`;
 - `for VAR in $(PRODUCER)` with the same producers.
 Lists are counted at check time (a file's lines, `git ls-files`'s output, a
-directory walk that stops at MAX_FILES + 1). A list the guard cannot resolve
+directory walk that stops at MAX_FILES + 1), after one `find -name` and
+any `head -N`. A list the guard cannot resolve
 statically is allowed: this catches accidents, not evasion. A single search
 process over a directory (`rg PATTERN DIR`) is left to search_root.
 """
 
 from __future__ import annotations
 
+import fnmatch
 import os
+import re
 import subprocess
 
 from ..codex_payload import _extract_substitutions, _split_segments, _tokenize
@@ -37,6 +40,7 @@ from ..shell_text import mask_heredoc_bodies
 from .search_root import _command_start, _home, _shell_contexts, resolve
 
 MAX_FILES = 500
+MAX_VISITED = 50_000
 EMACS_ENV = ("CLAUDE_BUFFER_NAME", "CODEX_BUFFER_NAME", "INSIDE_EMACS")
 # xargs commands that do not open the listed files.
 _HARMLESS = frozenset({"echo", "printf", "kill", "basename", "dirname"})
@@ -65,14 +69,39 @@ def _count_lines(path: str, cap: int) -> int:
     return count
 
 
-def _walk_count(root: str, cap: int) -> int:
-    count = 0
+def _walk_count(root: str, cap: int, pattern: str | None = None) -> int:
+    """Files under ROOT, counted up to CAP + 1; with PATTERN, only names that
+    match it. A tree of more than MAX_VISITED files counts as over the cap."""
+    count = visited = 0
     for _dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d != ".git"]
-        count += len(filenames)
+        visited += len(filenames)
+        names = filenames + dirnames if pattern else filenames
+        count += len(fnmatch.filter(names, pattern)) if pattern else len(filenames)
         if count > cap:
             break
+        if visited > MAX_VISITED:
+            return cap + 1
     return count
+
+
+def _name_filter(args: list[str]) -> str | None:
+    """The pattern of a `find` whose only test on names is one `-name`."""
+    if any(a in ("-o", "-or", "!", "-not", ",", "-iname") for a in args) or args.count("-name") != 1:
+        return None
+    position = args.index("-name") + 1
+    if position >= len(args) or "$" in args[position] or "__CODEX_SUB_" in args[position]:
+        return None
+    return args[position]
+
+
+def _head_limit(words: list[str]) -> int | None:
+    """N for a `head` that passes on at most N lines."""
+    pos = _command_start(words)
+    if pos >= len(words) or os.path.basename(words[pos]) != "head":
+        return None
+    match = re.fullmatch(r"(?:-n ?|-)([0-9]{1,9})", " ".join(words[pos + 1:]))
+    return int(match[1]) if match else (10 if pos + 1 == len(words) else None)
 
 
 def _git_count(args: list[str], cwd: str | None) -> int | None:
@@ -86,8 +115,19 @@ def _git_count(args: list[str], cwd: str | None) -> int | None:
     return out.count(b"\n") + out.count(b"\0")
 
 
-def _producer_count(words: list[str], cwd: str | None, home: str) -> tuple[int, str] | None:
-    """(file count, description) of a file-list producer, or None."""
+def _plain_lines(pipeline: list[list[str]]) -> bool:
+    """Whether PIPELINE, ending in xargs, passes one name per line from its
+    first stage on: no NUL separators, which `head` does not count, and no
+    earlier xargs, which can turn one name into many."""
+    words = [word for stage in pipeline for word in stage]
+    return (not any(word in ("-print0", "--print0", "-z", "-Z", "--null") or re.fullmatch(r"-[A-Za-z]*0[A-Za-z0-9]*", word)
+                    for word in words)
+            and sum(os.path.basename(word) == "xargs" for word in words) == 1)
+
+
+def _producer_count(words: list[str], cwd: str | None, home: str, narrow: bool = True) -> tuple[int, str] | None:
+    """(file count, description) of a file-list producer, or None. With NARROW,
+    `find -name` counts only the matching names."""
     pos = _command_start(words)
     if pos >= len(words):
         return None
@@ -116,12 +156,13 @@ def _producer_count(words: list[str], cwd: str | None, home: str) -> tuple[int, 
             operands = [a for a in args if not a.startswith("-")]
             roots = operands[1:] if tool in ("fd", "fdfind") else operands    # fd PATTERN PATH...
         roots = roots or ["."]
+        pattern = _name_filter(args) if narrow and tool in ("find", "gfind", "bfs") else None
         total = 0
         for root in roots:
             path = resolve(root, cwd, home)
             if not path or not os.path.isdir(path):
                 return None
-            total += _walk_count(path, MAX_FILES)
+            total += _walk_count(path, MAX_FILES, pattern)
         return total, f"`{tool}` over {', '.join(roots)}"
     return None
 
@@ -141,8 +182,13 @@ def _xargs_findings(segments, cwd, home) -> list[str]:
                     if path and os.path.isfile(path):
                         source = (_count_lines(path, MAX_FILES), f"a list read from {path}")
             if source is None and len(pipeline) > 1:
+                single = sum(os.path.basename(word) == "xargs" for stage in pipeline for word in stage) == 1
+                plain = _plain_lines(pipeline)
                 for upstream in pipeline[:-1]:
-                    source = _producer_count(upstream, cwd, home) or source
+                    source = _producer_count(upstream, cwd, home, single) or source
+                    limit = _head_limit(upstream) if plain else None
+                    if source and limit is not None:
+                        source = (min(source[0], limit), source[1])
             command = next((a for a in args if not a.startswith("-")), "echo")
             if source and source[0] > MAX_FILES and os.path.basename(command) not in _HARMLESS:
                 findings.append(REASON.format(count=f"more than {MAX_FILES}",

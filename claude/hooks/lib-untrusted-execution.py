@@ -276,14 +276,17 @@ def literal_assignments(tokens):
     Agents often write `F=/path/tool; "$F" args` or `D=/dir; cd "$D"`. Such
     a variable executable or cd target is classified as its literal value
     (`assigned_reference`). Grouping, background jobs, `||` and
-    shell control words can make the assignment conditional or scoped, so
-    those commands, and any word that could rebind a name (`read F`,
-    `export F=...`), leave every variable indirect.
+    shell control words can make an assignment conditional or scoped, so only
+    assignments before the first of them count. A second assignment anywhere,
+    or any word that could rebind a name (`read F`, `for F in`,
+    `export F=...`), leaves that variable indirect.
     """
-    if any(token in {"(", ")", "{", "}", "&", "||", ";;"} for token in tokens if isinstance(token, str)):
-        return {}
-    if any(not isinstance(token, str) and not token.quoted and token.text in TOKENS.CONTROL_WORDS
-           for token in tokens):
+    limit = next((index for index, token in enumerate(tokens)
+                  if (token in {"(", ")", "{", "}", "&", "||", ";;"} if isinstance(token, str)
+                      else not token.quoted and token.text in TOKENS.CONTROL_WORDS)), len(tokens))
+    # With control flow the classifier cannot tell which `cd` ran last, so a
+    # command that touches untrusted staging keeps every variable indirect.
+    if limit < len(tokens) and any(not isinstance(token, str) and "agent-untrusted" in token.text for token in tokens):
         return {}
     found, counts, mentioned = {}, {}, set()
     previous = None
@@ -299,7 +302,8 @@ def literal_assignments(tokens):
             standalone = ((previous is None or previous in (";", "\n"))
                           and (following is None or following in (";", "\n", "&&")))
             value = expanded_home(match.group(2))
-            if standalone and not re.search(r"[$`\x00]", value):
+            # A wrapper (`T=env; "$T" npx x`) would hide the program it runs.
+            if index < limit and standalone and not re.search(r"[$`\x00]", value) and Path(value).name not in WRAPPERS:
                 found[name] = value
         else:
             mentioned.add(token.text.partition("=")[0])

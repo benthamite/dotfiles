@@ -330,7 +330,8 @@ _NORMALIZE_RULES = (
 _GLOB_DATA_CONSUMERS = {name.decode() for name in _SINKS} | {
     "node", "nodejs", "deno", "bun", "ruby", "perl", "php", "osascript", "emacs", "emacsclient", "sqlite3",
     "psql", "mysql", "jq", "yq", "Rscript", "lua", "luajit", "swift", "julia", "awk", "gawk", "mawk", "sed",
-    "bc", "dc"}
+    "bc", "dc",
+    "py"}    # a project's wrapper around its own Python (bin/py)
 _GLOB_PREFIX_WORDS = {"do", "then", "else", "elif", "if", "while", "until", "{", "!", "time", "command",
                       "builtin", "exec", "nohup", "nice", "env", "sudo", "timeout"}
 _CASE_RULES = (
@@ -446,7 +447,9 @@ def _feeds_data(segment: str) -> bool:
         if (word in _GLOB_PREFIX_WORDS or word.startswith("-") or re.fullmatch(r"[0-9]+[smhd]?", word)
                 or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=\S*", word)):
             k += 1
-        elif re.search(r"(^|/)pyenv$", word) and words[k + 1:k + 2] == ["exec"]:
+        elif (re.search(r"(^|/)pyenv$", word) and words[k + 1:k + 2] == ["exec"]
+              or word == "uv" and words[k + 1:k + 2] == ["run"]
+              and re.fullmatch(r"python[0-9.]*", (words[k + 2:k + 3] or [""])[0])):
             k += 2
         else:
             program = word.rsplit("/", 1)[-1]

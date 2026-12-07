@@ -179,7 +179,7 @@ GRAPHQL_MUTATION_USES_AMBIENT_REPO = True
 # broker_secret_pipeline_repo
 # Matched against one shlex token, so a quoted item name may contain spaces.
 _REF = re.compile(r"op://.+")
-_ACCOUNTS = {"@epoch", "@personal", "@tlon"}
+_ACCOUNTS = {"@epoch", "@forethought", "@personal", "@tlon"}
 _NO_NEWLINE = {"--no-newline", "-n"}
 _PIPELINE_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
@@ -886,7 +886,8 @@ class _Guard:
                     targets |= found
                 for stage in segment.stages:
                     stage_words = _command_words(stage)
-                    if stage_words is None or stage_words[0] not in _CWD_PRESERVING:
+                    if stage_words is None or (stage_words[0] not in _CWD_PRESERVING
+                                               and not re.fullmatch(r"(?:\S*/)?bin/commit-own", stage_words[0])):
                         here = None
                         lost = (f"`{_brief(stage)}` ran before it, and the guard does not know that "
                                 f"`{stage_words[0] if stage_words else stage}` leaves the directory unchanged")

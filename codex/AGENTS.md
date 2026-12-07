@@ -45,13 +45,13 @@ For MCP server placement, inventory, and account-specific MCP notes, read `/User
 
 ## Service access tools
 
-For Gmail, Google Sheets/Calendar/Docs/Drive, Slack, Signal, Fireflies, Granola, GitHub, or Anna's Archive, use the local tool mapped in `/Users/pablostafforini/repos/dotfiles/claude/context/service-access.md` rather than ad-hoc API calls or browser automation. For Google account/auth details, read `/Users/pablostafforini/repos/dotfiles/claude/context/google-services.md`.
+For Gmail, Google Sheets/Calendar/Docs/Drive, Slack, WhatsApp, Telegram, Signal, Fireflies, Granola, GitHub, or Anna's Archive, use the local tool mapped in `/Users/pablostafforini/repos/dotfiles/claude/context/service-access.md` rather than ad-hoc API calls or browser automation. For Google account/auth details, read `/Users/pablostafforini/repos/dotfiles/claude/context/google-services.md`.
 
 ## Filesystem organization
 
 - Dotfiles source of truth: `~/repos/dotfiles/`; many home-directory paths are symlinks into it.
 - Active personal repositories: `~/repos/`; active Epoch repositories: `~/repos/epoch/`.
-- Every git repository lives under `~/repos/`, with its `.git` directory inside it. An organization's notes workspace is `~/repos/<org>-notes` (e.g. `epoch-notes`, `forethought-notes`, `fias-notes`). `~/My Drive/` holds only documents and data, never a repository, and Google-native files (`.gdoc`, `.gsheet`) stay there because moving one out trashes the document. Never create dependencies, builds, caches, virtual environments, or worktrees anywhere under the Drive sync root.
+- Every git repository lives under `~/repos/`, with its `.git` directory inside it, except the package clones Elpaca keeps in the Emacs profile (Protean's only checkout is one, linked from `~/.local/share/protean/src`). An organization's notes workspace is `~/repos/<org>-notes` (e.g. `epoch-notes`, `forethought-notes`, `fias-notes`). `~/My Drive/` holds only documents and data, never a repository, and Google-native files (`.gdoc`, `.gsheet`) stay there because moving one out trashes the document. Never create dependencies, builds, caches, virtual environments, or worktrees anywhere under the Drive sync root.
 - Drive folder names: lowercase for folders that tools read by path (`library-pdf`, `anki`, `tlon`, …; never rename these without updating every reference, including the shared `babel-refs` bibliography); sentence case (`Self-improvement`) for folders I browse. Retired material goes in `Archived` (`archive` holds org archive files).
 - All linked worktrees: `~/repos/.worktrees/<repo>/<name>`.
 - A repository whose files the phone needs reaches it through git, never through Drive: the phone keeps a clone (Termux) and both sides sync with GitHub (no instance at present).
@@ -62,6 +62,7 @@ For Gmail, Google Sheets/Calendar/Docs/Drive, Slack, Signal, Fireflies, Granola,
 - The shell is zsh: an unquoted `$var` does not split into words (use an array or `${=var}`), an unquoted glob with no match is an error (quote patterns, including `--include='*.el'`), and `"$VAR:x"` applies a modifier (write `"${VAR}:x"`).
 - Never name a variable `status` or `path`: zsh reserves the first and ties the second to `PATH`.
 - `log` is a zsh builtin and pyenv shadows `sample`: call `/usr/bin/log` and `/usr/bin/sample`. `sed`, `find`, `date` and `stat` are the BSD versions.
+- List processes without their arguments, which can hold secrets: `ps -axo pid,ppid,comm,etime`, or `pgrep -f PATTERN` for IDs. `ps aux`, `ps -o command` and `pgrep -fl` are denied.
 - Print JSON with `printf '%s'`, not `echo`, which interprets backslashes.
 - A pipeline returns the last command's status, so `tests | tail && git commit` commits on failing tests. Run the check unpiped, or send its output to a file.
 

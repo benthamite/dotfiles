@@ -1536,6 +1536,32 @@ save the file field, as the real operation does, without OCR or network."
        ;; A book's failure is in the ledger, not a `*Warnings*' popup.
        (should-not (funcall (plist-get fixture :warnings)))))))
 
+(ert-deftest ebib-extras-test-pdf-queue-crossref-leftover-is-not-attached ()
+  "A child entry repeating inherited fields fails before anything is installed."
+  (ebib-extras-test--with-pdf-queue
+   (lambda (fixture)
+     (let ((db (plist-get fixture :db))
+           (key ebib-extras-test--pdf-queue-key)
+           (selection (expand-file-name "selection.json" (plist-get fixture :attempt))))
+       (ebib-db-set-entry key (copy-tree '(("=type=" . "incollection")
+                                          ("title" . "{Synthetic   Book}")
+                                          ("crossref" . "{Editor1960Collection}")
+                                          ("date" . "{1960}")))
+                          db 'overwrite)
+       (ebib-extras--pdf-queue-write-json
+        selection
+        (let ((saved (ebib-extras--pdf-queue-read-json selection)))
+          (setf (alist-get 'type (alist-get 'identity saved)) "incollection")
+          saved))
+       (ebib-extras-pdf-queue-drain)
+       (let ((record (ebib-extras-test--pdf-queue-record (plist-get fixture :queue))))
+         (should (equal (alist-get 'status record) "attach-error"))
+         (should (string-match-p "inherited fields: date" (alist-get 'reason record))))
+       (should (equal (plist-get fixture :attached) '(attached)))
+       (should (file-exists-p (plist-get fixture :staged)))
+       (should-not (file-exists-p (expand-file-name "operation.json"
+                                                    (plist-get fixture :attempt))))))))
+
 (ert-deftest ebib-extras-test-pdf-queue-unsaved-bibliography-defers ()
   "Unsaved bibliography edits return the attempt to the queue untouched."
   (ebib-extras-test--with-pdf-queue

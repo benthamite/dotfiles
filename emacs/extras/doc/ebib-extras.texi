@@ -678,7 +678,7 @@ Creates @samp{claim.json} in the attempt exclusively and marks the ledger record
 @item
 Runs the bibliography preflight. Unsaved bibliography edits return the attempt to @samp{staged} and end the pass; the next drain retries.
 @item
-Checks the staged copy's SHA-256@comma{} compares the entry's key@comma{} type@comma{} title@comma{} edition@comma{} date@comma{} ISBN and language with the reviewed identity@comma{} and refuses an entry that already has a PDF@. An empty language is set to the reviewed one.
+Checks the staged copy's SHA-256@comma{} compares the entry's key@comma{} type@comma{} title@comma{} edition@comma{} date@comma{} ISBN and language with the reviewed identity@comma{} runs @code{ebib-extras-check-crossref} (which processing would otherwise run only after the PDF is installed)@comma{} and refuses an entry that already has a PDF@. An empty language is set to the reviewed one.
 @item
 Creates a noninteractive Ebib operation@comma{} records it in @samp{operation.json}@comma{} attaches the copy and processes the entry through that same operation@comma{} then polls until no callback is pending.
 @item

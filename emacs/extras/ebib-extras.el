@@ -2191,6 +2191,9 @@ bibliography is not ready for a noninteractive write."
         (progn (ebib-extras--pdf-queue-release key attempt) 'released)
       (ebib-extras--pdf-queue-check-staged staged staged-sha256)
       (ebib-extras--pdf-queue-check-identity key db (alist-get 'identity selection))
+      ;; Processing ends with this check; failing it after installation would
+      ;; leave an attached PDF recorded as an error.
+      (let ((ebib--cur-db db)) (ebib-extras-check-crossref key))
       (ebib-extras--pdf-queue-check-no-pdf key db)
       (ebib-extras--pdf-queue-ensure-language key db (alist-get 'language selection))
       (ebib-extras--pdf-queue-run-operation key attempt db staged staged-sha256)

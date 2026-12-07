@@ -245,8 +245,32 @@ IDENTIFIER = __import__("re").compile(r"^[A-Za-z .@_-]{1,23}$")
 NAME_PATH = __import__("re").compile(r"^[A-Za-z][A-Za-z._-]*([/:][A-Za-z._-]+)+$")
 
 
+def names_local_path(value: str) -> bool:
+    """Whether VALUE is the path of a file or folder that exists on this Mac.
+
+    2026-12-07: `op-clipboard-store` ran while the clipboard held the path of
+    the worktrees folder, and the index then denied every command naming it.
+    NAME_PATH did not apply: it wants a leading letter. Only an existing path
+    counts, because a base64 secret can also start with a slash.
+    """
+    v = value.strip()
+    if not v.startswith(("/", "~/")):
+        return False
+    try:
+        return os.path.lexists(os.path.expanduser(v))
+    except ValueError:  # an embedded NUL: not a path
+        return False
+
+
+def home_paths() -> list[str]:
+    """Paths up to three levels below the home directory, without Library."""
+    found = subprocess.run(["find", str(Path.home()), "-maxdepth", "3", "-not", "-path", "*/Library/*"],
+                           capture_output=True, text=True)
+    return found.stdout.splitlines()
+
+
 def plausible_secret(value: str) -> bool:
-    """Shape rule: email addresses, and digit-free values under 24 characters
+    """Shape rule: existing local paths, email addresses, and digit-free values under 24 characters
     made of letters, spaces and ``.@_-`` (usernames, names, domain names), are
     identifiers that fill ordinary output, not secrets worth masking.
 
@@ -255,7 +279,7 @@ def plausible_secret(value: str) -> bool:
     messages alone.
     """
     v = value.strip()
-    return not (EMAIL.match(v) or IDENTIFIER.match(v) or (len(v) <= 64 and NAME_PATH.match(v)))
+    return not (names_local_path(v) or EMAIL.match(v) or IDENTIFIER.match(v) or (len(v) <= 64 and NAME_PATH.match(v)))
 
 
 def build_entries(key: bytes, values: list[tuple[str, str]]) -> dict[str, list[list]]:
@@ -292,11 +316,11 @@ def write(entries: dict[str, list[list]], sources: dict[str, int], path: Path | 
 
 
 def prune(path: Path | None = None) -> int:
-    """Remove fingerprints of public identifiers from an existing index."""
+    """Remove fingerprints of public identifiers and home paths from an existing index."""
     path = path or index_path()
     key = read_key()
     data = json.loads(path.read_text())
-    doomed = {_fp(key, v) for p in public_strings() for v in variants(p) | {p}}
+    doomed = {_fp(key, v) for p in public_strings() | set(home_paths()) for v in variants(p) | {p}}
     removed = 0
     for prefix in list(data["entries"]):
         kept = [hit for hit in data["entries"][prefix] if hit[1] not in doomed]

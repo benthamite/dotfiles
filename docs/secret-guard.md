@@ -131,7 +131,9 @@ Tally: page/screenshot 11, command output 14, file read 3, **typed literal 0**.
 
 - **Known values:** `bin/secret-index refresh` (Pablo, Touch ID) fingerprints
   every concealed 1Password field, `.zshenv-secrets` and known credential
-  files; `op-clipboard-store` adds new secrets as it stores them. Commands and
+  files; `op-clipboard-store` adds new secrets as it stores them. Neither
+  accepts the path of an existing file or folder (2026-12-07: one was stored
+  and every command naming it was denied); `secret-index prune` removes one. Commands and
   file writes carrying one are denied; tool output carrying one is masked.
 - **Output, Claude:** every tool's result (Read, Grep, Bash, MCP, subagent tool
   calls...) is masked; fails closed.

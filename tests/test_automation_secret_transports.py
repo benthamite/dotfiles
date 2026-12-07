@@ -414,6 +414,13 @@ class ClipboardTests(OfflineCase):
                 self.assertEqual(self.invoke(broker)[0], 1)
                 self.assertIsNone(broker.stored)
 
+    def test_clipboard_holding_an_existing_path_never_writes(self):
+        # 2026-12-07: a folder's path was stored as a token and then indexed.
+        broker = FakeBroker()
+        broker.clipboard = str(ROOT / "claude/bin")
+        self.assertEqual(self.invoke(broker, "--prefix", "")[0], 1)
+        self.assertIsNone(broker.stored)
+
     def test_ambiguous_fields_and_attachments_fail_before_intake(self):
         for mutate in [lambda t: t["fields"].append(copy.deepcopy(t["fields"][0])), lambda t: t.update(files=[{"id": "attachment"}]), lambda t: t["fields"][0].update(section={"id": "nested"})]:
             broker = FakeBroker(True)

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,6 +79,33 @@ class SecretIndexTests(unittest.TestCase):
             with self.subTest(value=value[:6]):
                 self.assertEqual(si.build_entries(key, [(value, "t")]), {}, value[:6])
         self.assertTrue(si.build_entries(key, [(HEX, "t")]))
+
+    def test_existing_paths_are_never_indexed(self):
+        # 2026-12-07: the worktrees folder's path was stored from the clipboard
+        # and indexed, and every command naming that folder was denied.
+        key = os.urandom(32)
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(si.build_entries(key, [(folder, "t"), (folder + "\n", "t")]), {})
+            # A secret may start with a slash; only an existing path is exempt.
+            self.assertTrue(si.build_entries(key, [(folder + "/" + HEX, "t"), ("/" + HEX, "t")]))
+            with IndexEnv() as env:
+                cli = [sys.executable, "-B", str(ROOT / "bin/secret-index"), "add", "--label", "t"]
+                before = env.path.read_text()
+                refused = subprocess.run(cli, input=folder, capture_output=True, text=True, env=env.env)
+                self.assertEqual(refused.returncode, 1)
+                self.assertIn("existing file or folder", refused.stderr)
+                self.assertEqual(env.path.read_text(), before)
+
+    def test_prune_removes_home_paths_and_keeps_secrets(self):
+        with IndexEnv() as env, mock.patch.object(si, "home_paths", return_value=["/some/indexed/folder1"]), \
+                mock.patch.object(si, "public_strings", return_value=set()):
+            with mock.patch.object(si, "plausible_secret", return_value=True):
+                entries = si.build_entries(env.key, [(HEX, "hex"), ("/some/indexed/folder1", "path")])
+            si.write(entries, {}, env.path)
+            self.assertTrue(si.Index.load().find("cd /some/indexed/folder1/x"))
+            self.assertGreaterEqual(si.prune(), 1)
+            self.assertFalse(si.Index.load().find("cd /some/indexed/folder1/x"))
+            self.assertTrue(si.Index.load().find(HEX))
 
     def test_short_values_are_not_indexed(self):
         key = os.urandom(32)

@@ -15,6 +15,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib/python"))
+from secret_index import names_local_path  # noqa: E402
+
 
 TIMEOUT = 120
 ITEM_ID = re.compile(r"[a-z0-9]{26}")
@@ -200,6 +204,10 @@ def store(args):
                          "join it into one unbroken line and copy again", 1)
     if not secret.startswith(args.prefix):
         raise StoreError("clipboard content does not start with the expected prefix", 1)
+    # 2026-12-07: the clipboard still held a folder's path, which was stored as
+    # a token and indexed as a known secret.
+    if names_local_path(secret):
+        raise StoreError("clipboard holds the path of an existing file or folder, not a secret; copy the secret again", 1)
     secret_field["value"] = secret
     if existing_id:
         # Detect intervening edits, but do not claim a provider-side CAS/lock.

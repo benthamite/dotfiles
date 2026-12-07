@@ -106,6 +106,7 @@ import argparse
 import http.client
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -116,6 +117,9 @@ import urllib.request
 
 API = "https://slack.com/api"
 REQUEST_TIMEOUT = 30
+# Longest a search waits, in all, for Slack's rate limit to clear.
+RATE_LIMIT_WAIT = 120
+DEFAULT_RETRY_AFTER = 20
 _METHOD_RE = re.compile(r"[a-z][A-Za-z0-9_]*(?:\.[a-z][A-Za-z0-9_]*)+")
 # Slack error codes are bare identifiers; anything else is not echoed.
 _API_ERROR_RE = re.compile(r"[a-z][a-z_]{0,63}")
@@ -123,6 +127,14 @@ _API_ERROR_RE = re.compile(r"[a-z][a-z_]{0,63}")
 
 class _NoResponse(SystemExit):
     """No usable response arrived, so Slack may still have acted on the request."""
+
+
+class _RateLimited(_NoResponse):
+    """Slack answered HTTP 429; `retry_after` is the wait it asked for, in seconds."""
+
+    def __init__(self, code=1, retry_after=DEFAULT_RETRY_AFTER):
+        super().__init__(code)
+        self.retry_after = retry_after
 
 
 class ApiError(SystemExit):
@@ -179,7 +191,12 @@ def _open_authenticated(request):
         return opener.open(request, timeout=REQUEST_TIMEOUT)
     except urllib.error.HTTPError as error:
         status = error.code
+        retry_after = (error.headers.get("Retry-After") or "") if error.headers else ""
         error.close()
+        if status == 429:
+            sys.stderr.write("ERROR: Slack request failed with HTTP 429\n")
+            seconds = int(retry_after) if re.fullmatch(r"[0-9]{1,6}", retry_after) else DEFAULT_RETRY_AFTER
+            raise _RateLimited(1, seconds)
         _fail(f"Slack request failed with HTTP {status}", kind=_NoResponse)
     except (OSError, ValueError, http.client.HTTPException):
         _fail("Slack request failed before a response was received", kind=_NoResponse)
@@ -799,13 +816,33 @@ def resolve_users_in_response(out):
     return out
 
 
+def _call_when_allowed(method, **params):
+    """Make a read-only `call`, waiting out Slack's rate limit.
+
+    Several searches at once (a closeout checking its sources) reach the limit
+    within seconds. Only for reads: a write is never repeated.
+    """
+    waited = 0
+    while True:
+        try:
+            return call(method, **params)
+        except _RateLimited as limited:
+            # The extra seconds keep parallel searches from returning together.
+            delay = max(1, limited.retry_after) + random.uniform(0, 3)
+            if waited + delay > RATE_LIMIT_WAIT:
+                raise
+            sys.stderr.write(f"slack.py: rate limited; trying again in {delay:.0f} s\n")
+            time.sleep(delay)
+            waited += delay
+
+
 def cmd_search(args):
     for name in ("max", "page"):
         value = getattr(args, name)
         if type(value) is not int or not 1 <= value <= 100:
             _fail(f"Search --{name} must be an integer from 1 to 100")
-    out = call("search.messages", query=args.query, count=str(args.max),
-               page=str(args.page), sort=args.sort)
+    out = _call_when_allowed("search.messages", query=args.query, count=str(args.max),
+                             page=str(args.page), sort=args.sort)
     print(json.dumps(out, indent=2))
 
 

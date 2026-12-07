@@ -16,6 +16,14 @@
       "created_at": "2026-10-06T21:20:16.747614+00:00",
       "expires_at": "2026-10-07T01:20:16.747614+00:00",
       "body_sha256": "bb766418e5995d6b2ab7edac54a379f18331818e905c17f5cba5cb0f5c390348"
+    },
+    {
+      "command": "gh pr create --repo emacs-languagetool/flycheck-languagetool --base master --head benthamite:fix/release-response-outside-sentinel --title \"Do not nest the handlers of responses that end together\" --body-file /private/tmp/claude-501/s/500090412415/scratchpad/flycheck-languagetool-pr/body.md",
+      "account": "benthamite",
+      "authorization": "Pablo approved opening this upstream PR in a Claude Code session on 2026-12-06",
+      "created_at": "2026-12-07T01:09:35.336832+00:00",
+      "expires_at": "2026-12-07T05:09:35.336832+00:00",
+      "body_sha256": "59c05f6763d97e72f045bb9bf614ba943b950f2fba8b71b7cfc7dbb6f7a5fd95"
     }
   ]
 }

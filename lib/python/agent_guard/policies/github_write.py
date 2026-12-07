@@ -6,6 +6,9 @@ context. Read-only inspection stays allowed. A write needs one unambiguous
 target repository that matches agents/github-write-allowlist.txt (exact
 OWNER/REPO or OWNER/*), a repo declared in the committed automations
 registry, or a committed scoped grant (bin/github-operation-authorization).
+A push to Codeberg is judged the same way (2026-12-06), its target and its
+allowlist entries written codeberg.org/OWNER/REPO, so that neither host's
+entries authorize the other's repositories; pushes to other hosts are denied.
 Both lists are read from committed blobs, never the working tree, so a
 blocked agent cannot add its own target and retry (2026-08-31).
 
@@ -101,6 +104,9 @@ def _bash_ere(pattern: str) -> re.Pattern:
 _SHELL_C_QUOTE = (r"""((^|[[:space:];|&(])(bash|sh|zsh|dash|ksh)[[:space:]]+-[a-zA-Z]*c[a-zA-Z]*[[:space:]]+)['"]""",
                   r"\1", "g")
 _URLISH = re.compile(rf"github\.com[:/]([{_REPO_CHARS}]+/[{_REPO_CHARS}]+)(\.git)?")
+# A whole Codeberg remote URL; anything else on that host is not recognized.
+_CODEBERG_URL = re.compile(rf"(?:https://|ssh://git@|git@)codeberg\.org[:/]([{_REPO_CHARS}]+/[{_REPO_CHARS}]+?)(?:\.git)?/?")
+_CODEBERG_OWNER = "codeberg.org/"
 _REPO_FLAG = _bash_ere(rf"(^|[[:space:]])(--repo|-R)(=|[[:space:]]+)([{_REPO_CHARS}]+/[{_REPO_CHARS}]+)")
 _GH_REPO_QUOTES = (r"""GH_REPO=['"]([^'"]+)['"]""", r"GH_REPO=\1", "g")
 _GH_REPO_ENV = _bash_ere(rf"(^|[[:space:];|&])GH_REPO=([{_REPO_CHARS}]+/[{_REPO_CHARS}]+)(\Z|[[:space:]])")
@@ -200,6 +206,14 @@ def normalize_repo(value: str) -> str:
 def repo_from_urlish(text: str) -> str:
     match = _URLISH.search(text)
     return normalize_repo(match.group(1)) if match else ""
+
+
+def codeberg_repo(url: str) -> str:
+    """codeberg.org/OWNER/REPO for a Codeberg remote URL, else ""."""
+    match = _CODEBERG_URL.fullmatch(url)
+    if not match or {".", ".."} & set(match.group(1).split("/")):
+        return ""
+    return _CODEBERG_OWNER + _lower(match.group(1))
 
 
 def compound_shell_command(source: str) -> bool:
@@ -964,7 +978,15 @@ class _Guard:
             self.deny_if_compound()
             if ere.grep(_DRY_RUN, command, echo=True):
                 return Result.allow()
-            target = repo_from_urlish(command)
+            named = push_repository(scan) or ""
+            target = codeberg_repo(named) or repo_from_urlish(command)
+            if target and not (codeberg_repo(named) or repo_from_urlish(named)):
+                # The URL is not the pushed repository: a comment, or a `-c`
+                # setting. It must be allowed, but until 2026-12-06 it also
+                # stood in for the remote, so `git push foreign # OWN-URL` passed.
+                self.deny_around_publish_workflow([target])
+                self.require_allowed_repo("git push", target)
+                target = ""
             if target:
                 self.deny_around_publish_workflow([target])
             else:
@@ -983,7 +1005,7 @@ class _Guard:
                 if not targets:
                     self.deny("git push has no unambiguous repository target",
                               "The guard could not resolve the remote this push goes to (a remote name with no "
-                              "GitHub URL, or an unconfigured one). Name the target explicitly, e.g. "
+                              "GitHub or Codeberg URL, or an unconfigured one). Name the target explicitly, e.g. "
                               "git push https://github.com/OWNER/REPO.git HEAD:BRANCH.")
                 self.deny_around_publish_workflow(targets)
                 for target in targets[1:]:
@@ -1046,7 +1068,8 @@ class _Guard:
         """Deny a push to one of TARGETS from its own publish-only checkout by
         another route than the blocked push URL: the GitHub URL, which with
         --no-verify also skipped the pre-push hook, or a second remote
-        (2026-12-06). When the directory is unknown (compound() then judges the
+        (2026-12-06). Codeberg is never the publish workflow's destination, so
+        any push there from such a checkout is denied. When the directory is unknown (compound() then judges the
         push outside any repository), the dotfiles checkout stands in for it."""
         directory = self.push_directory()
         if directory is None or not self._git_text(["rev-parse", "--git-dir"], directory):
@@ -1059,7 +1082,8 @@ class _Guard:
             pushes = self._git_text(["remote", "get-url", "--push", "--all", remote], directory).split("\n")
             if any(url.startswith(_PUBLISH_ONLY_TRANSPORT) for url in pushes):
                 fetched = repo_from_urlish(self._git_text(["remote", "get-url", remote], directory))
-                if fetched and fetched in map(normalize_repo, targets):
+                if (fetched and fetched in map(normalize_repo, targets)) or any(
+                        target.startswith(_CODEBERG_OWNER) for target in targets):
                     self.deny_publish_only()
 
     def push_directory(self) -> str | None:
@@ -1074,11 +1098,11 @@ class _Guard:
         return None
 
     def push_remote_repos(self) -> list[str]:
-        """The GitHub repositories a push without a GitHub URL goes to, chosen as
+        """The repositories a push without a repository URL goes to, chosen as
         git chooses: the named remote, else the current branch's pushRemote,
         remote.pushDefault, the branch's remote, then origin; every push URL of
-        that remote. Empty when any of them is not a GitHub repository."""
-        repos = [repo_from_urlish(url) for url in self.push_urls()]
+        that remote. Empty when any of them is on neither GitHub nor Codeberg."""
+        repos = [codeberg_repo(url) or repo_from_urlish(url) for url in self.push_urls()]
         return repos if repos and all(repos) else []
 
     def push_urls(self) -> list[str]:

@@ -70,6 +70,11 @@ of two committed sources:
 2. the fixed committed Epoch automations registry, whose exact repository list
    is derived from project =:REPOS:= declarations.
 
+Pushes to Codeberg follow the same rule, with entries written
+=codeberg.org/OWNER/REPO= or =codeberg.org/OWNER/*=; a GitHub entry never
+authorizes a Codeberg repository of the same name, nor the reverse. Pushes to
+any other host are denied.
+
 The guard never trusts a working-tree edit or a caller-selected registry path.
 Hook decisions are allow or deny; they never ask for approval.
 

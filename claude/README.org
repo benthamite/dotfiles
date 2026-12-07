@@ -1863,7 +1863,10 @@ match makes the guard fall through silently rather than explicitly approving the
 write, including for pull-request merges, so the host's normal permission layer
 and the global user-authorization rule still apply. The guard reads the
 allowlist and the automations registry from the committed =HEAD= revision, so
-appending a target to the working tree and retrying confers nothing. The guard
+appending a target to the working tree and retrying confers nothing. A push to
+Codeberg is judged the same way, against entries written
+=codeberg.org/OWNER/REPO= (2026-12-06); before, every Codeberg push was denied
+as having no target. The guard
 implementation and hook registrations remain agent-editable; there is no
 separate self-edit guard.
 

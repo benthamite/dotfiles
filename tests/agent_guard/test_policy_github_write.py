@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -627,6 +628,84 @@ class PushParsingTests(RepositoryFixtures):
                              ("bin/dotfiles-publish publish", self.other)):
             with self.subTest(command=command):
                 self.assertEqual(self.decide(command, cwd).decision, "allow")
+
+
+class CodebergPushTests(RepositoryFixtures):
+    """Pushes to Codeberg, which no allowlist entry could authorize before 2026-12-06."""
+
+    OWN, UPSTREAM = "https://codeberg.org/benthamite/emacs-eat.git", "https://codeberg.org/akib/emacs-eat.git"
+
+    def setUp(self):
+        super().setUp()
+        self.allow("benthamite/*", "codeberg.org/benthamite/*")
+        self.clone = os.path.join(self.plain, "codeberg")
+        self.git("init", "-q", self.clone)
+        for name, url in (("origin", self.OWN), ("upstream", self.UPSTREAM)):
+            self.git("-C", self.clone, "remote", "add", name, url)
+        self.addCleanup(shutil.rmtree, self.clone)
+
+    def git(self, *arguments):
+        subprocess.run(["git", *arguments], check=True, env=dict(os.environ, **GIT_ENV))
+
+    def allow(self, *patterns):
+        patch = mock.patch.object(github_write, "_allowlist_patterns", lambda env: list(patterns))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_own_repositories_are_allowed(self):
+        for command in ("git push origin a b", "git push", f"git push {self.OWN} a:a", f"git push --repo={self.OWN}",
+                        "git push git@codeberg.org:Benthamite/emacs-eat.git a",
+                        "git push ssh://git@codeberg.org/benthamite/emacs-eat a"):
+            with self.subTest(command=command):
+                self.assertAllowed(command, cwd=self.clone)
+
+    def test_other_repositories_are_denied(self):
+        label = "git push targets non-allowlisted repo codeberg.org/akib/emacs-eat"
+        for command in ("git push upstream a", f"git push {self.UPSTREAM} a", f"git push --repo {self.UPSTREAM}",
+                        f"git push {self.UPSTREAM} a # https://github.com/benthamite/x"):
+            with self.subTest(command=command):
+                self.assertDenied(command, label, cwd=self.clone)
+
+    def test_a_url_elsewhere_in_the_command_does_not_stand_in_for_the_remote(self):
+        comment = "# https://github.com/benthamite/x"
+        self.assertDenied(f"git push upstream a {comment}",
+                          "git push targets non-allowlisted repo codeberg.org/akib/emacs-eat", cwd=self.clone)
+        self.assertDenied(f"git push origin a {comment}", f"git push targets non-allowlisted repo {FOREIGN}",
+                          cwd=self.foreign)
+        self.assertAllowed(f"git push origin a {comment}", cwd=self.clone)
+        # A URL set with -c still has to be allowed itself.
+        self.assertDenied(f"git -c remote.origin.pushurl=https://github.com/{FOREIGN} push origin a",
+                          f"git push targets non-allowlisted repo {FOREIGN}", cwd=self.allowed)
+
+    def test_lookalike_urls_are_not_codeberg(self):
+        for url in ("https://codeberg.org.evil.com/benthamite/x", "https://evil.com/codeberg.org/benthamite/x",
+                    "https://codeberg.org@evil.com/benthamite/x", "https://codeberg.org/benthamite/../akib/x",
+                    "https://codeberg.org/benthamite/..", "http://codeberg.org/benthamite/x"):
+            with self.subTest(url=url):
+                self.assertEqual(github_write.codeberg_repo(url), "")
+                self.assertDenied(f"git push {url} a", "git push has no unambiguous repository target", cwd=self.clone)
+
+    def test_hosts_do_not_share_entries(self):
+        self.allow("benthamite/*")
+        self.assertDenied("git push origin a", "git push targets non-allowlisted repo codeberg.org/benthamite/emacs-eat",
+                          cwd=self.clone)
+        self.allow("codeberg.org/benthamite/*")
+        self.assertDenied("git push https://github.com/benthamite/emacs-eat.git a",
+                          "git push targets non-allowlisted repo benthamite/emacs-eat", cwd=self.clone)
+
+    def test_every_push_url_counts(self):
+        for url in (self.OWN, self.UPSTREAM):
+            self.git("-C", self.clone, "remote", "set-url", "--add", "--push", "origin", url)
+        self.assertDenied("git push origin a", "git push targets non-allowlisted repo codeberg.org/akib/emacs-eat",
+                          cwd=self.clone)
+
+    def test_publish_only_repository_does_not_go_to_codeberg(self):
+        self.git("-C", self.clone, "remote", "add", "public", "https://github.com/benthamite/dotfiles.git")
+        self.git("-C", self.clone, "config", "remote.public.pushurl", "dotfiles-blocked::origin")
+        for command in ("git push origin a", f"git push --no-verify {self.OWN} a"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "git push in a repository that publishes only through its publish workflow",
+                                  cwd=self.clone)
 
 
 class HiddenCommandTests(RepositoryFixtures):

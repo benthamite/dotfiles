@@ -112,8 +112,9 @@ skills excluded.
 
 Global reusable skills live in paired =claude/skills/<name>/= and
 =codex/skills/<name>/= directories. Project-local pairs use
-=.claude/skills/<name>/= and =.codex/skills/<name>/=. The sync audit compares
-bodies and auxiliary files after removing tool-only frontmatter.
+=.claude/skills/<name>/= and =.codex/skills/<name>/=, at the repository root or
+in a subfolder such as =macos/=. The sync audit compares bodies and auxiliary
+files after removing tool-only frontmatter, wherever the pair lives.
 
 Archived skills live under =archive/=. Programmatic skills are explicitly
 invoked rather than exposed to every interactive session. Encrypted private

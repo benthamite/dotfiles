@@ -269,8 +269,47 @@ def relative_to_repo(path_text: str, cwd: Path, repo_root: Path) -> str:
         return ""
 
 
+@dataclass(frozen=True)
+class SubfolderSkill:
+    """A project-local skill whose .claude/.codex is below the repository root."""
+
+    project: str
+    side: str
+    skill_root: str
+    skill: str
+
+    @property
+    def path(self) -> str:
+        return f"{self.project}/{self.side}/{self.skill_root}/{self.skill}"
+
+    @property
+    def counterpart(self) -> str:
+        side = ".codex" if self.side == ".claude" else ".claude"
+        return f"{self.project}/{side}/{self.skill_root}/{self.skill}"
+
+
+def subfolder_skill_for_path(rel: str) -> SubfolderSkill | None:
+    """Return the subfolder skill holding ``rel``, e.g. macos/.claude/skills/NAME/..."""
+    parts = PurePosixPath(rel).parts
+    for index, part in enumerate(parts):
+        if part not in {".claude", ".codex"}:
+            continue
+        if (
+            index == 0
+            or len(parts) < index + 3
+            or parts[index + 1] not in {"skills", "programmatic-skills"}
+        ):
+            return None
+        return SubfolderSkill("/".join(parts[:index]), part, parts[index + 1], parts[index + 2])
+    return None
+
+
 def local_sync_path(rel: str) -> bool:
-    return Path(rel).name in {"CLAUDE.md", "AGENTS.md"} or rel.startswith((".claude/", ".codex/"))
+    return (
+        Path(rel).name in {"CLAUDE.md", "AGENTS.md"}
+        or rel.startswith((".claude/", ".codex/"))
+        or subfolder_skill_for_path(rel) is not None
+    )
 
 
 def global_sync_path(rel: str) -> bool:
@@ -452,6 +491,14 @@ def local_sync_message_for_path(rel: str, repo_root: Path) -> str:
             return ""
         counterpart = Path(rel).with_name("CLAUDE.md").as_posix()
         return f"Project-local {rel} changed; update {counterpart} in the same repo."
+    subfolder = subfolder_skill_for_path(rel)
+    if subfolder is not None:
+        if local_artifact_single_agent(repo_root, "skills"):
+            return ""
+        return (
+            f"Project-local {subfolder.path} changed; "
+            f"update {subfolder.counterpart} in the same repo."
+        )
     if rel.startswith(".claude/skills/"):
         if local_artifact_single_agent(repo_root, "skills"):
             return ""
@@ -1268,12 +1315,15 @@ def command_paths_and_commit_repos(
 
 
 def skip_runtime_path(path: str) -> bool:
+    subfolder = subfolder_skill_for_path(path)
+    if subfolder is not None:
+        path = path.removeprefix(f"{subfolder.project}/")
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in RUNTIME_PATTERNS)
 
 
 # The paired surfaces `guard_changed_paths` inspects in a repo that is not the
-# dotfiles root: paired instruction files at any depth, and the paired local
-# skill trees. Keep in step with that function's local branches.
+# dotfiles root: paired instruction files and paired local skill trees, both at
+# any depth. Keep in step with that function's local branches.
 LOCAL_GUARDED_SKILL_ROOTS = (".claude/skills/", ".codex/skills/")
 LOCAL_GUARDED_INSTRUCTION_NAMES = frozenset({"CLAUDE.md", "AGENTS.md"})
 
@@ -1284,7 +1334,10 @@ def local_guarded_path(path: str) -> bool:
         return False
     if Path(path).name in LOCAL_GUARDED_INSTRUCTION_NAMES:
         return True
-    return path.startswith(LOCAL_GUARDED_SKILL_ROOTS)
+    return (
+        path.startswith(LOCAL_GUARDED_SKILL_ROOTS)
+        or subfolder_skill_for_path(path) is not None
+    )
 
 
 @dataclass(frozen=True)
@@ -1934,7 +1987,7 @@ def is_skill_auxiliary_relative(rel: str) -> bool:
         return False
     if rel.startswith(("digests/", "last-run/", "vetted/")):
         return False
-    return "node_modules/" not in rel
+    return "node_modules/" not in rel and "__pycache__/" not in rel
 
 
 def candidate_skill_aux_files(
@@ -1967,10 +2020,12 @@ def candidate_local_skill_sync_problems(
     candidate_tree: CommitCandidateTree,
     skill: str,
     skill_root: str = "skills",
+    project: str = "",
 ) -> list[str]:
     problems: list[str] = []
-    claude_dir = f".claude/{skill_root}/{skill}"
-    codex_dir = f".codex/{skill_root}/{skill}"
+    prefix = f"{project}/" if project else ""
+    claude_dir = f"{prefix}.claude/{skill_root}/{skill}"
+    codex_dir = f"{prefix}.codex/{skill_root}/{skill}"
     claude_path = f"{claude_dir}/SKILL.md"
     codex_path = f"{codex_dir}/SKILL.md"
     claude_text = candidate_tree.read_regular_file(claude_path)
@@ -2308,6 +2363,48 @@ def relative_context_reference_problems(path: Path, label: str) -> list[str]:
 def add_nested_problems(problems: list[str], header: str, nested: list[str]) -> None:
     problems.append(header)
     problems.extend(f"  - {problem}" for problem in nested)
+
+
+def subfolder_skill_guard_problems(
+    repo_root: Path,
+    subfolder: SubfolderSkill,
+    paths: set[str],
+    changed: set[str],
+    candidate_tree: CommitCandidateTree | None = None,
+) -> list[str]:
+    """Check that a commit leaves both copies of a subfolder skill matching.
+
+    Only parity is checked: a subfolder skill has no documentation owner rule.
+    """
+    project_root = repo_root / subfolder.project
+    if candidate_tree is not None:
+        removed = not any(
+            candidate_tree.path_exists(f"{side}/SKILL.md")
+            for side in (subfolder.path, subfolder.counterpart)
+        )
+        drift = candidate_local_skill_sync_problems(
+            candidate_tree, subfolder.skill, subfolder.skill_root, subfolder.project
+        )
+    else:
+        removed = local_skill_removed(project_root, subfolder.skill, subfolder.skill_root)
+        drift = local_skill_sync_problems(
+            project_root, subfolder.skill, subfolder.skill_root
+        )
+    if removed or not drift:
+        return []
+    if has_changed_prefix(subfolder.counterpart, paths, changed):
+        header = (
+            f"Project-local {subfolder.path} and {subfolder.counterpart} are both "
+            "changed, but the paired skill still drifts:"
+        )
+    else:
+        header = (
+            f"Project-local {subfolder.path} changed without synchronized "
+            f"counterpart {subfolder.counterpart}:"
+        )
+    problems: list[str] = []
+    add_nested_problems(problems, header, drift)
+    return problems
 
 
 def guard_changed_paths(
@@ -2763,6 +2860,18 @@ def guard_changed_paths(
                     f"Project-local .codex/programmatic-skills/{skill} changed without synchronized counterpart {counterpart}:",
                     drift + doc_drift,
                 )
+        elif (subfolder := subfolder_skill_for_path(path)) is not None:
+            skill_key = f"{subfolder.project}/{subfolder.skill_root}/{subfolder.skill}"
+            if skill_key in processed_local_skills:
+                continue
+            processed_local_skills.add(skill_key)
+            if local_skills_single_agent:
+                continue
+            problems.extend(
+                subfolder_skill_guard_problems(
+                    repo_root, subfolder, paths, changed, candidate_tree
+                )
+            )
         elif path.startswith(".claude/hooks/"):
             hook = path.removeprefix(".claude/hooks/")
             if hook in processed_local_hooks:
@@ -3471,6 +3580,27 @@ def audit_topology(problems: list[str]) -> None:
         add_nested_problems(problems, "Dotfiles project instructions are not synchronized:", drift)
 
 
+def audit_subfolder_skill_pairs(problems: list[str]) -> None:
+    """Compare every skill pair kept in a subfolder, such as macos/.claude/skills."""
+    pairs = {
+        (found.project, found.skill_root, found.skill)
+        for path in git_lines(["ls-files"], ROOT)
+        if not global_sync_path(path)
+        and (found := subfolder_skill_for_path(path)) is not None
+    }
+    for project, skill_root, skill in sorted(pairs):
+        project_root = ROOT / project
+        if local_skill_removed(project_root, skill, skill_root):
+            continue
+        drift = local_skill_sync_problems(project_root, skill, skill_root)
+        if drift:
+            add_nested_problems(
+                problems,
+                f"Subfolder skill pair is not synchronized: {project}: {skill}",
+                drift,
+            )
+
+
 def audit_known_project_instruction_pairs(problems: list[str]) -> None:
     for root in KNOWN_PROJECT_INSTRUCTION_ROOTS:
         if not root.exists():
@@ -3510,13 +3640,8 @@ def skill_aux_files(skill_dir: Path) -> dict[str, Path]:
         if not path.is_file():
             continue
         rel = path.relative_to(skill_dir).as_posix()
-        if rel == "SKILL.md" or path.name == ".DS_Store":
-            continue
-        if rel.startswith(("digests/", "last-run/", "vetted/")):
-            continue
-        if "node_modules/" in rel:
-            continue
-        files[rel] = path
+        if is_skill_auxiliary_relative(rel):
+            files[rel] = path
     return files
 
 
@@ -4506,6 +4631,7 @@ def audit_problems(*, include_documentation: bool = True) -> list[str]:
     private_manifest = load_private_manifest()
     audit_tracked_pair_deletions(problems, manifest=manifest)
     audit_topology(problems)
+    audit_subfolder_skill_pairs(problems)
     audit_known_project_instruction_pairs(problems)
     audit_instructions(problems, manifest)
     audit_skills(problems, manifest, private_manifest)

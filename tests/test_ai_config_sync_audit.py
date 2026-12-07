@@ -1525,6 +1525,63 @@ for name in subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode(
             "\n".join(guard(lockfiles | {".codex/skills/example/SKILL.md"})),
         )
 
+    def subfolder_guard(self, repo: Path, changed: set[str], candidate: bool) -> list[str]:
+        problems: list[str] = []
+        tree = (
+            self.module.CommitCandidateTree(repo, frozenset(changed), False)
+            if candidate
+            else None
+        )
+        self.module.guard_changed_paths(
+            repo, changed, changed, changed, problems, False, {}, {}, {}, {},
+            candidate_tree=tree,
+        )
+        return problems
+
+    def test_guard_compares_skill_pairs_in_subfolders_at_any_depth(self):
+        for project in ("macos", "projects/deep"):
+            for skill_root in ("skills", "programmatic-skills"):
+                pair = [
+                    f"{project}/{side}/{skill_root}/example/SKILL.md"
+                    for side in (".claude", ".codex")
+                ]
+                for edited, other in (pair, pair[::-1]):
+                    for candidate in (False, True):
+                        with self.subTest(edited=edited, candidate=candidate):
+                            repo = self.make_repo(pair)
+                            self.write_file(repo, edited, "new\n")
+                            problems = self.subfolder_guard(repo, {edited}, candidate)
+                            self.assertIn(
+                                "without synchronized counterpart "
+                                + other.removesuffix("/SKILL.md"),
+                                "\n".join(problems),
+                            )
+                            self.write_file(repo, other, "new\n")
+                            self.assertEqual(
+                                [], self.subfolder_guard(repo, set(pair), candidate)
+                            )
+
+    def test_guard_allows_removing_both_copies_of_a_subfolder_skill(self):
+        pair = {f"macos/{side}/skills/example/SKILL.md" for side in (".claude", ".codex")}
+        repo = self.make_repo(sorted(pair))
+        for path in pair:
+            (repo / path).unlink()
+        for candidate in (False, True):
+            with self.subTest(candidate=candidate):
+                self.assertEqual([], self.subfolder_guard(repo, pair, candidate))
+
+    def test_audit_compares_subfolder_skill_pairs_and_ignores_bytecode(self):
+        pair = [f"macos/{side}/skills/example/SKILL.md" for side in (".claude", ".codex")]
+        repo = self.make_repo(pair)
+        self.write_file(repo, "macos/.claude/skills/example/__pycache__/x.pyc")
+        problems: list[str] = []
+        with mock.patch.object(self.module, "ROOT", repo):
+            self.module.audit_subfolder_skill_pairs(problems)
+            self.assertEqual([], problems)
+            self.write_file(repo, pair[0], "new\n")
+            self.module.audit_subfolder_skill_pairs(problems)
+        self.assertIn("macos: example", problems[0])
+
     def test_dependency_lockfile_names_match_the_readme_gates(self):
         """The README commit gates and this guard exempt the same lockfiles."""
         library = DOTFILES / "claude/hooks/lib-dependency-lockfiles.sh"

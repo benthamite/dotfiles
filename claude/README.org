@@ -1924,6 +1924,9 @@ statuses such as =claude-only= or =codex-only= suppress counterpart reminders
 for that artifact type only; unrelated hook reminders still apply. Missing,
 unreadable or malformed manifests, including invalid text encoding, retain the
 default pairing reminders. These are advisory messages, not commit approval.
+Skills in a subfolder's own =.claude/= and =.codex/= (=macos/=, =agents/=) get
+the same reminders, and a commit that leaves the two copies different is
+blocked, in any repository and at any depth.
 
 * Verification
 

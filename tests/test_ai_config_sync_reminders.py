@@ -15,7 +15,7 @@ HELPER = DOTFILES / "bin" / "ai-config-sync"
 TEMP_PARENT = "/private/tmp" if sys.platform == "darwin" else "/tmp"
 MODES = ("remind-claude", "remind-codex")
 INSTRUCTIONS = ("CLAUDE.md", "projects/example/AGENTS.md")
-SKILLS = (".claude/skills/example/SKILL.md", ".codex/skills/example/SKILL.md")
+SKILLS = (".claude/skills/example/SKILL.md", ".codex/skills/example/SKILL.md", "sub/.claude/skills/example/SKILL.md", "sub/.codex/skills/example/SKILL.md")
 ENV = {
     "PATH": "/usr/bin:/bin",
     "LC_ALL": "C",

@@ -1461,11 +1461,12 @@
 		   :protocol https :inherit t :depth treeless :ref
 		   "19a51770f24eaa7b538c7be6a8a5c25d154b641f"))
  (jinx :source "elpaca-menu-lock-file" :recipe
-       (:package "jinx" :repo "minad/jinx" :files
+       (:package "jinx" :repo "benthamite/jinx" :files
 		 (:defaults "jinx-mod.c" "emacs-module.h") :fetcher github
-		 :source "elpaca-menu-lock-file" :id jinx :type git :protocol
-		 https :inherit t :depth treeless :ref
-		 "deacd6770efec5d9f98fc74df781fc0836124d79"))
+		 :source "elpaca-menu-lock-file" :id jinx :host github :branch
+		 "fix-stale-window-end" :type git :protocol https
+		 :inherit t :depth treeless :ref
+		 "9c77c6bbe875547d1b52d90eba3bbf39b380f3ee"))
  (jinx-extras :source "elpaca-menu-lock-file" :recipe
 	      (:host github :repo "benthamite/dotfiles" :files
 		     ("emacs/extras/jinx-extras.el"

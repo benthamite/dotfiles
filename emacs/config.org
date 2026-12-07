@@ -7110,6 +7110,9 @@ CLOCK: [2021-04-07 Wed 12:42]--[2021-04-07 Wed 13:09] =>  0:27
 
 #+begin_src emacs-lisp :tangle (init-tangle-conditionally)
 (use-package jinx
+  :ensure (:host github
+                 :repo "benthamite/jinx"
+                 :branch "fix-stale-window-end") ; awaiting PR merge: https://github.com/minad/jinx/pull/282
   :after faces-extras
   :custom
   (jinx-languages "en")

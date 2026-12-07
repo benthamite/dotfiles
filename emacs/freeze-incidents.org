@@ -137,6 +137,11 @@ the "Already tried" list in place.
   so it calls old or half-updated functions. Proposed:
   =elpaca-extras-reload= holds the package's after-load forms until every
   file has loaded. Pending Pablo's decision.
+- Those rerun blocks are the configuration read at startup (2026-12-05
+  17:27): reloading Org reran =use-package protean= (=:after org=) with
+  its 27 Nov =:custom= and reset Protean's board options. A reload now
+  undoes every change such a block makes to a user option (=d981e6952=);
+  the hooks it adds and modes it turns on are still rerun.
 - Org LaTeX previews fail in this configuration (2026-12-05 17:20): the
   preview process (=dvisvgm=, plain =latex=) does not match the compiler
   (=lualatex=, which brings in =fontspec=). Fixed locally in Org itself

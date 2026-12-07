@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Give an agent its own worktree of dotfiles, and land it on master when done.
+
+Agents change ~/repos/dotfiles only in a linked worktree of their own, so
+concurrent sessions cannot overwrite or sweep each other's edits; a merge
+surfaces a conflict instead (approved by Pablo, 2026-12-07). The agent guard
+(lib/python/agent_guard/policies/dotfiles_main_checkout.py) refuses agent
+edits to the main checkout and names this script.
+
+  dotfiles-worktree start NAME
+      Create ~/repos/.worktrees/dotfiles/NAME on a new branch NAME from
+      master, or reuse it if it exists. Prints the worktree's path last.
+  dotfiles-worktree finish NAME
+      Land branch NAME on master: rebase it onto master in the worktree,
+      then fast-forward master in the main checkout, which runs the main
+      checkout's post-merge hook (the Elpaca mirror sync and extras
+      rebuild), exactly as a commit there does. Then remove the worktree
+      and the branch. Refuses, changing nothing, when the worktree has
+      uncommitted changes, the rebase conflicts, or the fast-forward would
+      touch a file with uncommitted changes in the main checkout (another
+      session's work). Never stashes, never forces, never pushes.
+
+Exit status: 0 done, 1 refused or failed, 2 usage error.
+
+The worktree's git-crypt key is linked to the main checkout's
+(.git/worktrees/NAME/git-crypt -> ../../git-crypt): git-crypt looks for its
+key in the worktree's own git directory, and without it the checkout of an
+encrypted file fails.
+
+DOTFILES_WORKTREE_MAIN and DOTFILES_WORKTREE_ROOT override the main checkout
+and the worktrees folder, for tests.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+MAIN = Path(os.environ.get("DOTFILES_WORKTREE_MAIN") or HOME / "repos" / "dotfiles")
+ROOT = Path(os.environ.get("DOTFILES_WORKTREE_ROOT") or HOME / "repos" / ".worktrees" / "dotfiles")
+LIVE_MAIN = HOME / "repos" / "dotfiles"
+ATTEMPTS = 3
+
+
+class Refused(Exception):
+    pass
+
+
+def say(message: str) -> None:
+    print(message, file=sys.stderr)
+
+
+def git(directory: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    result = subprocess.run(["git", "-C", str(directory), *args], text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if check and result.returncode != 0:
+        raise Refused(f"git {' '.join(args)} failed in {directory}:\n{result.stderr.strip()}")
+    return result
+
+
+def out(directory: Path, *args: str) -> str:
+    return git(directory, *args).stdout.strip()
+
+
+def valid_name(name: str) -> bool:
+    return (re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name) is not None and not name.endswith((".", ".lock"))
+            and ".." not in name and name not in ("master", "main", "HEAD"))
+
+
+def target_branch() -> str:
+    """The branch checked out in the main checkout: what a change lands on."""
+    result = git(MAIN, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
+    if result.returncode != 0:
+        raise Refused(f"The main checkout {MAIN} is not on a branch (detached HEAD); nothing to land on.")
+    return result.stdout.strip()
+
+
+def common_dir(directory: Path) -> Path:
+    return Path(out(directory, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+
+
+def worktree_branch(path: Path) -> str | None:
+    result = git(path, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def check_ours(path: Path, name: str) -> None:
+    """Refuse unless PATH is a worktree of the main checkout on branch NAME."""
+    if not (path / ".git").exists():
+        raise Refused(f"{path} exists but is not a git worktree; move it aside or pick another NAME.")
+    if common_dir(path) != common_dir(MAIN):
+        raise Refused(f"{path} is a checkout of another repository; pick another NAME.")
+    branch = worktree_branch(path)
+    if branch != name:
+        raise Refused(f"{path} is on {branch or 'a detached HEAD'}, not on branch {name}; fix it by hand.")
+
+
+def branch_exists(name: str) -> bool:
+    return git(MAIN, "show-ref", "--verify", "--quiet", f"refs/heads/{name}", check=False).returncode == 0
+
+
+def link_git_crypt(path: Path) -> None:
+    key_dir = common_dir(MAIN) / "git-crypt"
+    if not key_dir.is_dir():
+        return
+    link = Path(out(path, "rev-parse", "--absolute-git-dir")) / "git-crypt"
+    if not link.exists() and not link.is_symlink():
+        link.symlink_to(Path("..") / ".." / "git-crypt")
+
+
+def start(name: str) -> int:
+    path = ROOT / name
+    if path.exists():
+        check_ours(path, name)
+        say(f"Reusing worktree {path} (branch {name}).")
+        print(path)
+        return 0
+    target = target_branch()
+    ROOT.mkdir(parents=True, exist_ok=True)
+    if branch_exists(name):
+        say(f"Branch {name} exists; attaching a new worktree to it.")
+        git(MAIN, "worktree", "add", "--no-checkout", str(path), name)
+    else:
+        git(MAIN, "worktree", "add", "--no-checkout", "-b", name, str(path), target)
+    link_git_crypt(path)
+    # --no-checkout above, then this: the files are written only once the
+    # git-crypt key is reachable from the worktree.
+    git(path, "reset", "--hard", "--quiet")
+    say(f"Created worktree {path} on branch {name} from {target}. Edit and commit there; "
+        f"land it with: dotfiles-worktree finish {name}")
+    print(path)
+    return 0
+
+
+def dirty_paths(path: Path) -> list[str]:
+    """Paths with uncommitted changes (staged, unstaged or untracked and not ignored)."""
+    raw = git(path, "status", "--porcelain=v1", "-z", "--untracked-files=all").stdout
+    entries = raw.split("\0")
+    found, i = [], 0
+    while i < len(entries):
+        entry = entries[i]
+        if not entry:
+            i += 1
+            continue
+        found.append(entry[3:])
+        if entry[0] in "RC":
+            found.append(entries[i + 1])                # the rename's source
+            i += 1
+        i += 1
+    return found
+
+
+@contextlib.contextmanager
+def landing_lock():
+    """One finish at a time, so two sessions cannot interleave rebase and fast-forward."""
+    with open(common_dir(MAIN) / "dotfiles-worktree.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def rebase(path: Path, target: str) -> None:
+    result = git(path, "rebase", "--quiet", target, check=False)
+    if result.returncode == 0:
+        return
+    conflicted = git(path, "diff", "--name-only", "--diff-filter=U", check=False).stdout.split()
+    git(path, "rebase", "--abort", check=False)
+    files = "\n".join(f"  {name}" for name in conflicted) or result.stderr.strip()
+    raise Refused(f"Rebasing onto {target} conflicts; nothing changed (the rebase was aborted):\n{files}\n"
+                  f"Resolve it in the worktree: git -C {path} rebase {target}, fix the files, "
+                  "git rebase --continue; then run finish again.")
+
+
+def land(path: Path, name: str, target: str) -> tuple[str, str]:
+    """Rebase NAME onto TARGET and fast-forward TARGET to it in the main
+    checkout. Returns (old, new) TARGET heads."""
+    for attempt in range(1, ATTEMPTS + 1):
+        rebase(path, target)
+        old = out(MAIN, "rev-parse", target)
+        new = out(path, "rev-parse", "HEAD")
+        if old == new:
+            return old, new
+        changed = set(out(MAIN, "diff", "--name-only", "--no-renames", "-z", old, new).split("\0")) - {""}
+        clash = sorted(changed & set(dirty_paths(MAIN)))
+        if clash:
+            files = "\n".join(f"  {name}" for name in clash)
+            raise Refused(f"Not landed: these files have uncommitted changes in the main checkout {MAIN}, "
+                          f"probably another session's work, and landing would change them:\n{files}\n"
+                          "Wait until they are committed and run finish again; do not stash or discard them.")
+        merge = git(MAIN, "merge", "--ff-only", "--quiet", name, check=False)
+        if merge.returncode == 0:
+            return old, new
+        if out(MAIN, "rev-parse", target) == old:
+            raise Refused(f"git merge --ff-only {name} failed in {MAIN}; nothing changed:\n{merge.stderr.strip()}")
+        say(f"{target} moved while landing (attempt {attempt}); rebasing again.")
+    raise Refused(f"{target} kept moving; nothing landed. Run finish again.")
+
+
+def mirror_note(new: str) -> str | None:
+    """Whether the Elpaca mirror of the live checkout reached NEW (the post-merge hook syncs it)."""
+    if MAIN.resolve() != LIVE_MAIN.resolve():
+        return None
+    try:
+        profile = (HOME / ".config" / "emacs-profiles" / ".current-profile").read_text().strip()
+    except OSError:
+        return "Could not read the active Emacs profile; the Elpaca mirror was not checked."
+    for kind in ("sources", "repos"):
+        mirror = HOME / ".config" / "emacs-profiles" / profile / "elpaca" / kind / "dotfiles"
+        if (mirror / ".git").exists():
+            head = git(mirror, "rev-parse", "HEAD", check=False).stdout.strip()
+            if head == new:
+                return f"Elpaca mirror {mirror} is at {new[:12]}."
+            return (f"WARNING: the Elpaca mirror {mirror} is at {head[:12] or 'nothing'}, not {new[:12]}: the "
+                    f"post-merge hook did not sync it. Realign it with {common_dir(MAIN) / 'hooks/sync-elpaca-clone.sh'} "
+                    f"run in {MAIN}.")
+    return None
+
+
+def record_elisp_debts(old: str, new: str) -> None:
+    """Re-attach the session's Elisp verification debts to the landed commits.
+
+    elisp-evidence's post-commit hook recorded them against the worktree's
+    commits, which this script then removes; recorded again against master,
+    the Stop hook keeps asking for the live check the landing now allows."""
+    if not (os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")):
+        return
+    tool = MAIN / "claude" / "bin" / "elisp-evidence"
+    if tool.is_file():
+        subprocess.run([str(tool), "landed", old, new], cwd=MAIN, check=False)
+
+
+def notes(old: str, new: str) -> list[str]:
+    changed = out(MAIN, "diff", "--name-only", old, new).splitlines()
+    lines = []
+    if "emacs/config.org" in changed:
+        lines.append("emacs/config.org changed: tangle it now (dotfiles-context skill, "
+                     "`init-build-profile`); landing does not tangle.")
+    extras = [p for p in changed if re.fullmatch(r"emacs/extras/[^/]+\.el", p)]
+    if extras:
+        lines.append("Extras changed: the post-merge hook started their rebuild; verify them live with "
+                     "claude/bin/elisp-live-verify.")
+    return lines
+
+
+def finish(name: str) -> int:
+    path = ROOT / name
+    if not path.exists():
+        raise Refused(f"No worktree {path}. Start one with: dotfiles-worktree start {name}")
+    check_ours(path, name)
+    dirty = dirty_paths(path)
+    if dirty:
+        files = "\n".join(f"  {p}" for p in dirty[:20])
+        raise Refused(f"The worktree {path} has uncommitted changes; commit or discard them first:\n{files}")
+    target = target_branch()
+    with landing_lock():
+        old, new = land(path, name, target)
+    if old == new:
+        say(f"Branch {name} has nothing that {target} lacks.")
+    else:
+        count = out(MAIN, "rev-list", "--count", f"{old}..{new}")
+        say(f"Landed {count} commit(s) of {name} on {target}: {old[:12]}..{new[:12]}.")
+        record_elisp_debts(old, new)
+        for line in filter(None, [mirror_note(new), *notes(old, new)]):
+            say(line)
+    removed = git(MAIN, "worktree", "remove", str(path), check=False)
+    if removed.returncode != 0:
+        say(f"Left the worktree {path} in place: {removed.stderr.strip()}")
+        return 0
+    deleted = git(MAIN, "branch", "--delete", "--quiet", name, check=False)
+    if deleted.returncode != 0:
+        say(f"Left branch {name}: {deleted.stderr.strip()}")
+    else:
+        say(f"Removed the worktree {path} and branch {name}.")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if argv in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+    if len(argv) != 2 or argv[0] not in ("start", "finish"):
+        say(__doc__.strip())
+        return 2
+    command, name = argv
+    if not valid_name(name):
+        say(f"Invalid NAME {name!r}: use letters, digits, '.', '_' and '-' (a short slug for the task).")
+        return 2
+    try:
+        return start(name) if command == "start" else finish(name)
+    except Refused as refusal:
+        say(f"dotfiles-worktree {command}: {refusal}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -22,7 +22,7 @@ Mechanical conditions never reach a session or Pablo: a retry, a wait for the ne
 By where the job runs, never a new one per project:
 
 - **launchd jobs on the Mac**: the personal responder, `com.stafforini.launchd-responder` (`~/repos/launchd/README.md`, "Self-Healing Responder").
-- **Forethought's GitHub workflows**: the ph-ps watchdog (`~/repos/forethought/ph-ps/infra/watchdog/README.md`), shared with Peter; changes to it are proposals to him.
+- **Forethought's GitHub workflows**: the ph-ps watchdog (`~/repos/forethought/ph-ps/infra/watchdog/README.md`), shared with Peter. We change it ourselves in ph-ps like any other code, without proposing it to him first (Pablo, 2026-12-07); check its recent commits before changing it, so as not to collide with his work.
 - **Epoch's automations**: Epoch's alert-responder.
 - **Pablo's personal GitHub workflows**: none yet (TODO); until one exists their failures only alert, through `alerting.md`.
 
@@ -60,7 +60,7 @@ Not built: a network policy per job and a trusted probe that reruns the failing 
 ## Instances
 
 - Personal responder: meets 1 in part (confined sessions; no network, no rerun probe), 2, 3 (a decision email; approval by command, no reply path), 4 and 5, and most of 6. Since 2026-12-06 it handles 38 of 51 jobs, 10 of them for diagnosis only; 13 carry a dated opt-out with its specific reason (TangoDB's six until session copies can be sparse; `home`, which tracks private notes; jobs with no repository of their own). Not yet (TODO; `~/repos/launchd/plans/2026-12-05-responder-covers-every-job.md`): those 13, the network policy and rerun probe, grouping of simultaneous failures.
-- ph-ps watchdog (audited from its code on 2026-12-05): meets 1 and 5, and most of 4 (`scripts/check-automations` fails a push that adds an unregistered workflow). Gaps (TODO, proposal to Peter drafted in `~/repos/launchd/plans/2026-12-05-peter-watchdog-proposal.md`, not sent): 2, "Verified" is not tied to the fix commit, which is stored and never compared; 3, a needs-human reply is free text and only `retry` and `close` are accepted; 6, only an exhausted Anthropic spend limit is grouped; 4, cancelled runs open no incident and reconcile looks back one day. It does some things better than the reference, worth adopting elsewhere: per-workflow rules for which success covers a failure, coverage enforced before merge, a session that never holds a write token.
+- ph-ps watchdog (audited from its code on 2026-12-05): meets 1 and 5, and most of 4 (`scripts/check-automations` fails a push that adds an unregistered workflow). Gaps (TODO, being fixed in ph-ps from 2026-12-07; the analysis is in `~/repos/launchd/plans/2026-12-05-peter-watchdog-proposal.md`, which is no longer to be sent): 2, "Verified" is not tied to the fix commit, which is stored and never compared; 3, a needs-human reply is free text and only `retry` and `close` are accepted; 6, only an exhausted Anthropic spend limit is grouped; 4, cancelled runs open no incident and reconcile looks back one day. It does some things better than the reference, worth adopting elsewhere: per-workflow rules for which success covers a failure, coverage enforced before merge, a session that never holds a write token.
 - Epoch's alert-responder: the reference.
 - Personal GitHub workflows (The Hinge's daily issue, stafforini.com's filing watcher): alert only (TODO).
 - To move to GitHub (TODO): the seven jobs marked A in the placement table.

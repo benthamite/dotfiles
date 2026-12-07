@@ -222,6 +222,13 @@ class AgentSkillTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "registry.*incomplete"):
             self.roots("claude")
 
+    def test_builtin_claude_plugins_need_no_registry_entry(self):
+        skill = self.skill(self.claude_home / "skills", "local")
+        self.registry({}, enabled={"cc-plugin-sample@builtin": True})
+        self.assertIn(skill.parents[1].resolve(), [root.path.resolve() for root in self.roots("claude")])
+        (self.claude_home / "plugins/installed_plugins.json").unlink()
+        self.roots("claude")
+
     def test_absent_or_disabled_claude_plugins_do_not_require_registry(self):
         self.assertEqual([], self.roots("claude"))
         self.claude_home.mkdir()

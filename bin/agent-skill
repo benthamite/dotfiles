@@ -138,7 +138,8 @@ def add_claude_plugin_roots(
     claude_home: Path,
     cwd: Path,
 ) -> None:
-    enabled = enabled_claude_plugins(claude_home)
+    # Built-in plugins ship inside Claude Code: no registry entry, no files on disk.
+    enabled = [name for name in enabled_claude_plugins(claude_home) if not name.endswith("@builtin")]
     if not enabled:
         return
     try:

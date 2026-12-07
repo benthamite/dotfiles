@@ -7,6 +7,7 @@ SECRET_INDEX_KEY_HEX), never the real Keychain key or index.
 import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -106,11 +107,52 @@ class SecretIndexTests(unittest.TestCase):
                 self.assertTrue(si.names_local_path("./a-file-with-a-long-name1"))
                 self.assertFalse(si.names_local_path("./" + HEX))
 
-    def test_refresh_keeps_a_secret_that_starts_with_a_slash(self):
-        # 2026-12-07: the collectors dropped every such value before build_entries.
+    def cli(self):
         loader = importlib.machinery.SourceFileLoader("secret_index_cli", str(ROOT / "bin/secret-index"))
         cli = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
         loader.exec_module(cli)
+        return cli
+
+    def test_refresh_reads_in_batches_and_keeps_accounts_it_could_not_read(self):
+        # 2026-12-07: one command per account ran into op-desktop's 180 s limit,
+        # and the refresh then installed an index without those accounts.
+        cli = self.cli()
+        first, second = cli.ACCOUNTS[:2]
+        secret = lambda account, n: f"{HEX[:20]}-{account[:4]}-{n:03}"  # noqa: E731
+        failing, batches = set(), []
+
+        def op(args, stdin=None):
+            account = args[args.index("--account") + 1]
+            if args[1] == "list":
+                return json.dumps([{"id": f"i{n}"} for n in range(60)] if account in (first, second) else [])
+            ids = [item["id"] for item in json.loads(stdin)]
+            batches.append(len(ids))
+            if account in failing:
+                raise RuntimeError("killed")
+            return "\n".join(json.dumps({"id": i, "fields": [{"type": "CONCEALED", "value": secret(account, int(i[1:]))}]}) for i in ids)
+
+        def refresh(*accounts):
+            args = mock.Mock(skip_1password=False, account=list(accounts))
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return cli.cmd_refresh(args)
+
+        with IndexEnv(), mock.patch.object(cli, "_op", op), mock.patch.object(cli, "collect_files", return_value=0), \
+                mock.patch.object(cli, "collect_zshenv", return_value=0), mock.patch.object(cli, "ordinary_text_hits", return_value={}), \
+                mock.patch.object(cli.subprocess, "run"):
+            known = lambda account: bool(si.Index.load().find(secret(account, 59)))  # noqa: E731
+            self.assertEqual(refresh(), 0)
+            self.assertLessEqual(max(batches), cli.BATCH)
+            self.assertTrue(known(first) and known(second))
+            failing.add(first)
+            self.assertEqual(refresh(), 1)
+            self.assertTrue(known(first) and known(second))
+            failing.clear()
+            self.assertEqual(refresh(second), 0)
+            self.assertTrue(known(first) and known(second))
+
+    def test_refresh_keeps_a_secret_that_starts_with_a_slash(self):
+        # 2026-12-07: the collectors dropped every such value before build_entries.
+        cli = self.cli()
         secret, slashes = "/" + HEX, "/" + HEX[:9] + "/" + HEX[9:]
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder, "credentials.json")

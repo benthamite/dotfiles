@@ -54,7 +54,7 @@ Six paired skills that named retired tools or old paths were corrected on 2026-1
 
 A Codex review of the day's guard changes (2026-12-07, brief in =docs/plans/2026-12-07-config-audit-changes.md=) led to stricter checks of =--archive=, process-ID variables, reassigned variables, environment files that are both loaded and printed, and file counts. A single literal command nested in Codex's =functions.exec= is now judged like a direct call.
 
-Since 2026-12-07 =secret-index refresh= keeps a secret that starts with a slash, as a base64 value can; only paths are left out. It takes effect at the next refresh.
+Since 2026-12-07 =secret-index refresh= keeps a secret that starts with a slash, as a base64 value can; only paths are left out. It takes effect at the next refresh. It also reads 1Password in batches, covers the Forethought account, and keeps the earlier fingerprints of an account it cannot read.
 
 The =fix-drive-errors= skill names the exception for Elpaca's package clones (2026-12-07).
 

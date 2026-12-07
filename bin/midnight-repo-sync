@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Commit, integrate and push each personal repository given as an argument.
+
+    midnight-repo-sync REPO...
+
+Emacs starts this every night from `midnight-hook'
+(`magit-extras-stage-commit-and-push-all-repos', with `paths-dir-all-repos').
+For each repository it commits every change as "Midnight update", fetches,
+merges the upstream branch when the remote has moved and the merge has no
+conflict, and pushes. A merge with a conflict is aborted, so the repository is
+left as it was, and reported: resolving it needs a person.
+
+Every failure of every repository is emailed in one report through the shared
+alert service (dotfiles claude/context/alerting.md), monitor
+`midnight-repo-sync'. A run that attempted every repository sends the
+monitor's heartbeat, so a night on which Emacs did not run this at all makes
+the monitor stale. If the report cannot be delivered, the heartbeat is
+withheld too. Until 7 Dec 2026 a failed push only wrote "Git error" to
+*Messages*, and bibliography's push failed unnoticed from 10 Sep to 7 Dec.
+"""
+
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+
+HEARTBEAT = Path.home() / "repos/launchd/bin/launchd-heartbeat.py"
+HEARTBEAT_NAME = "midnight-repo-sync"
+COMMIT_MESSAGE = "Midnight update"
+# A fetch or push that hangs (a stalled network, a credential prompt) must
+# not keep the run from finishing and reporting.
+GIT_TIMEOUT_SECONDS = 300
+IN_PROGRESS = {
+    "MERGE_HEAD": "a merge",
+    "rebase-merge": "a rebase",
+    "rebase-apply": "a rebase or am",
+    "CHERRY_PICK_HEAD": "a cherry-pick",
+    "REVERT_HEAD": "a revert",
+}
+
+
+class SyncError(Exception):
+    pass
+
+
+def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    try:
+        result = subprocess.run(
+            ["git", *args], cwd=repo, capture_output=True, text=True,
+            timeout=GIT_TIMEOUT_SECONDS, stdin=subprocess.DEVNULL,
+        )
+    except subprocess.TimeoutExpired:
+        raise SyncError(f"git {' '.join(args)} timed out after {GIT_TIMEOUT_SECONDS} s") from None
+    if check and result.returncode != 0:
+        output = (result.stderr.strip() or result.stdout.strip())
+        raise SyncError(f"git {' '.join(args)} failed: {output}")
+    return result
+
+
+def sync(repo: Path) -> str:
+    """Sync REPO and return what was done; raise SyncError on failure."""
+    if not repo.is_dir():
+        raise SyncError("the directory does not exist")
+    if git(repo, "rev-parse", "--is-inside-work-tree", check=False).returncode != 0:
+        raise SyncError("not a git repository")
+    git_dir = Path(git(repo, "rev-parse", "--absolute-git-dir").stdout.strip())
+    for marker, operation in IN_PROGRESS.items():
+        if (git_dir / marker).exists():
+            raise SyncError(f"the repository is in the middle of {operation}; left untouched")
+    if git(repo, "symbolic-ref", "-q", "HEAD", check=False).returncode != 0:
+        raise SyncError("HEAD is detached; left untouched")
+    if git(repo, "rev-parse", "--abbrev-ref", "@{u}", check=False).returncode != 0:
+        raise SyncError("the current branch has no upstream")
+    done = []
+    if git(repo, "status", "--porcelain").stdout.strip():
+        git(repo, "add", "--all", ".")
+        git(repo, "commit", "-q", "-m", COMMIT_MESSAGE)
+        done.append("committed")
+    git(repo, "fetch", "-q")
+    behind = int(git(repo, "rev-list", "--count", "HEAD..@{u}").stdout.strip())
+    if behind:
+        merge = git(repo, "merge", "-q", "--no-edit", "@{u}", check=False)
+        if merge.returncode != 0:
+            git(repo, "merge", "--abort", check=False)
+            ahead = int(git(repo, "rev-list", "--count", "@{u}..HEAD").stdout.strip())
+            raise SyncError(
+                f"the remote has {behind} commit(s) that conflict with the {ahead} "
+                "local one(s); the merge was aborted, so nothing was pushed. "
+                "Merge by hand and push."
+            )
+        done.append(f"merged {behind} remote commit(s)")
+    ahead = int(git(repo, "rev-list", "--count", "@{u}..HEAD").stdout.strip())
+    if ahead:
+        git(repo, "push", "-q")
+        done.append(f"pushed {ahead} commit(s)")
+    return ", ".join(done) or "nothing to do"
+
+
+def heartbeat(client: Path, command: str, text: str | None = None) -> bool:
+    result = subprocess.run(
+        [str(client), command, HEARTBEAT_NAME], input=text or "",
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        print(f"heartbeat {command} failed: {result.stderr.strip()}", file=sys.stderr)
+    return result.returncode == 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--heartbeat", type=Path, default=HEARTBEAT,
+                        help="the shared alert service's client")
+    parser.add_argument("repos", nargs="+", type=Path)
+    args = parser.parse_args(argv)
+    failures = []
+    for repo in args.repos:
+        try:
+            print(f"{repo}: {sync(repo)}")
+        except SyncError as error:
+            print(f"{repo}: FAILED: {error}", file=sys.stderr)
+            failures.append(f"{repo}: {error}")
+    if failures:
+        text = ("The nightly commit-and-push of personal repositories failed for:\n\n"
+                + "\n\n".join(failures) + "\n")
+        if not heartbeat(args.heartbeat, "report", text):
+            return 1
+    return 0 if heartbeat(args.heartbeat, "send") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

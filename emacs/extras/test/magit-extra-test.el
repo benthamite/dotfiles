@@ -62,5 +62,36 @@
   (cl-letf (((symbol-function 'magit-staged-files) (lambda () nil)))
     (should-error (magit-extras-get-commit-file) :type 'user-error)))
 
+;;;; magit-extras-stage-commit-and-push-all-repos
+
+(ert-deftest magit-extra-test-all-repos-runs-sync-program-async ()
+  "Starts the sync program asynchronously with every repository."
+  (let ((paths-dir-all-repos '("/r/one/" "/r/two/"))
+        (magit-extras-midnight-repo-sync-program "/bin/sync")
+        reverted args)
+    (cl-letf (((symbol-function 'magit-extras-revert-clean-buffers-in-directory)
+               (lambda (dir) (push dir reverted)))
+              ((symbol-function 'make-process)
+               (lambda (&rest plist) (setq args plist) 'proc)))
+      (magit-extras-stage-commit-and-push-all-repos))
+    (should (equal (plist-get args :command) '("/bin/sync" "/r/one/" "/r/two/")))
+    (should (eq (plist-get args :sentinel)
+                #'magit-extras--midnight-repo-sync-sentinel))
+    (should (equal (sort reverted #'string<) '("/r/one/" "/r/two/")))))
+
+(ert-deftest magit-extra-test-sync-sentinel-reverts-and-reports-failure ()
+  "After the program exits, reverts buffers and echoes a non-zero exit."
+  (let ((paths-dir-all-repos '("/r/one/"))
+        reverted messages)
+    (cl-letf (((symbol-function 'process-status) (lambda (_) 'exit))
+              ((symbol-function 'process-exit-status) (lambda (_) 1))
+              ((symbol-function 'magit-extras-revert-clean-buffers-in-directory)
+               (lambda (dir) (push dir reverted)))
+              ((symbol-function 'message)
+               (lambda (fmt &rest a) (push (apply #'format fmt a) messages))))
+      (magit-extras--midnight-repo-sync-sentinel 'proc "exited abnormally\n"))
+    (should (equal reverted '("/r/one/")))
+    (should (string-match-p "midnight-repo-sync" (car messages)))))
+
 (provide 'magit-extra-test)
 ;;; magit-extra-test.el ends here

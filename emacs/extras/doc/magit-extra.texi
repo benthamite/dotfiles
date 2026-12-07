@@ -105,7 +105,8 @@ The most common Git workflow---stage modifications@comma{} write a commit messag
 The command accepts two optional arguments. When FILE is non-nil@comma{} only that file is staged rather than all modified files. When NO-PUSH is non-nil@comma{} the push step is skipped@comma{} which is useful when you want to batch several commits before pushing. The command is adapted from a workflow by Sacha Chua.
 
 @findex magit-extras-stage-commit-and-push-all-repos
-For users who maintain multiple Git repositories@comma{} @code{magit-extras-stage-commit-and-push-all-repos} iterates over all directories listed in @code{paths-dir-all-repos} and performs a ``midnight update'' on each one. This is intended for automated@comma{} periodic synchronization---for example@comma{} from a timer or a shutdown hook. Each repository receives a commit with the message ``Midnight update''.
+@vindex magit-extras-midnight-repo-sync-program
+For users who maintain multiple Git repositories@comma{} @code{magit-extras-stage-commit-and-push-all-repos} synchronizes every directory listed in @code{paths-dir-all-repos}. It is intended for automated@comma{} periodic synchronization; the dotfiles run it from @code{midnight-hook}. It first reverts stale buffers in those directories (@ref{Reverting stale buffers, , Reverting stale buffers})@comma{} then runs the program named by @code{magit-extras-midnight-repo-sync-program} (@samp{bin/midnight-repo-sync} in the dotfiles) asynchronously@comma{} so fetching and pushing never block Emacs. For each repository the program commits every change as ``Midnight update''@comma{} fetches@comma{} merges the upstream branch when the remote has moved and the merge has no conflict@comma{} and pushes. A conflicting merge is aborted@comma{} leaving the repository as it was. Every failure (a conflict@comma{} a rejected push@comma{} a missing directory@comma{} a repository in the middle of a merge) is emailed in one report through the shared alert service@comma{} and each completed run sends that service a heartbeat@comma{} so a night on which the run did not happen is reported too. When the run ends@comma{} buffers are reverted again to show merged changes; if the report or heartbeat could not be delivered@comma{} Emacs echoes the failure.
 
 @findex magit-extras-with-editor-finish-and-push
 When composing a commit message in a @samp{with-editor} buffer@comma{} you may want to finalize and push immediately. The command @code{magit-extras-with-editor-finish-and-push} calls @code{with-editor-finish} to complete the editing session and then invokes @code{magit-push-current-to-pushremote} to push the new commit.
@@ -191,7 +192,6 @@ Both suffixes accept the standard @code{magit-submodule-arguments} for the @samp
 @findex magit-extras-get-unstaged-files
 @findex magit-extras-track-file
 @findex magit-extras-move-point-to-start
-@findex magit-extras-midnight-update
 The function @code{magit-extras-parse-url} converts a Git remote URL in SSH format (e.g.@comma{} @samp{git@@github.com:user/repo.git}) into an HTTPS URL@. It passes HTTP URLs through unchanged.
 
 The function @code{magit-extras-get-commit-file} returns the first staged file in the current repository@comma{} querying @samp{git} via @code{magit-staged-files}. It accepts an optional PATH argument: @code{'full} returns the absolute path (joined against @code{magit-toplevel})@comma{} @code{'sans-dir} returns only the filename@comma{} and @code{nil} (the default) returns the path relative to the repository root. When no file is staged@comma{} the function signals a @code{user-error}.
@@ -199,14 +199,6 @@ The function @code{magit-extras-get-commit-file} returns the first staged file i
 The function @code{magit-extras-get-commit-heading} retrieves the Org mode heading associated with the code being committed. It parses the diff in the commit buffer to find the first changed line number@comma{} visits the file at that line@comma{} and returns the enclosing heading via @code{org-entry-get}. This is useful for generating commit messages from Org structure.
 
 The function @code{magit-extras-get-unstaged-files} returns a list of unstaged file names using @samp{git diff --name-only --diff-filter=d}. The function @code{magit-extras-track-file} stages a single file with @samp{git add}. The function @code{magit-extras-move-point-to-start} moves point to the beginning of the buffer after a brief delay@comma{} which can be useful in Magit hooks.
-
-The function @code{magit-extras-midnight-update} performs a stage-commit-push
-cycle in the given DIRECTORY with the commit message ``Midnight update''.
-Before staging@comma{} it calls @code{magit-extras-revert-clean-buffers-in-directory}
-to refresh stale Emacs buffers@comma{} preventing on-disk changes made by
-external tools from being overwritten (@ref{Reverting stale buffers, , Reverting stale buffers}).
-It is called by @code{magit-extras-stage-commit-and-push-all-repos}
-(@ref{Stage commit and push, , Stage@comma{} commit@comma{} and push}).
 
 @node Reverting stale buffers
 @section Reverting stale buffers
@@ -219,8 +211,8 @@ disk and the buffer has no unsaved edits.  This ensures that external
 modifications---from scripts@comma{} command-line tools@comma{} or other
 processes---are picked up by Emacs before a commit.
 
-This function is called automatically by @code{magit-extras-midnight-update}
-before staging.  Without it@comma{} the @code{files-extras-save-all-buffers} step
+This function is called automatically by
+@code{magit-extras-stage-commit-and-push-all-repos} before committing.  Without it@comma{} the @code{files-extras-save-all-buffers} step
 (which runs earlier in the @code{midnight-hook}) could overwrite on-disk
 changes with stale buffer contents@comma{} silently deleting work done
 outside Emacs.

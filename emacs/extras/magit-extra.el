@@ -52,31 +52,43 @@ not push to remote."
   (unless no-push
     (call-interactively #'magit-push-current-to-pushremote)))
 
+(defcustom magit-extras-midnight-repo-sync-program
+  (file-name-concat paths-dir-dotfiles "bin/midnight-repo-sync")
+  "Program that commits, integrates and pushes the repositories it is given.
+It reports every failure through the shared alert service itself."
+  :type 'file
+  :group 'magit)
+
 ;;;###autoload
 (defun magit-extras-stage-commit-and-push-all-repos ()
-  "Update all active repositories."
+  "Commit, integrate and push every repository in `paths-dir-all-repos'.
+First revert unmodified buffers visiting files in them, so that on-disk
+changes made outside Emacs are not clobbered by stale buffer contents.
+Then run `magit-extras-midnight-repo-sync-program' asynchronously, so
+that fetching and pushing never block Emacs, and report its failures."
   (dolist (directory paths-dir-all-repos)
-    (magit-extras-midnight-update directory)))
+    (magit-extras-revert-clean-buffers-in-directory directory))
+  (make-process :name "midnight-repo-sync"
+                :buffer (get-buffer-create " *midnight-repo-sync*")
+                :command (cons (expand-file-name
+                                magit-extras-midnight-repo-sync-program)
+                               paths-dir-all-repos)
+                :connection-type 'pipe
+                :noquery t
+                :sentinel #'magit-extras--midnight-repo-sync-sentinel))
 
-(defun magit-extras-midnight-update (directory)
-  "Update repo in DIRECTORY with `midnight'.
-Unlike `magit-extras-stage-commit-and-push', this uses synchronous
-git operations to avoid process sentinel issues when
-`default-directory' changes between the start and completion of
-async processes.
-
-Before staging, revert unmodified file-visiting buffers under
-DIRECTORY so that on-disk changes made outside Emacs are not
-clobbered by stale buffer contents."
-  (let ((default-directory directory))
-    (when (and (file-directory-p directory)
-               (magit-toplevel))
-      (magit-extras-revert-clean-buffers-in-directory directory)
-      (when (or (magit-anything-staged-p)
-                (magit-anything-unstaged-p))
-        (magit-call-git "add" "--all" ".")
-        (magit-call-git "commit" "-m" "Midnight update"))
-      (magit-call-git "push"))))
+(defun magit-extras--midnight-repo-sync-sentinel (process event)
+  "Revert buffers changed by PROCESS's merges and report a failure EVENT.
+The program reports each repository's failure through the shared alert
+service; a non-zero exit means that report or its heartbeat was not
+delivered, so it is echoed here."
+  (when (memq (process-status process) '(exit signal))
+    (let ((enable-local-variables :safe))
+      (dolist (directory paths-dir-all-repos)
+        (magit-extras-revert-clean-buffers-in-directory directory)))
+    (unless (zerop (process-exit-status process))
+      (message "midnight-repo-sync %s; see buffer \" *midnight-repo-sync*\""
+               (string-trim event)))))
 
 (defun magit-extras-revert-clean-buffers-in-directory (directory)
   "Revert unmodified file-visiting buffers under DIRECTORY.

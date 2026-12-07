@@ -1167,6 +1167,134 @@ way back to the contents of one killed by accident."
       (when simple-extras--server-state-timer
         (cancel-timer simple-extras--server-state-timer)))))
 
+;;;; Stranded timers
+
+;; Reproduces the Emacs defect of 2026-12-06 08:19: a timer that comes due
+;; while Lisp is nested close to `max-lisp-eval-depth' is marked as
+;; triggered, its handler cannot be called, and it stays in `timer-list'
+;; without ever running again.
+
+(defvar simple-extras-test--timer-runs 0
+  "Times `simple-extras-test--timer-run' was called.")
+
+(defun simple-extras-test--timer-run (&rest _)
+  "Count a run of a test timer."
+  (cl-incf simple-extras-test--timer-runs))
+
+(defun simple-extras-test--nest (depth wait)
+  "Nest DEPTH calls deep, then wait for timers if WAIT is non-nil."
+  (if (> depth 0)
+      (simple-extras-test--nest (1- depth) wait)
+    (when wait
+      (accept-process-output nil 0.02))))
+
+(defun simple-extras-test--depth-limit ()
+  "Return the smallest nesting depth that exceeds `max-lisp-eval-depth'."
+  (let ((low 0) (high max-lisp-eval-depth))
+    (while (< low high)
+      (let ((mid (/ (+ low high) 2)))
+        (if (condition-case nil
+                (progn (simple-extras-test--nest mid nil) nil)
+              (error t))
+            (setq high mid)
+          (setq low (1+ mid)))))
+    low))
+
+(defun simple-extras-test--strand (repeat)
+  "Return a timer with REPEAT stranded by nesting, as the defect leaves one.
+The nesting function is byte-compiled, so that each call adds one level and
+the scan cannot step over the few levels at which a timer is stranded.
+Signal an error if no nesting depth strands it."
+  (unless (compiled-function-p (symbol-function 'simple-extras-test--nest))
+    (byte-compile 'simple-extras-test--nest))
+  (let* ((max-lisp-eval-depth (+ 600 (length (backtrace-frames))))
+         (limit (simple-extras-test--depth-limit))
+         (depth nil)
+         (stranded nil))
+    (setq depth (max 0 (- limit 30)))
+    (while (and (not stranded) (< depth (+ limit 5)))
+      (let ((timer (run-with-timer 0.005 repeat
+                                   #'simple-extras-test--timer-run)))
+        (setq simple-extras-test--timer-runs 0)
+        (ignore-errors (simple-extras-test--nest depth t))
+        (if (and (memq timer timer-list)
+                 (timer--triggered timer)
+                 (zerop simple-extras-test--timer-runs))
+            (setq stranded timer)
+          (cancel-timer timer)))
+      (setq depth (1+ depth)))
+    (or stranded (error "No nesting depth stranded the timer"))))
+
+(defmacro simple-extras-test--with-stranded (spec &rest body)
+  "Bind (VAR REPEAT) of SPEC to a stranded timer, run BODY, then cancel it."
+  (declare (indent 1))
+  `(let ((,(car spec) (simple-extras-test--strand ,(cadr spec)))
+         (simple-extras-timer-stranded-after 0))
+     (unwind-protect
+         (progn ,@body)
+       (cancel-timer ,(car spec)))))
+
+(ert-deftest simple-extras-test-timer-sweep-reproduces-stranding ()
+  "A timer stranded by nesting never runs again by itself."
+  (simple-extras-test--with-stranded (timer 1)
+    (accept-process-output nil 0.05)
+    (should (zerop simple-extras-test--timer-runs))
+    (should (timer--triggered timer))))
+
+(ert-deftest simple-extras-test-timer-sweep-reschedules-repeating ()
+  "A stranded repeating timer is rescheduled once and runs again."
+  (simple-extras-test--with-stranded (timer 0.01)
+    (should (= 1 (length (simple-extras-timer-sweep))))
+    (should (= 1 (cl-count timer timer-list)))
+    (should-not (timer--triggered timer))
+    (accept-process-output nil 0.05)
+    (should (> simple-extras-test--timer-runs 0))))
+
+(ert-deftest simple-extras-test-timer-sweep-restarts-registered-one-shot ()
+  "A stranded one-shot whose function is registered is restarted."
+  (let* ((restarted nil)
+         (simple-extras-timer-restarters
+          `((simple-extras-test--timer-run
+             . ,(lambda (&rest args) (setq restarted (list args)))))))
+    (simple-extras-test--with-stranded (timer nil)
+      (simple-extras-timer-sweep)
+      (should (equal restarted '(nil)))
+      (should-not (memq timer timer-list)))))
+
+(ert-deftest simple-extras-test-timer-sweep-cancels-unregistered-one-shot ()
+  "A stranded one-shot whose function is not registered is cancelled unrun."
+  (let ((simple-extras-timer-restarters nil))
+    (simple-extras-test--with-stranded (timer nil)
+      (should (string-prefix-p "cancelled one-shot"
+                               (car (simple-extras-timer-sweep))))
+      (should-not (memq timer timer-list))
+      (should (zerop simple-extras-test--timer-runs)))))
+
+(ert-deftest simple-extras-test-timer-sweep-spares-running-handler ()
+  "A triggered timer whose handler is on the stack is left alone."
+  (let* ((timer (run-with-timer 3600 60 #'ignore))
+         (simple-extras-timer-stranded-after 0)
+         (swept 'unset))
+    (unwind-protect
+        (progn
+          (timer-set-time timer (time-subtract nil 120) 60)
+          (setf (timer--triggered timer) t)
+          (setf (timer--function timer)
+                (lambda () (setq swept (simple-extras-timer-sweep))))
+          (timer-event-handler timer)
+          (should-not swept))
+      (cancel-timer timer))))
+
+(ert-deftest simple-extras-test-timer-sweep-ignores-healthy-timers ()
+  "A timer that is not marked as triggered is not touched."
+  (let ((timer (run-with-timer 3600 nil #'ignore))
+        (simple-extras-timer-stranded-after 0))
+    (unwind-protect
+        (progn
+          (should-not (simple-extras-timer-sweep))
+          (should (memq timer timer-list)))
+      (cancel-timer timer))))
+
 (ert-deftest simple-extras-test-server-state-reports-debugger ()
   "Report the head of the backtrace while the debugger is active."
   (let ((buffer (get-buffer-create "*Backtrace*")))

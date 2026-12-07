@@ -517,6 +517,20 @@ A server request that enters the debugger or a minibuffer prompt stays parked un
 
 The configuration enables the mode only in the instance that starts the server.
 
+** Stranded timers
+:PROPERTIES:
+:CUSTOM_ID: h:stranded-timers
+:END:
+
+#+findex: simple-extras-timer-sweep
+#+vindex: simple-extras-timer-restarters
+#+vindex: simple-extras-timer-stranded-after
+~simple-extras-timer-sweep~ works around a defect in Emacs's C code and is to be deleted once Emacs is fixed. The C timer loop marks a timer as triggered and then calls ~timer-event-handler~. When that call fails before the handler runs, as it does when Lisp is already nested to ~max-lisp-eval-depth~, the timer stays in ~timer-list~ with its mark, and the loop skips marked timers, so it never fires again, whether it repeats or not. On 6 December 2026 nested LanguageTool sentinels left 19 timers that way for thirteen hours, among them the one that writes the server state file.
+
+The function finds every timer in ~timer-list~ that is marked as triggered, was due more than ~simple-extras-timer-stranded-after~ (60) seconds ago and is not being run by a ~timer-event-handler~ frame on the current stack (a repeating timer whose handler waits in the debugger or a prompt is marked too, and is left alone). It reschedules a repeating timer to run one interval from now. A one-shot timer is not run late: if its function is a key of ~simple-extras-timer-restarters~, the timer is cancelled and the associated function is called with the timer's arguments to start its feature again; this is for functions that schedule their own next run, such as the server state writer, which the list holds by default. Any other one-shot timer is cancelled. Each action is logged in =*Messages*= only, and the function returns their descriptions.
+
+Nothing in Emacs calls it on a timer, which the same defect could strand. The =emacs-server-watchdog= script in the dotfiles =bin= directory calls it through =emacsclient= after each successful probe, once a minute, and records what it restored in its log.
+
 ** Stuck process-filter flag
 :PROPERTIES:
 :CUSTOM_ID: h:stuck-process-filter-flag

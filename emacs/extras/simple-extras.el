@@ -1346,6 +1346,106 @@ prints every argument."
                                  "\n")
                    "\n")))))
 
+;;;;; Stranded timers
+
+;; Workaround for an Emacs core defect (Emacs 31.1, `timer_check_2' in
+;; src/keyboard.c): the C timer loop marks a timer as triggered and then
+;; calls `timer-event-handler'.  When that call fails before the handler
+;; runs, as it does when Lisp is already nested to `max-lisp-eval-depth',
+;; the timer stays in `timer-list' marked as triggered, and the loop skips
+;; triggered timers, so it never fires again.  On 2026-12-06 at 08:19
+;; nested LanguageTool sentinels stranded 19 timers this way for 13 hours
+;; (emacs/freeze-incidents.org, "2026-12-06 08:19").  Remove this section
+;; once Emacs clears the mark when the call fails.
+
+(defvar simple-extras-timer-stranded-after 60
+  "Seconds past its due time after which a triggered timer counts as stranded.
+A timer is marked as triggered only while its handler runs, and a running
+handler is recognized by its stack frame, so this margin only keeps the
+sweep away from a timer the C loop is about to hand to its handler.")
+
+(defvar simple-extras-timer-restarters
+  '((simple-extras--server-state-tick . simple-extras-server-state-mode))
+  "Alist of one-shot timer functions and how to restart them when stranded.
+Each element is (FUNCTION . RESTART).  A stranded one-shot timer that runs
+FUNCTION is cancelled and RESTART is called with the timer's arguments.
+Register each function that schedules its own next run, whose feature
+stops when one run is lost, with the command that starts the feature
+again; RESTART must cancel or replace the timer its feature tracks.  An
+unregistered stranded one-shot timer is cancelled without being run.")
+
+;;;###autoload
+(defun simple-extras-timer-sweep ()
+  "Restore every timer stranded as triggered in `timer-list'.
+Reschedule a stranded repeating timer to run one interval from now.
+Restart a stranded one-shot timer through `simple-extras-timer-restarters'
+when its function is registered there, and otherwise cancel it.  Log each
+action to *Messages* and return the list of their descriptions.
+
+`emacs-server-watchdog' calls this through emacsclient every minute.  A
+timer calling it would be exposed to the defect it repairs."
+  (let ((actions (mapcar #'simple-extras--timer-restore-safely
+                         (simple-extras--timers-stranded)))
+        (inhibit-message t))
+    (dolist (action actions)
+      (message "Stranded timer: %s" action))
+    actions))
+
+(defun simple-extras--timers-stranded ()
+  "Return the timers of `timer-list' stranded as triggered.
+A stranded timer is marked as triggered, was due more than
+`simple-extras-timer-stranded-after' seconds ago and is not being run by a
+`timer-event-handler' frame on the current stack, as a repeating timer
+whose handler waits in a recursive edit would be."
+  (let ((running (simple-extras--timers-running))
+        (cutoff (time-subtract nil simple-extras-timer-stranded-after)))
+    (seq-filter (lambda (timer)
+                  (and (timer--triggered timer)
+                       (time-less-p (timer--time timer) cutoff)
+                       (not (memq timer running))))
+                timer-list)))
+
+(defun simple-extras--timers-running ()
+  "Return the timers whose handlers are on the current stack."
+  (let ((timers nil))
+    (mapbacktrace (lambda (_evald function args _flags)
+                    (when (and (eq function 'timer-event-handler)
+                               (timerp (car args)))
+                      (push (car args) timers))))
+    timers))
+
+(defun simple-extras--timer-restore-safely (timer)
+  "Restore the stranded TIMER and return a description of the action.
+An error is described rather than signaled, so that one failed restart
+does not keep the other timers stranded."
+  (condition-case err
+      (simple-extras--timer-restore timer)
+    (error (format "could not restore %s: %S"
+                   (simple-extras--timer-name timer) err))))
+
+(defun simple-extras--timer-restore (timer)
+  "Restore the stranded TIMER and return a description of the action."
+  (let ((name (simple-extras--timer-name timer))
+        (repeat (timer--repeat-delay timer))
+        (restart (alist-get (timer--function timer)
+                            simple-extras-timer-restarters)))
+    (cancel-timer timer)
+    (cond ((and (numberp repeat) (> repeat 0))
+           (timer-set-time timer (time-add nil repeat) repeat)
+           (timer-activate timer)
+           (format "rescheduled %s to repeat every %s s" name repeat))
+          (restart
+           (apply restart (timer--args timer))
+           (format "restarted %s" name))
+          (t (format "cancelled one-shot %s" name)))))
+
+(defun simple-extras--timer-name (timer)
+  "Return a short name for TIMER's function and due time."
+  (let ((function (timer--function timer)))
+    (format "%s (due %s)"
+            (if (symbolp function) function "a closure")
+            (format-time-string "%F %T" (timer--time timer)))))
+
 ;;;;; Network reachability
 
 ;; Emacs on macOS resolves host names synchronously on the main thread, so a

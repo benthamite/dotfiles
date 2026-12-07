@@ -83,6 +83,7 @@ Functions
 * Replies to disconnected clients::
 * Reverts from emacsclient::
 * Server state file::
+* Stranded timers::
 * Stuck process-filter flag::
 * Auto-save for new buffers::
 * Keeping credentials out of auto-save files::
@@ -445,6 +446,7 @@ The command @code{simple-extras-set-python-virtual-environment} creates a Python
 * Replies to disconnected clients::
 * Reverts from emacsclient::
 * Server state file::
+* Stranded timers::
 * Stuck process-filter flag::
 * Auto-save for new buffers::
 * Keeping credentials out of auto-save files::
@@ -582,6 +584,18 @@ The global minor mode @code{simple-extras-server-state-mode} writes the server's
 A server request that enters the debugger or a minibuffer prompt stays parked until the user answers@comma{} while the rest of Emacs keeps working@comma{} so nothing outside Emacs can ask it what is wrong. Timers still run inside those recursive edits@comma{} so the file names what holds the server. A file that stops being updated means instead that Emacs is blocked in Lisp or a subprocess. The process ID tells the reader whether a server that answers is this Emacs or another instance that took over its socket. The @samp{emacs-server-watchdog} script in the dotfiles @samp{bin} directory reads the file when the server stops answering. Between its runs it compares the garbage-collection counters@comma{} so a server slowed by long collections@comma{} which also stop timers and server requests@comma{} shows up in its samples. @code{simple-extras-server-write-state} swallows its own errors: with @code{debug-on-error} set@comma{} an error in a timer would enter the debugger and park the server itself. Each write schedules the next one before it starts@comma{} so quitting a debugger that opened during a write does not stop the recording: a repeating timer interrupted that way would stay marked as triggered and never fire again.
 
 The configuration enables the mode only in the instance that starts the server.
+
+@node Stranded timers
+@section Stranded timers
+
+@findex simple-extras-timer-sweep
+@vindex simple-extras-timer-restarters
+@vindex simple-extras-timer-stranded-after
+@code{simple-extras-timer-sweep} works around a defect in Emacs's C code and is to be deleted once Emacs is fixed. The C timer loop marks a timer as triggered and then calls @code{timer-event-handler}. When that call fails before the handler runs@comma{} as it does when Lisp is already nested to @code{max-lisp-eval-depth}@comma{} the timer stays in @code{timer-list} with its mark@comma{} and the loop skips marked timers@comma{} so it never fires again@comma{} whether it repeats or not. On 6 December 2026 nested LanguageTool sentinels left 19 timers that way for thirteen hours@comma{} among them the one that writes the server state file.
+
+The function finds every timer in @code{timer-list} that is marked as triggered@comma{} was due more than @code{simple-extras-timer-stranded-after} (60) seconds ago and is not being run by a @code{timer-event-handler} frame on the current stack (a repeating timer whose handler waits in the debugger or a prompt is marked too@comma{} and is left alone). It reschedules a repeating timer to run one interval from now. A one-shot timer is not run late: if its function is a key of @code{simple-extras-timer-restarters}@comma{} the timer is cancelled and the associated function is called with the timer's arguments to start its feature again; this is for functions that schedule their own next run@comma{} such as the server state writer@comma{} which the list holds by default. Any other one-shot timer is cancelled. Each action is logged in @samp{*Messages*} only@comma{} and the function returns their descriptions.
+
+Nothing in Emacs calls it on a timer@comma{} which the same defect could strand. The @samp{emacs-server-watchdog} script in the dotfiles @samp{bin} directory calls it through @samp{emacsclient} after each successful probe@comma{} once a minute@comma{} and records what it restored in its log.
 
 @node Stuck process-filter flag
 @section Stuck process-filter flag

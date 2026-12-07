@@ -7030,10 +7030,11 @@ CLOCK: [2021-04-07 Wed 12:42]--[2021-04-07 Wed 13:09] =>  0:27
 (use-package eat
   :ensure (:host codeberg
                  :repo "benthamite/emacs-eat"
-                 ;; PR #266 plus three fixes awaiting PRs to akib/emacs-eat:
-                 ;; fix-dec-line-drawing-emacs-31, fix-wide-char-at-margin,
-                 ;; fix-resize-alt-display-cursor
+                 ;; PRs #266, #273 and #274 plus fix-resize-alt-display-cursor
+                 ;; (no PR yet), combined on one branch
                  ;; awaiting PR merge: https://codeberg.org/akib/emacs-eat/pulls/266
+                 ;; awaiting PR merge: https://codeberg.org/akib/emacs-eat/pulls/273
+                 ;; awaiting PR merge: https://codeberg.org/akib/emacs-eat/pulls/274
                  :branch "combined-open-prs"
                  :files ("*.el" ("term" "term/*.el") "*.texi"
                          "*.ti" ("terminfo/e" "terminfo/e/*")

@@ -776,15 +776,33 @@ def _parse_global_flags(words: list[str]) -> tuple[list[str], list[str]]:
 # Invocation classification
 
 
+_DELETE_VALUE_FLAGS = {"--vault", "--account", "--config", "--encoding", "--format", "--session"}
+_DELETE_PLAIN_FLAGS = {"--cache", "--debug", "--iso-timestamps", "--no-color"}
+
+
 def _require_archive(sub, words):
-    """Deny a deletion that does not archive (Pablo, 2026-12-07). Words after a
-    comment sign do not count, nor does an option built by an expansion."""
-    for word in words:
-        if word.raw.startswith("#"):
+    """Deny a deletion that does not archive (Pablo, 2026-12-07). WORDS follow
+    `delete`. `--archive` counts only where the CLI reads it as an option: not
+    as another option's value, after `--` or in a comment. Nothing after it may
+    undo it, so no `--archive=...` and no expansion may follow."""
+    archive, index = False, 0
+    while index < len(words):
+        word = words[index]
+        index += 1
+        if word.raw.startswith("#") or word.text == "--":
             break
-        if word.text == "--archive" and not word.expands:
-            return
-    raise Deny(f"`{sub} delete` without --archive destroys the item for good; with the user's approval, add --archive")
+        if word.expands or "\x00" in word.text:
+            archive = False
+        elif word.text == "--archive":
+            archive = True
+        elif word.text in _DELETE_VALUE_FLAGS:
+            index += 1
+        elif word.text.startswith("-") and word.text != "-" and word.text not in _DELETE_PLAIN_FLAGS \
+                and word.text.partition("=")[0] not in _DELETE_VALUE_FLAGS:
+            archive = False
+            break
+    if not archive:
+        raise Deny(f"`{sub} delete` must archive instead of deleting; with the user's approval, end the command with --archive")
 
 
 def classify_invocation(
@@ -914,7 +932,7 @@ def classify_invocation(
                 raise Deny(f"`item {verb}` output redirected somewhere visible")
             return
         if verb == "delete":
-            _require_archive(sub, args_words)
+            _require_archive(sub, args_words[len(args_words) - len(args) + 1:])
             return
         # Share links restricted to named recipients are Pablo's standard way
         # to hand a secret to someone. Such a link opens only after its
@@ -942,7 +960,7 @@ def classify_invocation(
                 return
             raise Deny("`document get` must write to a regular file with --out-file")
         if verb == "delete":
-            _require_archive(sub, args_words)
+            _require_archive(sub, args_words[len(args_words) - len(args) + 1:])
         if verb in ("create", "edit", "delete", "list"):
             return
         raise Deny(f"unclassified 1Password command `document {verb}`")

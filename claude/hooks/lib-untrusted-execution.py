@@ -270,7 +270,7 @@ def untrusted_input_capture(source, cwd):
     return False
 
 
-def literal_assignments(tokens):
+def literal_assignments(tokens, cwd):
     """Variables assigned exactly once, unconditionally, to a literal path.
 
     Agents often write `F=/path/tool; "$F" args` or `D=/dir; cd "$D"`. Such
@@ -286,7 +286,10 @@ def literal_assignments(tokens):
                       else not token.quoted and token.text in TOKENS.CONTROL_WORDS)), len(tokens))
     # With control flow the classifier cannot tell which `cd` ran last, so a
     # command that touches untrusted staging keeps every variable indirect.
-    if limit < len(tokens) and any(not isinstance(token, str) and "agent-untrusted" in token.text for token in tokens):
+    # That includes one that starts there or reaches it through a link.
+    if limit < len(tokens) and (staged(str(cwd), cwd) or any(
+            "agent-untrusted" in token.text or staged(re.sub(r"^[A-Za-z_][A-Za-z0-9_]*=", "", token.text), cwd)
+            for token in tokens if not isinstance(token, str))):
         return {}
     found, counts, mentioned = {}, {}, set()
     previous = None
@@ -306,7 +309,8 @@ def literal_assignments(tokens):
             if index < limit and standalone and not re.search(r"[$`\x00]", value) and Path(value).name not in WRAPPERS:
                 found[name] = value
         else:
-            mentioned.add(token.text.partition("=")[0])
+            # `NAME`, `NAME=x` after a builtin, `NAME+=x` and `NAME[0]=x`.
+            mentioned.add(re.split(r"\+?=|\[", token.text, maxsplit=1)[0])
         previous = token
     return {name: value for name, value in found.items()
             if counts[name] == 1 and name not in mentioned}
@@ -365,7 +369,7 @@ def classify(source: str, cwd: Path, depth=0):
         raise Denied("a relevant process substitution cannot be safely routed", UNCLASSIFIED_ADVICE)
     if (staged(str(cwd), cwd) or "agent-untrusted" in source) and any(token in {"(", ")", "{", "}", "&"} for token in tokens if isinstance(token, str)):
         raise Denied("grouped or background execution involving untrusted staging requires an explicit runner command")
-    literals = literal_assignments(tokens)
+    literals = literal_assignments(tokens, cwd)
     assigned = {}
     current = cwd
     for pipeline in pipelines:

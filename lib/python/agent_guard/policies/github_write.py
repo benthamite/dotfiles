@@ -579,6 +579,22 @@ def _working_directory(path: str):
         os.chdir(previous)
 
 
+def _trash_keeps_repository(words: list[str], here: str | None) -> bool:
+    """Whether WORDS are a `trash` that leaves HERE in the same repository: each
+    operand is literal, names no Git metadata and does not contain HERE."""
+    if words[0] != "trash" or here is None or len(words) < 2:
+        return False
+    for word in words[1:]:
+        if not re.fullmatch(r"[A-Za-z0-9_./~ +=@%,:-]+", word) or word.startswith("-") or (word.startswith("~") and word[1:2] != "/"):
+            return False
+        path = os.path.realpath(os.path.join(here, os.path.expanduser(word)))
+        if any(part.lower().startswith(".git") for part in [*word.split("/"), *path.split("/")]):
+            return False
+        if os.path.commonpath([path, os.path.realpath(here)]) == path:
+            return False
+    return True
+
+
 class _Guard:
     """One run of the hook over one command."""
 
@@ -887,7 +903,8 @@ class _Guard:
                 for stage in segment.stages:
                     stage_words = _command_words(stage)
                     if stage_words is None or (stage_words[0] not in _CWD_PRESERVING
-                                               and not re.fullmatch(r"(?:\S*/)?bin/commit-own", stage_words[0])):
+                                               and not re.fullmatch(r"(?:\S*/)?bin/commit-own", stage_words[0])
+                                               and not _trash_keeps_repository(stage_words, here)):
                         here = None
                         lost = (f"`{_brief(stage)}` ran before it, and the guard does not know that "
                                 f"`{stage_words[0] if stage_words else stage}` leaves the directory unchanged")

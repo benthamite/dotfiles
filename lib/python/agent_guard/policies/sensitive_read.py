@@ -16,7 +16,8 @@ import os
 import re
 import shlex
 
-from ..codex_payload import command_substitution, jq_alternative, jq_raw, jq_text
+from ..codex_payload import (command_substitution, jq_alternative, jq_raw, jq_text, literal_exec_wrapper,
+                             nested_exec_commands)
 from ..core import CLAUDE, CODEX, Call, HookFailure, Result
 from ..ere import ere, grep, grep_only, sed
 from ..inert_text import mask_inert_text
@@ -234,8 +235,23 @@ _ENV_DUMPERS = (
 )
 
 
-def is_safe_env_loader(command: str) -> bool:
-    return grep(_ENV_SOURCE, command, echo=True) and not any(grep(p, command, echo=True) for p in _ENV_DUMPERS)
+_SHELL_WORD = r"""(?:"[^"]*"|'[^']*'|[^\s;&|()<>"'])+"""
+# Loading a file, and testing that it exists: the uses that print nothing.
+_ENV_USES = (
+    (re.compile(r"((?:^|[&;|({\n]|\b(?:then|do|else|if|elif|while)\s|!\s)\s*)(?:\.|source)\s+" + _SHELL_WORD), r"\1:"),
+    (re.compile(r"((?:^|[&;|({\n]|\b(?:then|do|else|if|elif|while)\s|!\s)\s*)(?:\[\[?|test)\s+(?:!\s+)?-[fedrwxs]\s+" + _SHELL_WORD), r"\1: "),
+)
+
+
+def is_safe_env_loader(runtime: str, command: str) -> bool:
+    """Whether COMMAND sources an environment file and names one nowhere else:
+    `source .env; jq -R . .env` loads the file and also prints it."""
+    if not grep(_ENV_SOURCE, command, echo=True) or any(grep(p, command, echo=True) for p in _ENV_DUMPERS):
+        return False
+    rest = command
+    for pattern, replacement in _ENV_USES:
+        rest = pattern.sub(replacement, rest)
+    return not label_for_text(runtime, mask_inert_text(rest, jq=True))
 
 
 def is_safe_shell_export_classifier(command: str, home_dir: str) -> bool:
@@ -397,7 +413,7 @@ def _check_command(runtime: str, command: str, home_dir: str) -> tuple[str, str,
         return label, _HEREDOC_DETAIL, ""
     if label == "shell secrets file" and is_safe_shell_export_classifier(command, home_dir):
         return "", "", ""
-    if label == "environment secrets file" and (is_safe_env_loader(command) or is_safe_op_run_loader(command)):
+    if label == "environment secrets file" and (is_safe_env_loader(runtime, command) or is_safe_op_run_loader(command)):
         return "", "", ENV_LOADER_CONTEXT[runtime]
     # "shell history" is the last label tried, so the command names no other sensitive file.
     if label == "shell history" and is_safe_history_scan(runtime, command, home_dir):
@@ -588,8 +604,21 @@ def decide(call: Call) -> Result:
         return _deny(call.runtime, label, path) if label else Result.allow()
     if name in ("Bash", "exec_command", "functions.exec", "functions.exec_command"):
         command_text = command(call)
+        if name == "functions.exec" and command_text:
+            command_text = _only_nested_command(command_text)
         return _shell_result(call.runtime, command_text, home(call)) if command_text else Result.allow()
     return Result.allow()
+
+
+def _only_nested_command(program: str) -> str:
+    """The shell command of a functions.exec PROGRAM that is one literal exec
+    call and nothing else, so that it is judged like a direct call; any other
+    PROGRAM itself."""
+    try:
+        commands = nested_exec_commands(program) if literal_exec_wrapper(program) else []
+    except ValueError:
+        return program
+    return commands[0] if len(commands) == 1 else program
 
 
 def dispatcher_check(call: Call) -> tuple[list[str], str]:

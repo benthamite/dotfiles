@@ -236,6 +236,14 @@ exit 1
             (f"cd {fork} && bin/commit-own commit -m x a.txt && git push fork topic", "allow"),
             (f"cd {fork} && trash old.txt && git push fork topic", "allow"),
             (f"cd {fork} && trash old.txt && git push origin topic", "deny"),
+            (f"cd {fork} && trash /private/tmp/old.txt && git push fork topic", "allow"),
+            # Without its metadata, the folder belongs to another repository or none.
+            (f"cd {fork} && trash .git && git push fork topic", "deny"),
+            (f"cd {fork} && trash ./.git/config && git push fork topic", "deny"),
+            (f"cd {fork} && trash . && git push fork topic", "deny"),
+            (f"cd {fork} && trash {fork} && git push fork topic", "deny"),
+            (f"cd {fork} && trash $X && git push fork topic", "deny"),
+            (f"cd {fork} && trash .g* && git push fork topic", "deny"),
             (f"cd {fork} && unknown-tool && git push fork topic", "deny"),
         ):
             with self.subTest(command=command):

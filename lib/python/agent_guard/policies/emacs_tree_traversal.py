@@ -85,12 +85,24 @@ def _walk_count(root: str, cap: int, pattern: str | None = None) -> int:
     return count
 
 
+# `find` words that only test names or combine tests. With any other (an action
+# such as -printf or -exec), its output may not be one name per line.
+_FIND_LOGIC = {"!", "-not", "-o", "-or", ",", "(", ")", "-prune"}
+_FIND_TESTS = {"-a", "-and", "-type", "-name", "-path", "-size", "-mtime", "-mmin", "-newer", "-empty", "-print", "-xdev", "-H", "-L", "-P"}
+_FIND_PLAIN = _FIND_TESTS | _FIND_LOGIC | {"-iname", "-ipath", "-wholename", "-regex", "-user", "-perm"}
+
+
+def _plain_find(args: list[str]) -> bool:
+    return all(a in _FIND_PLAIN or re.fullmatch(r"-[0-9]+[A-Za-z]?", a) or not a.startswith("-") for a in args)
+
+
 def _name_filter(args: list[str]) -> str | None:
-    """The pattern of a `find` whose only test on names is one `-name`."""
-    if any(a in ("-o", "-or", "!", "-not", ",", "-iname") for a in args) or args.count("-name") != 1:
+    """The pattern of a plain `find` with one `-name`, which no -print precedes."""
+    if (not _plain_find(args) or args.count("-name") != 1
+            or any(a in _FIND_LOGIC or a in _FIND_PLAIN - _FIND_TESTS for a in args)):
         return None
     position = args.index("-name") + 1
-    if position >= len(args) or "$" in args[position] or "__CODEX_SUB_" in args[position]:
+    if "-print" in args[:position] or position >= len(args) or "$" in args[position] or "__CODEX_SUB_" in args[position]:
         return None
     return args[position]
 
@@ -115,14 +127,48 @@ def _git_count(args: list[str], cwd: str | None) -> int | None:
     return out.count(b"\n") + out.count(b"\0")
 
 
-def _plain_lines(pipeline: list[list[str]]) -> bool:
-    """Whether PIPELINE, ending in xargs, passes one name per line from its
-    first stage on: no NUL separators, which `head` does not count, and no
-    earlier xargs, which can turn one name into many."""
-    words = [word for stage in pipeline for word in stage]
-    return (not any(word in ("-print0", "--print0", "-z", "-Z", "--null") or re.fullmatch(r"-[A-Za-z]*0[A-Za-z0-9]*", word)
-                    for word in words)
-            and sum(os.path.basename(word) == "xargs" for word in words) == 1)
+def _nul_separated(words: list[str]) -> bool:
+    """Whether WORDS ask for NUL separators, which `head` does not count."""
+    return any(word in ("-print0", "--print0", "-z", "-Z", "--null") or re.fullmatch(r"-[A-Za-z]*0[A-Za-z0-9]*", word)
+               for word in words)
+
+
+def _one_name_per_line(words: list[str]) -> bool:
+    """Whether a file-list producer prints one name per line."""
+    pos = _command_start(words)
+    tool, args = os.path.basename(words[pos]), words[pos + 1:]
+    if tool in ("find", "gfind", "bfs"):
+        return _plain_find(args)
+    return not any(a in ("-x", "-X", "--exec", "--exec-batch", "--format") or a.startswith("--format=") for a in args)
+
+
+def _keeps_lines(words: list[str]) -> bool:
+    """Whether a filter passes its input's lines on without joining them."""
+    pos = _command_start(words)
+    if pos >= len(words):
+        return False
+    tool, args = os.path.basename(words[pos]), words[pos + 1:]
+    operands = sum(not a.startswith("-") for a in args)
+    return (tool in ("sort", "uniq") and not operands) or (tool in ("grep", "egrep", "fgrep", "rg") and operands == 1)
+
+
+def _list_count(stages: list[list[str]], cwd: str | None, home: str, consumer: list[str] = []) -> tuple[int, str] | None:
+    """(file count, description) of the names the pipeline STAGES pass to the
+    CONSUMER. `head` lowers the count only while each line holds one name."""
+    narrow = not any(os.path.basename(word) == "xargs" for stage in stages for word in stage)
+    source, lines = None, False
+    plain = narrow and not _nul_separated([word for stage in [*stages, consumer] for word in stage])
+    for stage in stages:
+        found = _producer_count(stage, cwd, home, narrow)
+        limit = _head_limit(stage)
+        if found:
+            source, lines = found, plain and _one_name_per_line(stage)
+        elif limit is not None:
+            if source and lines:
+                source = (min(source[0], limit), source[1])
+        elif not _keeps_lines(stage):
+            lines = False
+    return source
 
 
 def _producer_count(words: list[str], cwd: str | None, home: str, narrow: bool = True) -> tuple[int, str] | None:
@@ -182,13 +228,7 @@ def _xargs_findings(segments, cwd, home) -> list[str]:
                     if path and os.path.isfile(path):
                         source = (_count_lines(path, MAX_FILES), f"a list read from {path}")
             if source is None and len(pipeline) > 1:
-                single = sum(os.path.basename(word) == "xargs" for stage in pipeline for word in stage) == 1
-                plain = _plain_lines(pipeline)
-                for upstream in pipeline[:-1]:
-                    source = _producer_count(upstream, cwd, home, single) or source
-                    limit = _head_limit(upstream) if plain else None
-                    if source and limit is not None:
-                        source = (min(source[0], limit), source[1])
+                source = _list_count(pipeline[:-1], cwd, home, args)
             command = next((a for a in args if not a.startswith("-")), "echo")
             if source and source[0] > MAX_FILES and os.path.basename(command) not in _HARMLESS:
                 findings.append(REASON.format(count=f"more than {MAX_FILES}",
@@ -205,8 +245,13 @@ def _for_findings(segments, substitutions, cwd, home) -> list[str]:
             for word in words[3:]:
                 if word.startswith("__CODEX_SUB_"):
                     index = int(word.strip("_").rpartition("_")[2])
-                    for sub_words, _ in _split_segments(_tokenize(substitutions[index])):
-                        source = _producer_count(sub_words, cwd, home)
+                    stages: list[list[str]] = []
+                    for sub_words, terminator in _split_segments(_tokenize(substitutions[index])):
+                        stages.append(sub_words)
+                        if terminator == "|":
+                            continue
+                        source = _list_count(stages, cwd, home)
+                        stages = []
                         if source and source[0] > MAX_FILES:
                             findings.append(REASON.format(count=f"more than {MAX_FILES}",
                                                           what=f"a `for` loop over {source[1]}"))

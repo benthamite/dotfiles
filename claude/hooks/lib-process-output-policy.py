@@ -52,9 +52,12 @@ def fields(value):
     if not names or any(name not in FIELDS for name in names):
         raise Denied("ps must select only approved non-secret fields, such as pid,ppid,comm,etime")
 
+# Stands for a variable after `-p` or `-P`. check_ps and check_pgrep accept it
+# only where they parse it as that option's value (`pgrep -u -P "$X"` is not).
+PID = "\x01pid"
+
 def literal_pids(base, arguments):
-    """ARGUMENTS with each variable that can only be a process ID replaced by
-    a literal.
+    """ARGUMENTS with each variable that may be a process ID replaced by PID.
 
     The variable must be the whole, double-quoted value of `-p` (ps) or `-P`
     (pgrep): unquoted, it could split into further options. `$$` and `$!` are
@@ -65,15 +68,18 @@ def literal_pids(base, arguments):
         previous = arguments[index - 1].text if index else ""
         quoted = re.fullmatch(r'"\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\}|[0-9$!])"', word.raw)
         if previous == ("-p" if base == "ps" else "-P") and (quoted or word.raw in {"$$", "$!"}):
-            word = TOKENS.Word("0", True, False, "0")
+            word = TOKENS.Word(PID, True, False, PID)
         result.append(word)
     return result
+
+PID_REASON = "a variable is accepted only as the value of ps -p or pgrep -P"
 
 def check_ps(arguments):
     selected = False
     index = 0
     while index < len(arguments):
         value = arguments[index]
+        if value == PID: raise Denied(PID_REASON)
         if value.startswith("--"):
             if value.startswith("--format="):
                 fields(value.split("=", 1)[1]); selected = True
@@ -94,6 +100,7 @@ def check_ps(arguments):
                         index += 1
                         if index >= len(arguments): raise Denied("ps option has no value")
                         operand = arguments[index]
+                    if operand == PID and flag != "p": raise Denied(PID_REASON)
                     if flag == "o": fields(operand); selected = True
                     break
                 if flag not in "AaCcdehrSTwXx":
@@ -104,6 +111,7 @@ def check_ps(arguments):
 
 def check_pgrep(arguments):
     full = listing = False
+    pids = {position for position, value in enumerate(arguments) if value == PID}
     index = 0
     while index < len(arguments):
         value = arguments[index]
@@ -119,13 +127,16 @@ def check_pgrep(arguments):
         elif value.startswith("-"):
             for position, flag in enumerate(value[1:], 1):
                 if flag in "FGPUdgstu":
-                    if position == len(value) - 1: index += 1
+                    if position == len(value) - 1:
+                        index += 1
+                        if flag == "P": pids.discard(index)
                     break
                 if flag == "a": raise Denied("pgrep -a prints full arguments on Linux; use PID-only output")
                 if flag == "f": full = True
                 elif flag == "l": listing = True
                 elif flag not in "Linoqvxcw": raise Denied("unclassified pgrep option may expose process arguments")
         index += 1
+    if pids: raise Denied(PID_REASON)
     if full and listing: raise Denied("pgrep -fl exposes full process arguments on macOS; use pgrep -f or pgrep -l")
 
 def unwrap(words):
@@ -431,7 +442,9 @@ def classify(source, depth=0):
             if match[1] and python_source(head):
                 inspected = project_python_names(body)
             if RELEVANT.search(inspected): raise Denied("process inspection inside interpreter source requires a directly checked shell command")
-        source = prefix + "\n" + source[match.end() + end.end():]
+        # The rest of the operator's line (later stages, redirections) is still shell.
+        line = re.sub(r"^<<-?\s*(['\"]?)\w+\1", "", match[0]).rstrip("\n")
+        source = prefix + line + "\n" + source[match.end() + end.end():].removeprefix("\n")
         match = re.search(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n", source)
     try:
         lifted, captures, procsub = TOKENS._lift_substitutions(source)
@@ -453,7 +466,7 @@ def classify(source, depth=0):
                 if not words: continue
                 base = Path(words[0].text).name
                 arguments = words[1:]
-                if base in {"cat", "head", "tail", "less", "more", "od", "xxd", "strings", "grep", "rg", "sed", "awk"} and any(re.search(r"/proc/[^\s]+/(?:cmdline|environ)(?:$|/)", word.text) for word in arguments):
+                if base in {"cat", "head", "tail", "less", "more", "od", "xxd", "strings", "grep", "rg", "sed", "awk"} and any(re.search(r"/proc/[^\s]+/(?:cmdline|environ)(?:$|/)", word.text) for word in arguments + [TOKENS.Word(r.target.strip("\"'"), False, False, r.target) for r in simple.redirects if r.op.startswith("<")]):
                     raise Denied("process command-line and environment files can expose credentials")
                 if base in {"ps", "pgrep"}:
                     arguments = literal_pids(base, arguments)

@@ -963,7 +963,9 @@ def _shell_allowlist(tool: str, content: str, nested: list[str] | None, literal:
             if contains_normalized_raw_op(raw_op_scan(judged)):
                 return _deny_raw_op_command(tool)
             residual = residual.replace(source, "")
-        if grep("op-automations|op-desktop|OP_RUN_NO_MASKING", sed(residual, _STRIP_QUOTES)):
+        # A literal wrapper holds nothing but the command judged above, whose
+        # quotes are escaped in the program, so `replace` may not find it.
+        if not literal and grep("op-automations|op-desktop|OP_RUN_NO_MASKING", sed(residual, _STRIP_QUOTES)):
             return _deny_op_secret_output(tool, "a 1Password broker is named outside a literal nested exec command")
 
     if any(contains_op_reveal_output(source) for source in [content, *(nested or ())]):

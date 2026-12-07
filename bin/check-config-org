@@ -134,8 +134,13 @@ if [ "$snapshot" = true ]; then
       (temporary (make-temp-file "config-org-check-" t)))
   (unwind-protect
       (progn
-        (when (or init-post-build-hook org-babel-post-tangle-hook)
-          (user-error "Snapshot validation requires reviewed build hooks"))
+        ;; A reviewed hook only reports on a real build; the snapshot build
+        ;; runs with none, and any other hook is refused.
+        (let ((reviewed (quote (use-package-extras-report-stale-options))))
+          (when (seq-some (lambda (fn) (not (memq fn reviewed)))
+                          (append (remq t init-post-build-hook)
+                                  (remq t org-babel-post-tangle-hook)))
+            (user-error "Snapshot validation requires reviewed build hooks")))
         (dolist (file (list input init-user-config-file))
           (when file
             (when-let ((buffer (find-buffer-visiting file)))
@@ -143,7 +148,9 @@ if [ "$snapshot" = true ]; then
                 (when (or (buffer-modified-p)
                           (not (verify-visited-file-modtime buffer)))
                   (user-error "Configuration buffer has unsaved or stale data"))))))
-        (let ((paths-file-config input)
+        (let ((init-post-build-hook nil)
+              (org-babel-post-tangle-hook nil)
+              (paths-file-config input)
               (init-user-config-file
                (when init-user-config-file
                  (let ((copy (expand-file-name "user-config.org" temporary)))

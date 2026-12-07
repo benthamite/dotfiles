@@ -6,6 +6,7 @@ import copy
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -101,6 +102,27 @@ class EntryChecks(unittest.TestCase):
         child = chapter()
         del child["fields"]["author"]
         self.assertIn({"any_of": ["author"]}, self.check(child, parents=collection())["results"][0]["missing_fields"])
+
+    def test_crossref_child_must_not_repeat_container_fields(self):
+        child = chapter()
+        child["fields"].update(date="2000", publisher="Example Press")
+        result = self.check(child, parents=collection())["results"][0]
+        self.assertEqual(result["structural_status"], "fail")
+        self.assertEqual({item["field"] for item in result["invalid_fields"]}, {"date", "publisher"})
+        entry = book()
+        entry["fields"]["crossref"] = "Editor2000Collection"
+        self.assertEqual(self.check(entry, parents=collection())["results"][0]["invalid_fields"], [])
+
+    def test_container_fields_match_ebib_extras(self):
+        source = (ROOT / "emacs/extras/ebib-extras.el").read_text(encoding="utf-8")
+
+        def constant(name):
+            match = re.search(rf"\(defconst {name}\s.*?'\(([^)]*)\)", source, re.DOTALL)
+            return set(re.findall(r'"([^"]+)"', match.group(1)))
+
+        rules = self.rules["crossref_container_fields"]
+        self.assertEqual(set(rules["types"]), constant("ebib-extras-crossref-child-entry-types"))
+        self.assertEqual(set(rules["fields"]), constant("ebib-extras-crossref-inherited-fields"))
 
     def test_crossref_chain_cycles_and_incomplete_parents(self):
         parent = collection()

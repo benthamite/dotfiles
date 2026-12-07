@@ -59,7 +59,8 @@ def load_policy(path: Path) -> dict:
     if not isinstance(rules, dict) or type(rules.get("version")) is not int or rules["version"] != 1:
         raise CheckError("Unsupported bibliography policy version")
     if set(rules) != {"version", "types", "field_rules", "crossref_inheritance",
-                      "forbidden_fields", "semantic_review_required"}:
+                      "crossref_container_fields", "forbidden_fields",
+                      "semantic_review_required"}:
         raise CheckError("Policy contains missing or unknown rule sections")
     types = rules.get("types")
     if not isinstance(types, dict) or not types:
@@ -87,6 +88,11 @@ def load_policy(path: Path) -> dict:
             or any(not _string_list(fields) or not fields or not all(_field_name(field) for field in fields)
                    for fields in inheritance.values())):
         raise CheckError("Policy crossref_inheritance must map fields to nonempty field lists")
+    container = rules.get("crossref_container_fields")
+    if (not isinstance(container, dict) or set(container) != {"types", "fields"}
+            or not _string_list(container["types"]) or not _string_list(container["fields"])
+            or not all(_field_name(field) for field in container["fields"])):
+        raise CheckError("Policy crossref_container_fields must list child types and fields")
     forbidden = rules.get("forbidden_fields")
     if (not isinstance(forbidden, dict)
             or not all(_field_name(field) for field in forbidden)
@@ -329,6 +335,12 @@ def check_entries(value, rules: dict, *, parents=None, check_files=False,
             invalid.append({"field": "crossref", "reason": problem})
         elif _present(fields.get("crossref", "")):
             result["semantic_review_required"].append("Verify that the supplied crossref parent is the correct work and edition.")
+        if (_present(fields.get("crossref", ""))
+                and entry["entrytype"] in rules["crossref_container_fields"]["types"]):
+            for field in rules["crossref_container_fields"]["fields"]:
+                if _present(fields.get(field, "")):
+                    invalid.append({"field": field,
+                                    "reason": "Crossref child repeats a container field; keep it on the parent"})
         required = [[name] for name in spec.get("required", [])] + spec.get("required_any", [])
         for group in required:
             if not any(_present(_effective(entry, field, index, rules["crossref_inheritance"])[0])

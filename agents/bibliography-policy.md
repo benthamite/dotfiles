@@ -24,7 +24,9 @@ decision here instead of copying it into skills, project instructions or logs.
   require bibliography entries. Preserve links serving those purposes.
 - For a separately cited chapter, essay or entry, add its correct container
   first and use a resolving `crossref`. Keep container metadata on the parent;
-  use the chapter's own author/title and applicable locators.
+  use the chapter's own author/title and applicable locators. A child must not
+  repeat the container fields listed under `crossref_container_fields` below,
+  even with the parent's value; Ebib processing rejects such an entry.
 - Search all applicable configured bibliography files before import. Reuse an
   entry only after matching work and edition, including creator roles and
   language. A matching title or collision-free key is insufficient.
@@ -163,6 +165,11 @@ separate outcomes. None alone certifies the complete entry.
       "booktitle": ["booktitle", "title"], "editor": ["editor"],
       "publisher": ["publisher"], "location": ["location"],
       "date": ["date"], "langid": ["langid"]
+    },
+    "crossref_container_fields": {
+      "types": ["incollection", "inbook", "bookinbook", "inproceedings",
+                "inreference", "suppbook", "suppcollection"],
+      "fields": ["booktitle", "editor", "publisher", "location", "date", "isbn"]
     },
     "forbidden_fields": {},
     "semantic_review_required": [

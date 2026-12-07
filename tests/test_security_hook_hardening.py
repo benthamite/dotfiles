@@ -13,17 +13,20 @@ from agent_guard.policies import sensitive_read  # noqa: E402
 
 
 DOTFILES = Path(__file__).resolve().parents[1]
+# The guard trusts the helper and the secrets file only at their canonical
+# paths, never a worktree's copy, so the test names those.
+CANONICAL = Path.home() / "repos/dotfiles"
 SENSITIVE_READ_GUARDS = (
     DOTFILES / "claude/hooks/block-sensitive-read.sh",
     DOTFILES / "codex/hooks/block-sensitive-read.sh",
     DOTFILES / "claude/hooks/pretooluse-bash.sh",
 )
 SENSITIVE_READ_HELPERS = {
-    DOTFILES / "claude/hooks/block-sensitive-read.sh": DOTFILES
+    DOTFILES / "claude/hooks/block-sensitive-read.sh": CANONICAL
     / "macos/.claude/skills/security-audit/scripts/classify-shell-exports.py",
-    DOTFILES / "codex/hooks/block-sensitive-read.sh": DOTFILES
+    DOTFILES / "codex/hooks/block-sensitive-read.sh": CANONICAL
     / "macos/.codex/skills/security-audit/scripts/classify-shell-exports.py",
-    DOTFILES / "claude/hooks/pretooluse-bash.sh": DOTFILES
+    DOTFILES / "claude/hooks/pretooluse-bash.sh": CANONICAL
     / "macos/.claude/skills/security-audit/scripts/classify-shell-exports.py",
 }
 
@@ -96,7 +99,7 @@ class ProtectedHookRegistrationTests(unittest.TestCase):
 
 class SensitiveReadGuardTests(unittest.TestCase):
     def test_value_free_shell_export_classifier_is_allowed(self):
-        secrets = DOTFILES / "shell/.zshenv-secrets"
+        secrets = CANONICAL / "shell/.zshenv-secrets"
         for guard, helper in SENSITIVE_READ_HELPERS.items():
             with self.subTest(guard=guard):
                 command = f'python3 "{helper}" "{secrets}"'

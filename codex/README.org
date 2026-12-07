@@ -766,6 +766,10 @@ checks startup effects and runtime identity, and accepts automation that observe
 the real criterion. Historical scheduler evidence and black-box service checks
 are credited only for what they establish; retry cohorts cannot erase failures.
 
+Since 2026-12-07 =end-to-end= and =elisp-conventions= send Emacs commands and
+keys to a separate Emacs, never to the active session, where the =emacsclient=
+shim refuses them (=shell/README.org=).
+
 The =elisp-conventions= skill distinguishes registry IDs, checkout evidence
 labels, unmanaged packages and non-package files. Batch and ERT runners use a
 clean source-first Emacs without deleting bytecode or falling back to the

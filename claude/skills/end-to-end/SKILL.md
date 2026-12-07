@@ -184,8 +184,9 @@ that interaction ineligible for this skill.
 
 ## Surface-specific evidence
 
-- **Live Emacs UI:** after any needed and authorized reload, use the real displayed buffer
-  or an equivalent displayed buffer with the same mode and state. Run the exact
+- **Live Emacs UI:** run commands and keys in a separate Emacs with its own window, never in
+  Pablo's active session, where the `emacsclient` shim refuses them. Use a displayed buffer
+  with the same mode and state, on copies of any data the command reads or writes. Run the exact
   command or key binding; when keys matter, confirm the active keymap resolves
   the binding to the expected command. Observe applicable visible text or
   overlay strings, face/remapping state, and the post-command buffer result.

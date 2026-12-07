@@ -89,6 +89,14 @@ verified commit; deal with each before trusting the result:
 - Do not send `font-lock-ensure`, interactive commands, unbounded loops,
   character-by-character buffer scans, or any expression with unpredictable
   runtime through `emacsclient -e`.
+- The `emacsclient` shim refuses an evaluation that calls `call-interactively`,
+  `command-execute`, `execute-kbd-macro`, `funcall-interactively` or
+  `execute-extended-command`, directly or in a script it loads from a temporary
+  directory. Test a command or key in a separate Emacs with its own window, on
+  copies of the data it reads or writes, and load only the checked code into the
+  active session. Do not get around the refusal by calling the command as a
+  function: on 2026-12-07 a script that ran `RET` in the active session opened a
+  buffer whose photo crashed Emacs and every agent session in it.
 - When acceptance requires an actual menu/buffer/interactive workflow, use
   `end-to-end` for that authorized bounded user-visible check rather than forcing
   it through an unsafe synchronous RPC. Preserve pre-existing buffers/state.

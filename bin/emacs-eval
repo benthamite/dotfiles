@@ -61,11 +61,14 @@ def wrapped_expression(expression: str) -> str:
             (t (setq shortened t) (format "<%s>" (type-of value))))))
       (let* ((answer
               (condition-case err
-                  (list t (brief
-                           (eval (car (read-from-string
-                                       (decode-coding-string
-                                        (base64-decode-string "ENCODED")
-                                        'utf-8-unix))) t) 0))
+                  (let ((form (car (read-from-string
+                                    (decode-coding-string
+                                     (base64-decode-string "ENCODED")
+                                     'utf-8-unix)))))
+                    ;; The emacsclient shim cannot see into the encoded text.
+                    (when (and (consp form) (boundp 'agent-eval-check))
+                      (funcall (symbol-value 'agent-eval-check) form))
+                    (list t (brief (eval form t) 0)))
                 ((error quit)
                  (list nil (brief (list :error (car err) :data (cdr err)) 0)))))
              (print-length 16) (print-level 8) (print-circle t)

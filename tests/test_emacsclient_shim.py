@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import time
@@ -13,20 +14,33 @@ import unittest
 
 DOTFILES = Path(__file__).resolve().parents[1]
 SHIM = DOTFILES / "shell/shims/emacsclient"
-LIMIT_FORM = ('(let ((inhibit-interaction t) (inhibit-debugger t) (inhibit-debug-on-entry t)) '
+
+
+def shim_lisp(name):
+    """Return the Lisp the shim keeps in its shell variable NAME."""
+    return re.search(rf"^{name}='(.*)'$", SHIM.read_text(), re.M).group(1)
+
+
+LIMIT_FORM = ('(progn (defvar agent-eval-commands) (defvar agent-eval-check) '
+              '(defvar agent-eval-loader) (let* ((agent-eval-commands '
+              + shim_lisp("commands") + ') (agent-eval-check ' + shim_lisp("check")
+              + ') (agent-eval-loader load-source-file-function) '
+              '(load-source-file-function ' + shim_lisp("loader") + ')) '
+              '(let ((inhibit-interaction t) (inhibit-debugger t) (inhibit-debug-on-entry t)) '
               '(let* ((agent-eval--source "{}") (agent-eval--read (read-from-string '
               'agent-eval--source))) (condition-case nil (progn (read-from-string '
               'agent-eval--source (cdr agent-eval--read)) (error "Agent evaluation must be '
               'exactly one Lisp expression, but text follows it")) (end-of-file nil) '
               '(invalid-read-syntax (error "Agent evaluation must be exactly one balanced Lisp '
-              'expression, but unbalanced text follows it"))) (let ((agent-eval--value '
+              'expression, but unbalanced text follows it"))) (when (consp (car agent-eval--read)) '
+              '(funcall agent-eval-check (car agent-eval--read))) (let ((agent-eval--value '
               '(with-timeout (15 (error "Agent evaluation exceeded EMACSCLIENT_EVAL_LIMIT (%ss)" '
               '15)) (eval (car agent-eval--read) t)))) (if (or (stringp agent-eval--value) '
               '(numberp agent-eval--value) (symbolp agent-eval--value)) agent-eval--value '
               '(let ((agent-eval--size (length (prin1-to-string agent-eval--value)))) '
               '(if (> agent-eval--size 4000) (error "Agent evaluation result too large to print '
               'safely (%d chars, limit EMACSCLIENT_EVAL_MAX_PRINT); return a string or a narrower '
-              'value" agent-eval--size) agent-eval--value))))))')
+              'value" agent-eval--size) agent-eval--value))))))))')
 VISIT_FORM = ('(let* ((agent-visit--files (quote ({}))) (agent-visit--buffers '
               '(server-visit-files agent-visit--files nil t))) (cond ((null '
               'agent-visit--buffers) nil) ((or isearch-mode (> (minibuffer-depth) 0)) '
@@ -311,6 +325,50 @@ class LiveServerTest(unittest.TestCase):
         result = self.ask("(make-list 3000 (quote abcdef))")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("too large to print safely (21001 chars", result.stderr)
+
+    def assert_refused(self, result):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("runs an interactive command or keys", result.stderr)
+        self.assertEqual(self.real("(boundp (quote shim-test-keys))"), "nil")
+
+    def test_interactive_commands_are_refused_before_anything_runs(self):
+        for form in ["(progn (setq shim-test-keys t) (call-interactively (quote ignore)))",
+                     '(let ((x 1)) (setq shim-test-keys x) (execute-kbd-macro (kbd "RET")))',
+                     "(progn (setq shim-test-keys t) (run-at-time 0 nil"
+                     " (function call-interactively) (quote ignore)))",
+                     "(progn (setq shim-test-keys t) (funcall (quote command-execute)"
+                     " (quote ignore)))"]:
+            with self.subTest(form=form):
+                self.assert_refused(self.ask(form))
+
+    def test_interactive_commands_in_a_loaded_script_are_refused(self):
+        # 2026-12-07: the script that crashed Emacs ran RET this way.
+        script = self.scratch_file("check.el", ";;; -*- lexical-binding: t -*-\n"
+                                   "(setq shim-test-keys t)\n"
+                                   '(let ((cmd (key-binding (kbd "RET"))))\n'
+                                   "  (call-interactively cmd))\n")
+        self.assert_refused(self.ask(f'(progn (load "{script}" nil t) 1)'))
+        self.assert_refused(self.ask(f'(load-file "{script}")'))
+
+    def test_other_scripts_and_package_commands_still_run(self):
+        script = self.scratch_file("fine.el", ";;; -*- lexical-binding: t -*-\n"
+                                   ";; (call-interactively 'x) in a comment\n"
+                                   '(setq shim-test-fine "call-interactively")\n')
+        self.assertEqual(self.ask(f'(progn (load "{script}" nil t) shim-test-fine)')
+                         .stdout.strip(), '"call-interactively"')
+        # A function already defined may use them, as package commands do.
+        self.real("(defun shim-test-package () (call-interactively (function ignore)) 7)")
+        self.assertEqual(self.ask("(shim-test-package)").stdout.strip(), "7")
+        self.assertEqual(self.ask("(quote (a . b))").stdout.strip(), "(a . b)")
+
+    def test_emacs_eval_refuses_interactive_commands(self):
+        env = {**os.environ, "CLAUDECODE": "1", "EMACSCLIENT_SHIM_REAL": REAL_CLIENT}
+        run = lambda form: subprocess.run(
+            [str(DOTFILES / "bin/emacs-eval"), "--socket-name", self.sock, form],
+            env=env, capture_output=True, text=True, timeout=20)
+        self.assertIn("runs an interactive command or keys",
+                      run("(call-interactively (quote ignore))").stdout)
+        self.assertIn('"result": "3"', run("(+ 1 2)").stdout)
 
 
 class DebuggerInteractionTest(unittest.TestCase):

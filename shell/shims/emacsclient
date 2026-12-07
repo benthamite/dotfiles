@@ -58,6 +58,19 @@
 # Emacs. Configuration changes go through init-build-profile and a narrow
 # evaluation of the changed form.
 #
+# Agents do not press keys in Pablo's Emacs. On 2026-12-07 an agent's script
+# ran the command bound to RET in a chat buffer of his live session; the
+# buffer it opened held a photo that crashed Emacs inside macOS's drawing code,
+# and every session in that Emacs went down with it. The written rule against
+# it had been read seconds earlier. So before an agent evaluation runs, its
+# expression is searched for calls to the functions in agent-eval-commands, and
+# so is each .el file it loads from a temporary directory, where agents keep
+# their scripts; a match is an error and that expression or file does not run.
+# Package code is not searched: its commands may use those functions.
+# bin/emacs-eval sends its expression encoded, and calls agent-eval-check on it
+# itself. Not caught: a command called as an ordinary function, a compiled
+# script, and a script kept outside the temporary directories.
+#
 # Emacs does nothing else while it evaluates, and `with-timeout' cannot stop
 # Lisp that keeps computing, so no limit protects Pablo from a slow agent
 # evaluation. On 2026-11-15 an agent's `steward-model-scan' (now `protean-model-scan') froze his Emacs
@@ -127,6 +140,11 @@ loads_init_file() {
 		printf '%s' "$1" | grep -Eq '(^|[^[:alnum:]_-])((early|late)-)?init\.elc?([^[:alnum:]_.-]|$)|user-init-file|early-init-file'
 }
 
+# The Lisp that refuses interactive commands; see the header.
+commands='(quote (call-interactively command-execute execute-kbd-macro funcall-interactively execute-extended-command))'
+check='(lambda (form) (let ((pending (list form))) (while pending (let ((item (pop pending))) (when (or (memq (car item) agent-eval-commands) (and (memq (car item) (quote (quote function))) (memq (car-safe (cdr item)) agent-eval-commands))) (error "Agent evaluation refused: it runs an interactive command or keys in the live Emacs. Test commands in a separate Emacs, see elisp-conventions, references/live-verification.md")) (while (consp item) (when (consp (car item)) (push (car item) pending)) (setq item (cdr item)))))))'
+loader='(lambda (full &rest arguments) (when (string-match-p "\\`\\(?:/private\\)?/\\(?:tmp\\|var/folders\\)/" (file-truename full)) (with-temp-buffer (insert-file-contents full) (condition-case nil (while t (let ((form (read (current-buffer)))) (when (consp form) (funcall agent-eval-check form)))) ((end-of-file invalid-read-syntax) nil)))) (apply agent-eval-loader full arguments))'
+
 limit=${EMACSCLIENT_EVAL_LIMIT:-15}
 maxprint=${EMACSCLIENT_EVAL_MAX_PRINT:-4000}
 if [ "$eval_mode" = 1 ] && [ "$limit" != 0 ] &&
@@ -148,7 +166,7 @@ if [ "$eval_mode" = 1 ] && [ "$limit" != 0 ] &&
 				exit 1
 			fi
 			quoted=$(printf '%s' "$arg" | sed 's/[\\"]/\\&/g')
-			arg="(let ((inhibit-interaction t) (inhibit-debugger t) (inhibit-debug-on-entry t)) (let* ((agent-eval--source \"$quoted\") (agent-eval--read (read-from-string agent-eval--source))) (condition-case nil (progn (read-from-string agent-eval--source (cdr agent-eval--read)) (error \"Agent evaluation must be exactly one Lisp expression, but text follows it\")) (end-of-file nil) (invalid-read-syntax (error \"Agent evaluation must be exactly one balanced Lisp expression, but unbalanced text follows it\"))) (let ((agent-eval--value (with-timeout ($limit (error \"Agent evaluation exceeded EMACSCLIENT_EVAL_LIMIT (%ss)\" $limit)) (eval (car agent-eval--read) t)))) (if (or (stringp agent-eval--value) (numberp agent-eval--value) (symbolp agent-eval--value)) agent-eval--value (let ((agent-eval--size (length (prin1-to-string agent-eval--value)))) (if (> agent-eval--size $maxprint) (error \"Agent evaluation result too large to print safely (%d chars, limit EMACSCLIENT_EVAL_MAX_PRINT); return a string or a narrower value\" agent-eval--size) agent-eval--value))))))"
+			arg="(progn (defvar agent-eval-commands) (defvar agent-eval-check) (defvar agent-eval-loader) (let* ((agent-eval-commands $commands) (agent-eval-check $check) (agent-eval-loader load-source-file-function) (load-source-file-function $loader)) (let ((inhibit-interaction t) (inhibit-debugger t) (inhibit-debug-on-entry t)) (let* ((agent-eval--source \"$quoted\") (agent-eval--read (read-from-string agent-eval--source))) (condition-case nil (progn (read-from-string agent-eval--source (cdr agent-eval--read)) (error \"Agent evaluation must be exactly one Lisp expression, but text follows it\")) (end-of-file nil) (invalid-read-syntax (error \"Agent evaluation must be exactly one balanced Lisp expression, but unbalanced text follows it\"))) (when (consp (car agent-eval--read)) (funcall agent-eval-check (car agent-eval--read))) (let ((agent-eval--value (with-timeout ($limit (error \"Agent evaluation exceeded EMACSCLIENT_EVAL_LIMIT (%ss)\" $limit)) (eval (car agent-eval--read) t)))) (if (or (stringp agent-eval--value) (numberp agent-eval--value) (symbolp agent-eval--value)) agent-eval--value (let ((agent-eval--size (length (prin1-to-string agent-eval--value)))) (if (> agent-eval--size $maxprint) (error \"Agent evaluation result too large to print safely (%d chars, limit EMACSCLIENT_EVAL_MAX_PRINT); return a string or a narrower value\" agent-eval--size) agent-eval--value))))))))"
 			wrapped=1
 			agent_eval=1
 		elif [ "$options_done" = 0 ]; then

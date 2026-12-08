@@ -115,11 +115,12 @@ isn’t open."
 ;;;;; Feeds that keep failing
 
 ;; A feed that fails once is retried by the next update; one that fails
-;; every update for a day needs Pablo (it moved, died or changed format).
-;; Until 7 Dec 2026 both only reached elfeed's log.  The second is reported
-;; as a failure of the scheduled job `elfeed-update' (dotfiles
-;; claude/context/repair.md, principle 4); the first is not, since the
-;; next update covers it (alerting.md, "Nothing to do, no alert").
+;; every update for a day has moved, died or changed format.  Until 7 Dec
+;; 2026 both only reached elfeed's log.  The second is reported under the job
+;; `elfeed-feed', which the launchd registry's `emacs_jobs' sends to the
+;; responder's weekly digest: worth knowing, never urgent (Pablo, 8 Dec
+;; 2026).  The first is not reported, since the next update covers it
+;; (dotfiles claude/context/alerting.md, "Nothing to do, no alert").
 
 (defvar simple-extras-scheduled-job-current)
 (declare-function simple-extras-scheduled-job-failed "simple-extras")
@@ -154,7 +155,7 @@ already waited for the failure to persist."
                (>= (- now (car entry)) elfeed-extras-feed-failure-report-after))
       (setf (nth 2 entry) t)
       (simple-extras-scheduled-job-failed
-       'elfeed-update
+       'elfeed-feed
        (list 'error (format "the feed %s has failed every update for over %s; last error: %s"
                             url (format-seconds "%Y, %D, %H" elfeed-extras-feed-failure-report-after)
                             (truncate-string-to-width text 200)))

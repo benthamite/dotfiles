@@ -2,6 +2,7 @@
 
 import importlib.machinery
 import importlib.util
+import json
 import os
 import pathlib
 import stat
@@ -53,13 +54,13 @@ class SyncTest(unittest.TestCase):
         git(self.local, "commit", "-q", "-m", "init")
         git(self.local, "push", "-q", "-u", "origin", "main")
         git(base, "clone", "-q", str(self.remote), str(self.other))
-        # A fake heartbeat client that records each call and its stdin.
+        self.failures = base / "state" / "failures.jsonl"
+        # A fake heartbeat client that records each call.
         self.calls = base / "calls.log"
         self.heartbeat = base / "heartbeat"
         self.heartbeat.write_text(
             "#!/bin/sh\n"
             f'printf "%s\\n" "$*" >> "{self.calls}"\n'
-            f'if [ "$1" != send ]; then cat >> "{self.calls}"; fi\n'
         )
         self.heartbeat.chmod(self.heartbeat.stat().st_mode | stat.S_IXUSR)
         self.old_env = {k: os.environ.get(k) for k in GIT_ENV}
@@ -84,7 +85,15 @@ class SyncTest(unittest.TestCase):
         git(self.other, "push", "-q")
 
     def run_sync(self, *repos):
-        return self.mod.main(["--heartbeat", str(self.heartbeat), *map(str, repos)])
+        return self.mod.main(["--heartbeat", str(self.heartbeat),
+                              "--failures", str(self.failures), *map(str, repos)])
+
+    def failure(self):
+        """The one recorded failure, as (job, text)."""
+        [line] = self.failures.read_text().splitlines()
+        record = json.loads(line)
+        self.assertIsInstance(record["at"], float)
+        return record["job"], record["text"]
 
     def calls_text(self):
         return self.calls.read_text() if self.calls.exists() else ""
@@ -118,12 +127,13 @@ class SyncTest(unittest.TestCase):
         self.assertFalse((self.local / ".git" / "MERGE_HEAD").exists())
         self.assertEqual((self.local / "a.txt").read_text(), "mine\n")
         self.assertEqual(git(self.local, "status", "--porcelain"), "")
-        calls = self.calls_text()
-        self.assertIn("report midnight-repo-sync", calls)
-        self.assertIn(str(self.local), calls)
-        self.assertIn("conflict", calls)
+        job, text = self.failure()
+        self.assertEqual(job, "midnight-repo-sync-local")
+        self.assertIn(str(self.local), text)
+        self.assertIn("conflict", text)
+        self.assertEqual(self.failures.stat().st_mode & 0o777, 0o600)
         # The run itself completed, so its heartbeat is still sent.
-        self.assertTrue(calls.endswith("send midnight-repo-sync\n"))
+        self.assertEqual(self.calls_text(), "send midnight-repo-sync\n")
 
     def test_rejected_push_is_reported(self):
         hook = self.remote / "hooks" / "pre-receive"
@@ -131,18 +141,17 @@ class SyncTest(unittest.TestCase):
         hook.chmod(0o755)
         self.write(self.local, "b.txt", "new\n")
         self.run_sync(self.local)
-        calls = self.calls_text()
-        self.assertIn("report midnight-repo-sync", calls)
-        self.assertIn("push", calls)
-        self.assertIn("refused by test", calls)
+        _, text = self.failure()
+        self.assertIn("push", text)
+        self.assertIn("refused by test", text)
 
     def test_missing_repository_is_reported(self):
         missing = pathlib.Path(self.tmp.name) / "gone"
         self.write(self.local, "b.txt", "new\n")
         self.run_sync(missing, self.local)
-        calls = self.calls_text()
-        self.assertIn("report midnight-repo-sync", calls)
-        self.assertIn(str(missing), calls)
+        job, text = self.failure()
+        self.assertEqual(job, "midnight-repo-sync-gone")
+        self.assertIn(str(missing), text)
         # The other repository is still synced.
         self.assert_in_sync()
 
@@ -155,18 +164,16 @@ class SyncTest(unittest.TestCase):
         self.assertTrue((self.local / ".git" / "MERGE_HEAD").exists())
         self.run_sync(self.local)
         self.assertTrue((self.local / ".git" / "MERGE_HEAD").exists())
-        self.assertIn("in the middle of", self.calls_text())
+        self.assertIn("in the middle of", self.failure()[1])
 
-    def test_undelivered_report_withholds_heartbeat_and_fails(self):
-        self.heartbeat.write_text(
-            "#!/bin/sh\n"
-            f'printf "%s\\n" "$*" >> "{self.calls}"\n'
-            'if [ "$1" = report ]; then exit 1; fi\n'
-        )
-        self.remote_commit("a.txt", "theirs\n")
-        self.write(self.local, "a.txt", "mine\n")
-        self.assertNotEqual(self.run_sync(self.local), 0)
-        self.assertNotIn("send midnight-repo-sync", self.calls_text())
+    def test_unrecorded_failure_withholds_heartbeat_and_fails(self):
+        self.failures = pathlib.Path("/dev/null/failures.jsonl")
+        missing = pathlib.Path(self.tmp.name) / "gone"
+        self.write(self.local, "b.txt", "new\n")
+        self.assertNotEqual(self.run_sync(missing, self.local), 0)
+        self.assertEqual(self.calls_text(), "")
+        # The other repository is still synced.
+        self.assert_in_sync()
 
 
 if __name__ == "__main__":

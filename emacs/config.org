@@ -3383,8 +3383,8 @@ with the sweep once Emacs is fixed.
   ;; Workaround (approved 2026-11-28): see the section's text.
   (simple-extras-filter-flag-mode)
   ;; Workaround (approved 2026-12-06): see the section's text.
-  ;; Failures of the jobs these packages run unattended reach the shared
-  ;; alert service, as every scheduled job's do (`simple-extras-run-scheduled-job').
+  ;; Failures of the jobs these packages run unattended are recorded for the
+  ;; repair responder, as every scheduled job's are (`simple-extras-run-scheduled-job').
   (dolist (hook '(agent-auto-failure-functions
                   epoch-failure-functions
                   org-linear-failure-functions

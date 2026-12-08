@@ -461,7 +461,7 @@ Calls that differ only in their arguments each get their own probe: the key is t
 :CUSTOM_ID: h:scheduled-jobs
 :END:
 
-Nothing Emacs runs unattended may fail silently. Until 7 December 2026 the steps of ~midnight-hook~ and the timers that sync or fetch wrote their errors only to =*Messages*=: the nightly push of one repository failed unseen for three months. A scheduled job therefore reports its failures through the shared alert service, the same route the nightly repository sync uses.
+Nothing Emacs runs unattended may fail silently. Until 7 December 2026 the steps of ~midnight-hook~ and the timers that sync or fetch wrote their errors only to =*Messages*=: the nightly push of one repository failed unseen for three months. A scheduled job therefore records its failures in a file that the daily launchd audit reads. The audit hands each failed job to the repair responder, which looks into it and emails only what needs a person (=responder/emacs_jobs.py= in the =launchd= repository).
 
 #+findex: simple-extras-run-scheduled-job
 The function ~simple-extras-run-scheduled-job~ calls a job with its arguments, with ~debug-on-error~ bound to ~nil~ and ~enable-local-variables~ to ~:safe~. If the job signals an error or quits, it reports the failure and returns ~nil~; otherwise it returns the job's value. Give a timer this function and the job:
@@ -476,8 +476,8 @@ The function ~simple-extras-run-scheduled-job~ calls a job with its arguments, w
 While a job runs, ~simple-extras-scheduled-job-current~ names it. Code that starts asynchronous work saves it, and reports a failure that arrives later, in a callback or process sentinel, under that job: Forge pulls, org-gcal's sync chain, the all-mail sync, the ledger price updates. Packages that schedule their own work expose a =*-failure-functions= hook instead, which the configuration connects to ~simple-extras-scheduled-job-failed~.
 
 #+findex: simple-extras-scheduled-job-failed
-#+vindex: simple-extras-scheduled-job-report-delay
-The function ~simple-extras-scheduled-job-failed~ records a failure: it echoes it and, if it persists, queues it for the next report. A job that catches its own errors calls it from its handler. The report goes out ~simple-extras-scheduled-job-report-delay~ seconds (default 15 minutes) after the first failure it holds, so failures close together arrive as one email.
+#+vindex: simple-extras-scheduled-job-failures-file
+The function ~simple-extras-scheduled-job-failed~ echoes a failure and, if it persists, reports it: it appends a line of JSON with the time, the job and the error to ~simple-extras-scheduled-job-failures-file~ (default =~/.local/state/emacs-scheduled-jobs/failures.jsonl=). A job that catches its own errors calls it from its handler. A failure that cannot be written is echoed.
 
 #+vindex: simple-extras-scheduled-job-grace
 #+vindex: simple-extras-scheduled-job-streak-gap
@@ -487,15 +487,12 @@ A failure that the next run clears is not reported. Jobs report their failures b
 #+vindex: simple-extras-scheduled-job-immediate
 #+vindex: simple-extras-scheduled-job-immediate-jobs
 #+findex: simple-extras-scheduled-job-failed-at-once
-A job that runs less often than every two hours, or that reports a lasting failure only once, never forms a streak, so its failures skip the grace period and are queued at once. That holds for a failure reported with a non-nil third argument, for one of a job in ~simple-extras-scheduled-job-immediate-jobs~, for one reported through ~simple-extras-scheduled-job-failed-at-once~ (for a package hook whose every failure is reported once), and for every failure while ~simple-extras-scheduled-job-immediate~ is non-nil. ~simple-extras-call-verbosely-in-background~ binds that variable around the steps of ~midnight-hook~, which run once a day; code that saves ~simple-extras-scheduled-job-current~ to report a failure later saves this variable with it. A failure without a streak that the report already holds is counted rather than listed again. Only errors signaled while the job's function runs are caught here; an error in a callback the job left behind (a process sentinel, a network reply) is reported where that callback ends, as below.
-
-#+findex: simple-extras-scheduled-job-report
-#+vindex: simple-extras-scheduled-job-alert-program
-#+vindex: simple-extras-scheduled-job-monitor
-The function ~simple-extras-scheduled-job-report~ sends the queued failures at once, in one report, by running ~simple-extras-scheduled-job-alert-program~ (=launchd-heartbeat.py= in the =launchd= repository) as =report= for the monitor ~simple-extras-scheduled-job-monitor~ (=emacs-scheduled-jobs=). The client reaches the network in a subprocess, so Emacs never waits for it. A report that cannot be delivered is echoed and not kept for later.
+A job that runs less often than every two hours, or that reports a lasting failure only once, never forms a streak, so its failures skip the grace period and are reported at once. That holds for a failure reported with a non-nil third argument, for one of a job in ~simple-extras-scheduled-job-immediate-jobs~, for one reported through ~simple-extras-scheduled-job-failed-at-once~ (for a package hook whose every failure is reported once), and for every failure while ~simple-extras-scheduled-job-immediate~ is non-nil. ~simple-extras-call-verbosely-in-background~ binds that variable around the steps of ~midnight-hook~, which run once a day; code that saves ~simple-extras-scheduled-job-current~ to report a failure later saves this variable with it. Only errors signaled while the job's function runs are caught here; an error in a callback the job left behind (a process sentinel, a network reply) is reported where that callback ends, as below.
 
 #+findex: simple-extras-scheduled-jobs-heartbeat
-The function ~simple-extras-scheduled-jobs-heartbeat~, the last step of ~midnight-hook~, sends any queued report and then the monitor's daily heartbeat. It withholds the heartbeat when a report was lost since the last one, so the monitor goes stale and the alert service reports that instead.
+#+vindex: simple-extras-scheduled-job-alert-program
+#+vindex: simple-extras-scheduled-job-monitor
+The function ~simple-extras-scheduled-jobs-heartbeat~, the last step of ~midnight-hook~, sends the daily heartbeat of the monitor ~simple-extras-scheduled-job-monitor~ (=emacs-scheduled-jobs=) by running ~simple-extras-scheduled-job-alert-program~ (=launchd-heartbeat.py= in the =launchd= repository). The client reaches the network in a subprocess, so Emacs never waits for it. The heartbeat is withheld when a failure could not be recorded since the last one, so the monitor goes stale and the alert service reports that instead.
 
 ** Reaping closed server clients
 :PROPERTIES:

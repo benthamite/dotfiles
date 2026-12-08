@@ -1540,12 +1540,13 @@ dropped."
 ;; three months, and babel-refs' db.bib went unrefreshed for two.  A scheduled
 ;; job therefore runs through `simple-extras-run-scheduled-job' (or, in
 ;; `midnight-hook', `simple-extras-call-verbosely-in-background'), which
-;; collects its failures and emails them in one report through the shared
-;; alert service (claude/context/alerting.md), the route
-;; bin/midnight-repo-sync uses.  The last step of `midnight-hook' sends that
-;; monitor's daily heartbeat, withheld when a report was lost.
+;; records its failures in `simple-extras-scheduled-job-failures-file'.  The
+;; daily launchd audit reads that file and hands each failed job to the repair
+;; responder, so Pablo hears only of what needs him (8 Dec 2026; until then
+;; every failure was emailed to him).  The last step of `midnight-hook' sends
+;; a daily heartbeat, withheld when a failure could not be recorded.
 ;;
-;; A failure that the next run clears is not worth an email (7 Dec 2026: two
+;; A failure that the next run clears is not worth a report (7 Dec 2026: two
 ;; reported one-off TLS resets of org-linear's sync).  Jobs report only their
 ;; failures, not their successes, so persistence is judged from failure times
 ;; alone: each job keeps a failure streak, its failures each within
@@ -1562,9 +1563,10 @@ dropped."
 ;;   steps that fail later in a sentinel or callback);
 ;; - the jobs in `simple-extras-scheduled-job-immediate-jobs': the Tlön and
 ;;   Epoch Forge pulls and Tlön's database refresh, which run on idle timers
-;;   of one hour or more, so a blip costs at most one email; and the
-;;   failures org-linear, agent-auto and wikipedia report once per
-;;   condition, under jobs of their own;
+;;   of one hour or more (the audit counts them only when they repeat:
+;;   `emacs_jobs' in launchd's registry/jobs.json); and the failures
+;;   org-linear, agent-auto and wikipedia report once per condition, under
+;;   jobs of their own;
 ;; - every failure of Protean, which reports each failure once
 ;;   (`simple-extras-scheduled-job-failed-at-once'), and the one-off
 ;;   reports of ebib's PDF queue and elfeed's persistent feed failures.
@@ -1572,22 +1574,24 @@ dropped."
 ;; Elfeed 5 min, Org Roam 20 min) fire once per idle stretch, so while
 ;; Emacs sits idle a failure waits, unreported, for the next stretch of use.
 
+(defcustom simple-extras-scheduled-job-failures-file
+  "~/.local/state/emacs-scheduled-jobs/failures.jsonl"
+  "File where scheduled-job failures are recorded, one JSON object a line.
+Each has `at', the time in seconds since the epoch, `job' and `text'.  The
+launchd audit reads it from the path in its registry's `emacs_jobs'."
+  :type 'file
+  :group 'simple-extras)
+
 (defcustom simple-extras-scheduled-job-alert-program
   (file-name-concat paths-dir-personal-repos "launchd/bin/launchd-heartbeat.py")
-  "Client of the shared alert service that reports scheduled-job failures.
-It is called as PROGRAM report MONITOR, with the report on its standard
-input, and as PROGRAM send MONITOR for the heartbeat."
+  "Client of the shared alert service that sends the scheduled-jobs heartbeat.
+It is called as PROGRAM send MONITOR."
   :type 'file
   :group 'simple-extras)
 
 (defcustom simple-extras-scheduled-job-monitor "emacs-scheduled-jobs"
-  "Monitor of the shared alert service that receives scheduled-job reports."
+  "Monitor of the shared alert service that receives the heartbeat."
   :type 'string
-  :group 'simple-extras)
-
-(defcustom simple-extras-scheduled-job-report-delay (* 15 60)
-  "Seconds to collect scheduled-job failures before reporting them together."
-  :type 'natnum
   :group 'simple-extras)
 
 (defcustom simple-extras-scheduled-job-grace (* 60 60)
@@ -1623,21 +1627,11 @@ latest failure, as `float-time' returns them, :count the number of
 failures, :text the latest error message, and :reported the time it was
 last reported, or nil.")
 
-(defvar simple-extras--scheduled-job-failures nil
-  "Scheduled-job failures queued for the next report, newest first.
-Each element is (JOB TEXT COUNT FIRST LAST).  For a failure streak, FIRST
-and LAST are the times of its first and latest failure; for a failure
-reported without the grace period they are nil, and COUNT counts the
-times it was queued.")
-
-(defvar simple-extras--scheduled-job-report-timer nil
-  "Timer that reports the collected scheduled-job failures, if one is pending.")
-
 (defconst simple-extras--scheduled-job-buffer " *scheduled-job-report*"
   "Buffer that keeps the output of the alert service's client.")
 
-(defvar simple-extras--scheduled-job-undelivered nil
-  "Non-nil when a report was lost since the last heartbeat was due.")
+(defvar simple-extras--scheduled-job-unrecorded nil
+  "Non-nil when a failure was not recorded since the last heartbeat was due.")
 
 ;;;###autoload
 (defun simple-extras-run-scheduled-job (job &rest args)
@@ -1659,25 +1653,25 @@ to JOB meanwhile.  Give a timer this function and JOB rather than JOB alone."
 ;;;###autoload
 (defun simple-extras-scheduled-job-failed (job err &optional immediate)
   "Echo that the scheduled JOB failed with ERR and report it if it persists.
+To report it is to record it in `simple-extras-scheduled-job-failures-file'.
 JOB names the job and ERR is the error, as `condition-case' binds it.  The
 failure extends JOB's failure streak, which is reported once it spans
 `simple-extras-scheduled-job-grace' and again every
 `simple-extras-scheduled-job-reminder' seconds while it lasts.  When
 IMMEDIATE or `simple-extras-scheduled-job-immediate' is non-nil, or JOB is
-in `simple-extras-scheduled-job-immediate-jobs', queue this failure for
-the report at once instead: the job will not run again within the grace
+in `simple-extras-scheduled-job-immediate-jobs', report this failure at
+once instead: the job will not run again within the grace
 period, or the failure is reported only once while its cause lasts.  A
 job that catches its own errors calls this from its handler."
   (let ((text (error-message-string err)))
     (message "%s failed: %s" job text)
     (if (or immediate simple-extras-scheduled-job-immediate
             (memq job simple-extras-scheduled-job-immediate-jobs))
-        (simple-extras--scheduled-job-queue (list job text 1 nil nil))
+        (simple-extras--scheduled-job-record job text)
       (when-let* ((streak (simple-extras--scheduled-job-streak-due
                            job text (float-time))))
-        (simple-extras--scheduled-job-queue
-         (list job text (plist-get streak :count)
-               (plist-get streak :first) (plist-get streak :last)))))))
+        (simple-extras--scheduled-job-record
+         job (simple-extras--scheduled-job-streak-text streak))))))
 
 ;;;###autoload
 (defun simple-extras-scheduled-job-failed-at-once (job err)
@@ -1712,119 +1706,80 @@ is marked as reported now."
         (setf (plist-get streak :reported) now)
         streak))))
 
-(defun simple-extras--scheduled-job-queue (entry)
-  "Queue ENTRY for the next report, and schedule that report if needed.
-ENTRY is (JOB TEXT COUNT FIRST LAST), as in
-`simple-extras--scheduled-job-failures'.  A failure without a streak that
-the queue already holds is counted rather than listed again.  The report
-goes out `simple-extras-scheduled-job-report-delay' seconds after the
-first entry it holds."
-  (let ((same (and (null (nth 3 entry))
-                   (cl-find-if (lambda (queued)
-                                 (and (null (nth 3 queued))
-                                      (equal (take 2 queued) (take 2 entry))))
-                               simple-extras--scheduled-job-failures))))
-    (if same
-        (cl-incf (nth 2 same) (nth 2 entry))
-      (push entry simple-extras--scheduled-job-failures)))
-  (unless (timerp simple-extras--scheduled-job-report-timer)
-    (setq simple-extras--scheduled-job-report-timer
-          (run-with-timer simple-extras-scheduled-job-report-delay nil
-                          #'simple-extras-scheduled-job-report))))
+(defun simple-extras--scheduled-job-streak-text (streak)
+  "Return the text that reports the failure STREAK."
+  (format "failed %d times from %s to %s; last error: %s"
+          (plist-get streak :count)
+          (format-time-string "%F %R" (plist-get streak :first))
+          (format-time-string "%F %R" (plist-get streak :last))
+          (plist-get streak :text)))
 
-(defun simple-extras-scheduled-job-report (&optional callback)
-  "Report every queued scheduled-job failure now, in one report.
-Call CALLBACK, if non-nil, with t once the report was delivered or when
-there was nothing to report, and with nil when it was lost.  A lost report
-is not kept for later: it is echoed, and it withholds the next heartbeat
-of `simple-extras-scheduled-jobs-heartbeat', as the alert service's
-validity rule requires."
-  (when (timerp simple-extras--scheduled-job-report-timer)
-    (cancel-timer simple-extras--scheduled-job-report-timer))
-  (setq simple-extras--scheduled-job-report-timer nil)
-  (let ((failures (reverse simple-extras--scheduled-job-failures)))
-    (setq simple-extras--scheduled-job-failures nil)
-    (if (null failures)
-        (when callback (funcall callback t))
-      (simple-extras--scheduled-job-call
-       "report" (simple-extras--scheduled-job-report-text failures)
-       (lambda (ok)
-         (unless ok
-           (setq simple-extras--scheduled-job-undelivered t)
-           (message "Could not report %d scheduled-job failure(s); see buffer \"%s\""
-                    (length failures) simple-extras--scheduled-job-buffer))
-         (when callback (funcall callback ok)))))))
+(defun simple-extras--scheduled-job-record (job text)
+  "Record that JOB failed with TEXT, for the launchd audit.
+Append it to `simple-extras-scheduled-job-failures-file'.  A failure that
+cannot be recorded is echoed, and it withholds the next heartbeat of
+`simple-extras-scheduled-jobs-heartbeat'."
+  (condition-case err
+      (let ((file (expand-file-name simple-extras-scheduled-job-failures-file))
+            (line (json-serialize
+                   (list :at (float-time)
+                         :job (format "%s" job)
+                         :text (simple-extras--without-raw-bytes text))))
+            (coding-system-for-write 'binary))
+        (with-file-modes #o700
+          (make-directory (file-name-directory file) t))
+        (with-file-modes #o600
+          (write-region (concat line "\n") nil file t 'silent)))
+    (error
+     (setq simple-extras--scheduled-job-unrecorded t)
+     (message "Could not record the failure of %s: %s"
+              job (error-message-string err)))))
 
-(defun simple-extras--scheduled-job-report-text (failures)
-  "Return the text of the report of FAILURES, as the queue holds them."
-  (concat "Scheduled jobs in Emacs failed:\n\n"
-          (mapconcat #'simple-extras--scheduled-job-report-line failures "\n")
-          "\n\nEach failure is also in Emacs's *Messages*.\n"))
-
-(defun simple-extras--scheduled-job-report-line (failure)
-  "Return the report's line for FAILURE, an element of the queue."
-  (pcase-let ((`(,job ,text ,count ,first ,last) failure))
-    (if first
-        (format "- %s: failed %d times from %s to %s; last error: %s"
-                job count (format-time-string "%F %R" first)
-                (format-time-string "%F %R" last) text)
-      (format "- %s: %s%s" job text
-              (if (> count 1) (format " (%d times)" count) "")))))
+(defun simple-extras--without-raw-bytes (text)
+  "Return TEXT with each raw byte, which JSON cannot hold, replaced by \"?\"."
+  (replace-regexp-in-string "[\x3fff80-\x3fffff]" "?" (string-to-multibyte text)
+                            t t))
 
 ;;;###autoload
 (defun simple-extras-scheduled-jobs-heartbeat (&optional callback)
-  "Report queued scheduled-job failures, then send the daily heartbeat.
-Run as the last step of `midnight-hook'.  Withhold the heartbeat when this
-report, or any since the last heartbeat was due, was lost, so that the
+  "Send the daily heartbeat of the jobs Emacs schedules.
+Run as the last step of `midnight-hook'.  Withhold the heartbeat when a
+failure since the last one was due could not be recorded, so that the
 monitor goes stale.  Call CALLBACK, if non-nil, with whether the heartbeat
 was sent."
-  (simple-extras-scheduled-job-report
-   (lambda (_ok)
-     (if simple-extras--scheduled-job-undelivered
-         (progn
-           (setq simple-extras--scheduled-job-undelivered nil)
-           (message "Withheld the scheduled-jobs heartbeat: a failure report was lost")
-           (when callback (funcall callback nil)))
-       (simple-extras--scheduled-job-call
-        "send" nil
-        (lambda (ok)
-          (unless ok
-            (message "Could not send the scheduled-jobs heartbeat; see buffer \"%s\""
-                     simple-extras--scheduled-job-buffer))
-          (when callback (funcall callback ok))))))))
+  (if simple-extras--scheduled-job-unrecorded
+      (progn
+        (setq simple-extras--scheduled-job-unrecorded nil)
+        (message "Withheld the scheduled-jobs heartbeat: a failure was not recorded")
+        (when callback (funcall callback nil)))
+    (simple-extras--scheduled-jobs-send-heartbeat
+     (lambda (ok)
+       (unless ok
+         (message "Could not send the scheduled-jobs heartbeat; see buffer \"%s\""
+                  simple-extras--scheduled-job-buffer))
+       (when callback (funcall callback ok))))))
 
-(defun simple-extras--scheduled-job-call (command input callback)
-  "Run the alert client's COMMAND for the monitor, with INPUT on its stdin.
-Call CALLBACK once, with whether the client exited successfully.  The
-client reaches the network, so it runs as a subprocess and Emacs never
-waits."
-  (let* ((default-directory (expand-file-name "~/"))
-         (inhibit-message t)
-         (called nil)
-         (callback (lambda (ok)
-                     (unless called
-                       (setq called t)
-                       (funcall callback ok)))))
+(defun simple-extras--scheduled-jobs-send-heartbeat (callback)
+  "Run the alert client to send the monitor's heartbeat.
+Call CALLBACK with whether the client exited successfully.  The client
+reaches the network, so it runs as a subprocess and Emacs never waits."
+  (let ((default-directory (expand-file-name "~/"))
+        (inhibit-message t))
     (condition-case err
-        (let ((process
-               (make-process
-                :name "scheduled-job-report"
-                :buffer (get-buffer-create simple-extras--scheduled-job-buffer)
-                :command (list (expand-file-name
-                                simple-extras-scheduled-job-alert-program)
-                               command simple-extras-scheduled-job-monitor)
-                :connection-type 'pipe
-                :noquery t
-                :sentinel (lambda (process _event)
-                            (unless (process-live-p process)
-                              (funcall callback
-                                       (and (eq (process-status process) 'exit)
-                                            (zerop (process-exit-status process)))))))))
-          (when input
-            (process-send-string process input))
-          (process-send-eof process))
+        (make-process
+         :name "scheduled-jobs-heartbeat"
+         :buffer (get-buffer-create simple-extras--scheduled-job-buffer)
+         :command (list (expand-file-name simple-extras-scheduled-job-alert-program)
+                        "send" simple-extras-scheduled-job-monitor)
+         :connection-type 'pipe
+         :noquery t
+         :sentinel (lambda (process _event)
+                     (unless (process-live-p process)
+                       (funcall callback
+                                (and (eq (process-status process) 'exit)
+                                     (zerop (process-exit-status process)))))))
       (error
-       (message "scheduled-job report: %s" (error-message-string err))
+       (message "scheduled-jobs heartbeat: %s" (error-message-string err))
        (funcall callback nil)))))
 
 ;;;;; Stuck process-filter flag

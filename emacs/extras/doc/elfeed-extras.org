@@ -115,7 +115,7 @@ The standard ~elfeed-update~ command requires Elfeed to be open. The function ~e
 #+findex: elfeed-extras-record-feed-failure
 #+findex: elfeed-extras-record-feed-update
 #+vindex: elfeed-extras-feed-failure-report-after
-A feed that fails once is retried by the next update, so that is not reported. One that fails every update for ~elfeed-extras-feed-failure-report-after~ seconds (default one day) has probably moved, died or changed format, and is reported once, as a failure of the scheduled job ~elfeed-update~, with ~simple-extras-scheduled-job-failed~. ~elfeed-extras-record-feed-failure~ runs from ~elfeed-http-error-hook~ and ~elfeed-parse-error-hook~, and ~elfeed-extras-record-feed-update~ from ~elfeed-update-hook~, which forgets a feed's failures once an update of it succeeds. The record lives only in the running Emacs.
+A feed that fails once is retried by the next update, so that is not reported. One that fails every update for ~elfeed-extras-feed-failure-report-after~ seconds (default one day) has probably moved, died or changed format, and is reported once, under the job ~elfeed-feed~, with ~simple-extras-scheduled-job-failed~; such reports go to the weekly digest of the launchd responder. ~elfeed-extras-record-feed-failure~ runs from ~elfeed-http-error-hook~ and ~elfeed-parse-error-hook~, and ~elfeed-extras-record-feed-update~ from ~elfeed-update-hook~, which forgets a feed's failures once an update of it succeeds. The record lives only in the running Emacs.
 
 ** Filtering and display helpers
 :PROPERTIES:

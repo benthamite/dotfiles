@@ -10,25 +10,31 @@ merges the upstream branch when the remote has moved and the merge has no
 conflict, and pushes. A merge with a conflict is aborted, so the repository is
 left as it was, and reported: resolving it needs a person.
 
-Every failure of every repository is emailed in one report through the shared
-alert service (dotfiles claude/context/alerting.md), monitor
-`midnight-repo-sync'. A run that attempted every repository sends the
-monitor's heartbeat, so a night on which Emacs did not run this at all makes
-the monitor stale. If the report cannot be delivered, the heartbeat is
-withheld too. Until 7 Dec 2026 a failed push only wrote "Git error" to
+Every failure is recorded, under a job named after its repository, in the file
+where Emacs records those of the jobs it schedules; the launchd audit and the
+repair responder take it from there (dotfiles claude/context/repair.md). A run
+that attempted every repository sends the heartbeat of the shared alert
+service's monitor `midnight-repo-sync', so a night on which Emacs did not run
+this at all makes the monitor stale. If a failure cannot be recorded, the
+heartbeat is withheld too. Until 7 Dec 2026 a failed push only wrote "Git error" to
 *Messages*, and bibliography's push failed unnoticed from 10 Sep to 7 Dec.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
 HEARTBEAT = Path.home() / "repos/launchd/bin/launchd-heartbeat.py"
 HEARTBEAT_NAME = "midnight-repo-sync"
+# simple-extras-scheduled-job-failures-file; launchd registry, `emacs_jobs`.
+FAILURES = Path.home() / ".local/state/emacs-scheduled-jobs/failures.jsonl"
 COMMIT_MESSAGE = "Midnight update"
 # A fetch or push that hangs (a stalled network, a credential prompt) must
 # not keep the run from finishing and reporting.
@@ -99,13 +105,20 @@ def sync(repo: Path) -> str:
     return ", ".join(done) or "nothing to do"
 
 
-def heartbeat(client: Path, command: str, text: str | None = None) -> bool:
-    result = subprocess.run(
-        [str(client), command, HEARTBEAT_NAME], input=text or "",
-        capture_output=True, text=True,
-    )
+def record(path: Path, repo: Path, error: SyncError) -> None:
+    """Append REPO's failure to PATH, the record the launchd audit reads."""
+    line = json.dumps({"at": time.time(), "job": f"midnight-repo-sync-{repo.name}",
+                       "text": f"the nightly commit-and-push of {repo} failed: {error}"})
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "w") as f:
+        f.write(line + "\n")
+
+
+def heartbeat(client: Path) -> bool:
+    result = subprocess.run([str(client), "send", HEARTBEAT_NAME],
+                            stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if result.returncode != 0:
-        print(f"heartbeat {command} failed: {result.stderr.strip()}", file=sys.stderr)
+        print(f"heartbeat failed: {result.stderr.strip()}", file=sys.stderr)
     return result.returncode == 0
 
 
@@ -113,21 +126,22 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--heartbeat", type=Path, default=HEARTBEAT,
                         help="the shared alert service's client")
+    parser.add_argument("--failures", type=Path, default=FAILURES,
+                        help="the file where failures are recorded")
     parser.add_argument("repos", nargs="+", type=Path)
     args = parser.parse_args(argv)
-    failures = []
+    recorded = True
     for repo in args.repos:
         try:
             print(f"{repo}: {sync(repo)}")
         except SyncError as error:
             print(f"{repo}: FAILED: {error}", file=sys.stderr)
-            failures.append(f"{repo}: {error}")
-    if failures:
-        text = ("The nightly commit-and-push of personal repositories failed for:\n\n"
-                + "\n\n".join(failures) + "\n")
-        if not heartbeat(args.heartbeat, "report", text):
-            return 1
-    return 0 if heartbeat(args.heartbeat, "send") else 1
+            try:
+                record(args.failures, repo, error)
+            except OSError as problem:
+                print(f"{repo}: the failure could not be recorded: {problem}", file=sys.stderr)
+                recorded = False
+    return 0 if recorded and heartbeat(args.heartbeat) else 1
 
 
 if __name__ == "__main__":

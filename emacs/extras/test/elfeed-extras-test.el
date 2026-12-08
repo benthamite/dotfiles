@@ -101,7 +101,7 @@
         (elfeed-extras-record-feed-failure "https://bad.example/feed" "404 Not Found")
         (elfeed-extras-record-feed-update "https://bad.example/feed")))
     (should (= 1 (length reported)))
-    (should (eq (caar reported) 'elfeed-update))
+    (should (eq (caar reported) 'elfeed-feed))
     (should (string-match-p "https://bad.example/feed.*404 Not Found" (cadar reported)))
     (should (eq (nth 2 (car reported)) t))))
 

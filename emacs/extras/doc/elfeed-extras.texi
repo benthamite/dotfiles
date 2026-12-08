@@ -166,7 +166,7 @@ The standard @code{elfeed-update} command requires Elfeed to be open. The functi
 @findex elfeed-extras-record-feed-failure
 @findex elfeed-extras-record-feed-update
 @vindex elfeed-extras-feed-failure-report-after
-A feed that fails once is retried by the next update@comma{} so that is not reported. One that fails every update for @code{elfeed-extras-feed-failure-report-after} seconds (default one day) has probably moved@comma{} died or changed format@comma{} and is reported once@comma{} as a failure of the scheduled job @code{elfeed-update}@comma{} with @code{simple-extras-scheduled-job-failed}. @code{elfeed-extras-record-feed-failure} runs from @code{elfeed-http-error-hook} and @code{elfeed-parse-error-hook}@comma{} and @code{elfeed-extras-record-feed-update} from @code{elfeed-update-hook}@comma{} which forgets a feed's failures once an update of it succeeds. The record lives only in the running Emacs.
+A feed that fails once is retried by the next update@comma{} so that is not reported. One that fails every update for @code{elfeed-extras-feed-failure-report-after} seconds (default one day) has probably moved@comma{} died or changed format@comma{} and is reported once@comma{} under the job @code{elfeed-feed}@comma{} with @code{simple-extras-scheduled-job-failed}; such reports go to the weekly digest of the launchd responder. @code{elfeed-extras-record-feed-failure} runs from @code{elfeed-http-error-hook} and @code{elfeed-parse-error-hook}@comma{} and @code{elfeed-extras-record-feed-update} from @code{elfeed-update-hook}@comma{} which forgets a feed's failures once an update of it succeeds. The record lives only in the running Emacs.
 
 @node Filtering and display helpers
 @section Filtering and display helpers

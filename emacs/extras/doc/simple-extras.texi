@@ -539,7 +539,7 @@ Calls that differ only in their arguments each get their own probe: the key is t
 @node Scheduled jobs
 @section Scheduled jobs
 
-Nothing Emacs runs unattended may fail silently. Until 7 December 2026 the steps of @code{midnight-hook} and the timers that sync or fetch wrote their errors only to @samp{*Messages*}: the nightly push of one repository failed unseen for three months. A scheduled job therefore reports its failures through the shared alert service@comma{} the same route the nightly repository sync uses.
+Nothing Emacs runs unattended may fail silently. Until 7 December 2026 the steps of @code{midnight-hook} and the timers that sync or fetch wrote their errors only to @samp{*Messages*}: the nightly push of one repository failed unseen for three months. A scheduled job therefore records its failures in a file that the daily launchd audit reads. The audit hands each failed job to the repair responder@comma{} which looks into it and emails only what needs a person (@samp{responder/emacs_jobs.py} in the @samp{launchd} repository).
 
 @findex simple-extras-run-scheduled-job
 The function @code{simple-extras-run-scheduled-job} calls a job with its arguments@comma{} with @code{debug-on-error} bound to @code{nil} and @code{enable-local-variables} to @code{:safe}. If the job signals an error or quits@comma{} it reports the failure and returns @code{nil}; otherwise it returns the job's value. Give a timer this function and the job:
@@ -554,8 +554,8 @@ The function @code{simple-extras-run-scheduled-job} calls a job with its argumen
 While a job runs@comma{} @code{simple-extras-scheduled-job-current} names it. Code that starts asynchronous work saves it@comma{} and reports a failure that arrives later@comma{} in a callback or process sentinel@comma{} under that job: Forge pulls@comma{} org-gcal's sync chain@comma{} the all-mail sync@comma{} the ledger price updates. Packages that schedule their own work expose a @samp{*-failure-functions} hook instead@comma{} which the configuration connects to @code{simple-extras-scheduled-job-failed}.
 
 @findex simple-extras-scheduled-job-failed
-@vindex simple-extras-scheduled-job-report-delay
-The function @code{simple-extras-scheduled-job-failed} records a failure: it echoes it and@comma{} if it persists@comma{} queues it for the next report. A job that catches its own errors calls it from its handler. The report goes out @code{simple-extras-scheduled-job-report-delay} seconds (default 15 minutes) after the first failure it holds@comma{} so failures close together arrive as one email.
+@vindex simple-extras-scheduled-job-failures-file
+The function @code{simple-extras-scheduled-job-failed} echoes a failure and@comma{} if it persists@comma{} reports it: it appends a line of JSON with the time@comma{} the job and the error to @code{simple-extras-scheduled-job-failures-file} (default @samp{~/.local/state/emacs-scheduled-jobs/failures.jsonl}). A job that catches its own errors calls it from its handler. A failure that cannot be written is echoed.
 
 @vindex simple-extras-scheduled-job-grace
 @vindex simple-extras-scheduled-job-streak-gap
@@ -565,15 +565,12 @@ A failure that the next run clears is not reported. Jobs report their failures b
 @vindex simple-extras-scheduled-job-immediate
 @vindex simple-extras-scheduled-job-immediate-jobs
 @findex simple-extras-scheduled-job-failed-at-once
-A job that runs less often than every two hours@comma{} or that reports a lasting failure only once@comma{} never forms a streak@comma{} so its failures skip the grace period and are queued at once. That holds for a failure reported with a non-nil third argument@comma{} for one of a job in @code{simple-extras-scheduled-job-immediate-jobs}@comma{} for one reported through @code{simple-extras-scheduled-job-failed-at-once} (for a package hook whose every failure is reported once)@comma{} and for every failure while @code{simple-extras-scheduled-job-immediate} is non-nil. @code{simple-extras-call-verbosely-in-background} binds that variable around the steps of @code{midnight-hook}@comma{} which run once a day; code that saves @code{simple-extras-scheduled-job-current} to report a failure later saves this variable with it. A failure without a streak that the report already holds is counted rather than listed again. Only errors signaled while the job's function runs are caught here; an error in a callback the job left behind (a process sentinel@comma{} a network reply) is reported where that callback ends@comma{} as below.
-
-@findex simple-extras-scheduled-job-report
-@vindex simple-extras-scheduled-job-alert-program
-@vindex simple-extras-scheduled-job-monitor
-The function @code{simple-extras-scheduled-job-report} sends the queued failures at once@comma{} in one report@comma{} by running @code{simple-extras-scheduled-job-alert-program} (@samp{launchd-heartbeat.py} in the @samp{launchd} repository) as @samp{report} for the monitor @code{simple-extras-scheduled-job-monitor} (@samp{emacs-scheduled-jobs}). The client reaches the network in a subprocess@comma{} so Emacs never waits for it. A report that cannot be delivered is echoed and not kept for later.
+A job that runs less often than every two hours@comma{} or that reports a lasting failure only once@comma{} never forms a streak@comma{} so its failures skip the grace period and are reported at once. That holds for a failure reported with a non-nil third argument@comma{} for one of a job in @code{simple-extras-scheduled-job-immediate-jobs}@comma{} for one reported through @code{simple-extras-scheduled-job-failed-at-once} (for a package hook whose every failure is reported once)@comma{} and for every failure while @code{simple-extras-scheduled-job-immediate} is non-nil. @code{simple-extras-call-verbosely-in-background} binds that variable around the steps of @code{midnight-hook}@comma{} which run once a day; code that saves @code{simple-extras-scheduled-job-current} to report a failure later saves this variable with it. Only errors signaled while the job's function runs are caught here; an error in a callback the job left behind (a process sentinel@comma{} a network reply) is reported where that callback ends@comma{} as below.
 
 @findex simple-extras-scheduled-jobs-heartbeat
-The function @code{simple-extras-scheduled-jobs-heartbeat}@comma{} the last step of @code{midnight-hook}@comma{} sends any queued report and then the monitor's daily heartbeat. It withholds the heartbeat when a report was lost since the last one@comma{} so the monitor goes stale and the alert service reports that instead.
+@vindex simple-extras-scheduled-job-alert-program
+@vindex simple-extras-scheduled-job-monitor
+The function @code{simple-extras-scheduled-jobs-heartbeat}@comma{} the last step of @code{midnight-hook}@comma{} sends the daily heartbeat of the monitor @code{simple-extras-scheduled-job-monitor} (@samp{emacs-scheduled-jobs}) by running @code{simple-extras-scheduled-job-alert-program} (@samp{launchd-heartbeat.py} in the @samp{launchd} repository). The client reaches the network in a subprocess@comma{} so Emacs never waits for it. The heartbeat is withheld when a failure could not be recorded since the last one@comma{} so the monitor goes stale and the alert service reports that instead.
 
 @node Reaping closed server clients
 @section Reaping closed server clients

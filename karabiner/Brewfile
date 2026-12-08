@@ -1,4 +1,3 @@
-tap "amar1729/formulae"
 tap "candid82/brew"
 tap "d12frosted/emacs-plus"
 tap "daviderestivo/emacs-head"
@@ -111,7 +110,6 @@ brew "youtube-dl"
 brew "yt-dlp"
 brew "zlib"
 brew "zsh"
-brew "amar1729/formulae/browserpass"
 brew "railwaycat/emacsmacport/emacs-mac", args: ["with-dbus", "with-no-title-bars", "with-spacemacs-icon"]
 brew "yqrashawn/goku/goku"
 brew "zegervdv/zathura/girara"

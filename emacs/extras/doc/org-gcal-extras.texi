@@ -30,6 +30,7 @@ This manual describes the features and customization options for the Emacs Lisp 
 @menu
 * Overview::
 * Re-entrancy and prompt guards::
+* Saved sign-ins::
 * Event filters::
 * Commands::
 * Compatibility fixes::
@@ -107,6 +108,12 @@ The package addresses both classes with four layers of guards:
 Because the advice sits on @code{oauth2-auto-authenticate} rather than on an @samp{org-gcal} function@comma{} it also suppresses logins for other @samp{oauth2-auto} consumers that happen to be invoked from inside an @samp{org-gcal} sync chain. This is intended: the freeze they would cause is the same.
 
 The inner guard is the same pattern used by @code{forge-extras--prevent-reentrant-query} to protect @samp{forge} from the identical class of freeze.
+
+@node Saved sign-ins
+@chapter Saved sign-ins
+
+@findex org-gcal-extras--plstore-save-whole
+The Google sign-ins are kept@comma{} encrypted@comma{} in the file @code{oauth2-auto-plstore}. Emacs's @code{plstore-save} empties the store's buffer before it encrypts the secrets@comma{} so a failed encryption can leave a file without them@comma{} and every account has to be signed in again. The function @code{org-gcal-extras--plstore-save-whole}@comma{} added as @samp{:override} advice to @code{plstore-save}@comma{} encrypts first and changes the buffer and the file only if that succeeded; otherwise it signals an error and the old file stays. It is a local workaround@comma{} and applies to every plstore file.
 
 @node Event filters
 @chapter Event filters

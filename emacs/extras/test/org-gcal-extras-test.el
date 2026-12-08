@@ -208,5 +208,50 @@ to `org-gcal-sync', so fetching never ran."
   (should (org-gcal-extras-not-birthday-p '(:eventType "default")))
   (should (org-gcal-extras-not-birthday-p '(:summary "No type"))))
 
+;;;; Saved sign-ins
+
+(defun org-gcal-extras-test--save-token (file token encrypt)
+  "Save TOKEN as the secret of an account in the plstore FILE.
+ENCRYPT stands in for `epg-encrypt-string'."
+  (cl-letf (((symbol-function 'epg-list-keys) #'ignore)
+            ((symbol-function 'epg-encrypt-string) encrypt)
+            ((symbol-function 'epg-decrypt-string)
+             (lambda (&rest _) "((\"account\" :token \"old\"))")))
+    (let ((plstore-encrypt-to '("key"))
+          (plstore-select-keys 'silent)
+          (inhibit-message t)
+          (store (plstore-open file)))
+      (unwind-protect
+          (progn
+            (plstore-put store "account" nil (list :token token))
+            (plstore-save store))
+        (plstore-close store)))))
+
+(defun org-gcal-extras-test--contents (file)
+  "Return the contents of FILE."
+  (with-temp-buffer (insert-file-contents file) (buffer-string)))
+
+(ert-deftest org-gcal-extras-test-failed-encryption-keeps-the-sign-ins ()
+  "A save whose encryption fails or yields nothing leaves the file as it was."
+  (skip-unless org-gcal-extras-test--loadable)
+  (let ((file (make-temp-file "plstore"))
+        (good (lambda (&rest _) "-----BEGIN PGP MESSAGE-----\nx")))
+    (unwind-protect
+        (progn
+          (org-gcal-extras-test--save-token file "old" good)
+          (let ((before (org-gcal-extras-test--contents file)))
+            (should (string-search "BEGIN PGP MESSAGE" before))
+            (dolist (encrypt (list (lambda (&rest _)
+                                     (save-some-buffers t)
+                                     (error "Encryption failed"))
+                                   (lambda (&rest _) "")
+                                   #'ignore))
+              (should-error (org-gcal-extras-test--save-token file "new" encrypt))
+              (should (equal before (org-gcal-extras-test--contents file)))))
+          (org-gcal-extras-test--save-token
+           file "new" (lambda (&rest _) "-----BEGIN PGP MESSAGE-----\ny"))
+          (should (string-search "MESSAGE-----\ny" (org-gcal-extras-test--contents file))))
+      (delete-file file))))
+
 (provide 'org-gcal-extras-test)
 ;;; org-gcal-extras-test.el ends here

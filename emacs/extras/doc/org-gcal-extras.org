@@ -60,6 +60,14 @@ Because the advice sits on ~oauth2-auto-authenticate~ rather than on an =org-gca
 
 The inner guard is the same pattern used by ~forge-extras--prevent-reentrant-query~ to protect =forge= from the identical class of freeze.
 
+* Saved sign-ins
+:PROPERTIES:
+:CUSTOM_ID: h:saved-sign-ins
+:END:
+
+#+findex: org-gcal-extras--plstore-save-whole
+The Google sign-ins are kept, encrypted, in the file ~oauth2-auto-plstore~. Emacs's ~plstore-save~ empties the store's buffer before it encrypts the secrets, so a failed encryption can leave a file without them, and every account has to be signed in again. The function ~org-gcal-extras--plstore-save-whole~, added as =:override= advice to ~plstore-save~, encrypts first and changes the buffer and the file only if that succeeded; otherwise it signals an error and the old file stays. It is a local workaround, and applies to every plstore file.
+
 * Event filters
 :PROPERTIES:
 :CUSTOM_ID: h:event-filters

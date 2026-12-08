@@ -33,6 +33,7 @@
 (require 'deferred)
 (require 'oauth2-auto)
 (require 'org-gcal)
+(require 'plstore)
 (require 'el-patch)
 (require 'transient)
 
@@ -192,6 +193,44 @@ call `org-gcal-extras-reauthenticate'")
 
 (advice-add 'oauth2-auto-authenticate :around
 	    #'org-gcal-extras--avoid-login-during-sync-chain)
+
+;;;; Saved sign-ins
+
+;; Workaround (approved 2026-12-08) for a defect of Emacs's plstore.el, not
+;; reported upstream yet.  `plstore-save' erases the store's buffer and inserts
+;; the public part before it encrypts the secrets.  If encryption fails, or
+;; something else saves the buffer meanwhile, the file can end up without its
+;; secrets.  The calendar sign-ins of all three accounts were found gone that
+;; way on 8 Dec 2026, in a file last written on 27 Nov.
+
+(defun org-gcal-extras--plstore-save-whole (plstore)
+  "Save PLSTORE, changing its buffer only once its secrets are encrypted.
+Override advice for `plstore-save'.  Signal an error, leaving the buffer
+and the file as they were, if encryption fails or yields nothing."
+  (let* ((buffer (plstore--get-buffer plstore))
+	 (recipients (buffer-local-value 'plstore-encrypt-to buffer))
+	 (local (local-variable-p 'plstore-encrypt-to buffer))
+	 (text (with-temp-buffer
+		 (when local
+		   (setq-local plstore-encrypt-to recipients))
+		 (plstore--insert-buffer plstore)
+		 (buffer-string))))
+    (when (and (org-gcal-extras--plstore-secrets-p plstore)
+	       (not (string-search "-----BEGIN PGP MESSAGE-----" text)))
+      (error "Refusing to save %s without its secrets" (plstore-get-file plstore)))
+    (with-current-buffer buffer
+      (erase-buffer)
+      (insert text)
+      (save-buffer))))
+
+(defun org-gcal-extras--plstore-secrets-p (plstore)
+  "Return non-nil if an entry of PLSTORE has a secret property."
+  (cl-some (lambda (entry)
+	     (cl-loop for key in (cdr entry) by #'cddr
+		      thereis (string-prefix-p ":secret-" (symbol-name key))))
+	   (plstore--get-alist plstore)))
+
+(advice-add 'plstore-save :override #'org-gcal-extras--plstore-save-whole)
 
 ;;;; Event filters
 

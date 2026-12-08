@@ -253,5 +253,22 @@ The job runs as a midnight step would, with its failures reported at once."
   (should-not (ledger-mode-extras-test--run "true" 'ledger-mode-extras-update-commodities))
   (should-not (ledger-mode-extras-test--run "exit 1" nil)))
 
+(ert-deftest ledger-mode-extras-test-price-scripts-get-their-keys ()
+  "Both price updates run their script through the 1Password wrapper."
+  (let ((paths-dir-ledger "/tmp/my ledger/")
+        (paths-dir-dotfiles "/tmp/dotfiles/")
+        (paths-file-ledger-db "/tmp/my ledger/.pricedb")
+        commands)
+    (cl-letf (((symbol-function 'ledger-mode-extras--run-update)
+               (lambda (_name command &optional _show) (push command commands))))
+      (ledger-mode-extras-update-commodities)
+      (ledger-mode-extras-update-coin-prices))
+    (let ((prefix '("/tmp/dotfiles/bin/op-automations" "@personal" "run" "--env-file"
+                    "/tmp/my ledger/.env.op" "--" "python3")))
+      (should (equal (mapcar #'split-string-shell-command (nreverse commands))
+                     `((,@prefix "/tmp/my ledger/commodities.py")
+                       (,@prefix "/tmp/my ledger/coinprices/coinprices.py"
+                                 ">>" "/tmp/my ledger/.pricedb")))))))
+
 (provide 'ledger-mode-extras-test)
 ;;; ledger-mode-extras-test.el ends here

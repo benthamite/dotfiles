@@ -205,6 +205,10 @@ Python script =coinprices.py= (located in
 =*ledger-update-coin-prices*=, and appends its output
 to the price database file (~paths-file-ledger-db~).
 
+Both scripts need an API key.  They run through =op-automations=, which
+reads the keys from 1Password at each run, as the file =.env.op= in
+~paths-dir-ledger~ names them, and passes them only to the script.
+
 ** Sorting
 :PROPERTIES:
 :CUSTOM_ID: h:sorting

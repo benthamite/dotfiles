@@ -266,6 +266,10 @@ Python script @samp{coinprices.py} (located in
 @samp{*ledger-update-coin-prices*}@comma{} and appends its output
 to the price database file (@code{paths-file-ledger-db}).
 
+Both scripts need an API key.  They run through @samp{op-automations}@comma{} which
+reads the keys from 1Password at each run@comma{} as the file @samp{.env.op} in
+@code{paths-dir-ledger} names them@comma{} and passes them only to the script.
+
 @node Sorting
 @section Sorting
 

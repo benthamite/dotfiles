@@ -190,8 +190,7 @@ Run it in the background, showing its output when called as a command."
   (interactive)
   (ledger-mode-extras--run-update
    "ledger-update-commodities"
-   (format "python3 %s"
-	   (shell-quote-argument (file-name-concat paths-dir-ledger "commodities.py")))
+   (ledger-mode-extras--price-command "commodities.py")
    (called-interactively-p 'any)))
 
 ;;;###autoload
@@ -201,11 +200,21 @@ Run it in the background, showing its output when called as a command."
   (interactive)
   (ledger-mode-extras--run-update
    "ledger-update-coin-prices"
-   (format "python3 %s >> %s"
-	   (shell-quote-argument
-	    (file-name-concat paths-dir-ledger "coinprices/coinprices.py"))
-	   (shell-quote-argument paths-file-ledger-db))
+   (format "%s >> %s"
+	   (ledger-mode-extras--price-command "coinprices/coinprices.py")
+	   (shell-quote-argument (expand-file-name paths-file-ledger-db)))
    (called-interactively-p 'any)))
+
+(defun ledger-mode-extras--price-command (script)
+  "Return the shell command that runs the price SCRIPT with its API keys.
+SCRIPT is relative to `paths-dir-ledger', whose file \".env.op\" names the
+keys in 1Password.  They are read at each run and only SCRIPT sees them."
+  (mapconcat (lambda (arg) (shell-quote-argument arg))
+	     (list (expand-file-name "bin/op-automations" paths-dir-dotfiles)
+		   "@personal" "run" "--env-file"
+		   (expand-file-name ".env.op" paths-dir-ledger)
+		   "--" "python3" (expand-file-name script paths-dir-ledger))
+	     " "))
 
 (defun ledger-mode-extras--run-update (name command &optional show)
   "Run the shell COMMAND in the background as process NAME and return it.

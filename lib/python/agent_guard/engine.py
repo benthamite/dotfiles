@@ -21,7 +21,7 @@ import traceback
 
 from . import codex_payload
 from .core import CLAUDE, CODEX, CODEX_SHELL_TOOLS, Call, HookFailure, Result
-from .policies import (ahrefs, codex_wrap, destructive, dirty_tree, dispatcher, dotfiles_main_checkout, elisp_cookie, emacs_tree_traversal, elisp_skill, elpaca_dotfiles_edit, elpaca_rebuild,
+from .policies import (ahrefs, codex_wrap, destructive, dirty_tree, dispatcher, dotfiles_main_checkout, double_dollar, elisp_cookie, emacs_tree_traversal, elisp_skill, elpaca_dotfiles_edit, elpaca_rebuild,
                        github_write, hookspath, launchagent, masked_failure, named_agent, retired_secrets, search_root, secret_leak,
                        scheduled_job, security_controls, sensitive_read, shared_checkout_git, stale_team, texi_edit, time_machine,
                        untrusted_execution, walk_list)
@@ -30,7 +30,7 @@ from .shell_grammar import runs_several_commands
 CHAINS = {
     CLAUDE: [
         ("Bash", (dispatcher, dirty_tree, launchagent, security_controls, time_machine, retired_secrets, search_root,
-                  emacs_tree_traversal, elisp_cookie, shared_checkout_git, masked_failure)),
+                  emacs_tree_traversal, elisp_cookie, shared_checkout_git, masked_failure, double_dollar)),
         ("Read", (sensitive_read, walk_list)),
         ("Edit|Write|NotebookEdit", (secret_leak, retired_secrets, elpaca_dotfiles_edit, elisp_skill, texi_edit, walk_list,
                                      launchagent, elisp_cookie, security_controls, scheduled_job, dotfiles_main_checkout)),

@@ -76,12 +76,12 @@ sessions Pablo told to stop or pause.
 ## How to nudge
 
 Send one message with the `message-agent-session` skill's `agent-send` to the
-exact buffer name. Say who you are (the overnight watcher, Pablo asleep until
-morning), what you observed with evidence, and ask it to continue. For
-example: "Your workflow X finished at 02:10 and you have not resumed; Pablo
-is asleep, so continue with the next step you planned. Leave any decision
-that is his for the morning summary, and keep going with work that does not
-depend on it."
+exact buffer name. Say who you are (the overnight watcher), that Pablo is
+asleep until the `--until` time, given as a clock time, what you observed
+with evidence, and ask it to continue. For example: "Your workflow X finished
+at 02:10 and you have not resumed; Pablo is asleep until 08:00, so continue
+with the next step you planned. Leave any decision that is his for the
+morning summary, and keep going with work that does not depend on it."
 
 Rules:
 

@@ -24,10 +24,15 @@ Resolve arguments before starting:
 |---|---|---|
 | `--mode` | `dry-run` | Classify and write a private report; no workers, body hashing, ledger changes or TODO edits. |
 | `--max-tasks` | `25` | Nonnegative cap on worker starts, including replacements. Zero starts none. |
-| `--time-budget` | `60` | Nonnegative minutes until no new work starts; existing workers still need safe completion. |
+| `--time-budget` | `420` | Nonnegative minutes until no new work starts (seven hours: a night); existing workers still need safe completion. |
 | `--max-concurrent` | `1` | Positive cap, limited further by available workers and disjoint write ownership. |
 | `--dir` | none | Canonical directory containment filter. |
 | `--tag` | none | Exact tag filter; apply both when combined with a directory. |
+
+Basis for the defaults (ledger and run reports, 16 May 2026, 10 items): workers
+took 16–140 s, median about 1 min, and serial items about 2.6 min each with
+recording, so at measured speed the task cap ends a run in about an hour; the
+budget bounds a night of slower items.
 
 Classify first on a new corpus. Proceed only with explicit act-mode authority;
 never promote a dry run silently. A budget does not authorize forced termination
@@ -127,7 +132,8 @@ budgets.
 Give each worker only its disclosed item, token, deadline, run authority and
 originating helper/queue paths. This workflow replaces walk-list's generic
 worker-recording template: workers return proposed verdicts and evidence only;
-the orchestrator owns both record commands after verification. Workers must not
+the orchestrator owns both record commands after checking the worker's
+evidence (step 5). Workers must not
 read the protected queue, record, dispatch, reclaim, resize, restore or abort it.
 Require this sequence:
 
@@ -141,10 +147,13 @@ Require this sequence:
    service or generated output run serially unless explicit coordination
    protects every shared target. Uncertain overlap keeps concurrency at one.
 4. Do the scoped work and directly verify the requested result. Do not trust
-   internal code blindly or omit necessary verification. Preserve prior edits.
+   internal code blindly or omit necessary verification. This check is the
+   worker's; the orchestrator does not repeat it. Preserve prior edits.
    If interrupted, report partial effects; never restore an entire file over
    someone else's work or hide what changed.
-5. Return evidence and a proposed note update. The orchestrator serializes note
+5. Return the proposed verdict, the observation that verified it (what was
+   checked, how, and what it showed after the last change) and a proposed
+   note update carrying the evidence trail. The orchestrator serializes note
    updates and completion marking; workers must not independently save shared
    note buffers.
 
@@ -154,9 +163,18 @@ work is DEFERRED, or FAILED for a concrete error, with resumption needs stated.
 
 ## 5. Verify, mark and record
 
-Before accepting COMPLETED, verify the exact requested outcome and leave an
-evidence trail in the heading. Requested substantive content can be the trail;
-verification-only work needs a dated line describing the actual observation.
+Before accepting COMPLETED, check the worker's evidence against these
+criteria; do not redo its verification or its work:
+
+- It is a direct observation of the exact requested outcome in its final
+  state, not an intention, a plan or a draft of something to be delivered.
+- Every file and reference in the verdict appears in that evidence.
+- The proposed note update carries the evidence trail: the requested
+  substantive content, or for verification-only work a dated line describing
+  the actual observation.
+
+Evidence that misses a criterion goes back to the worker while it is live;
+otherwise record DEFERRED and name the gap.
 
 Resolve the exact marker without moving the user's point. Recheck identity and
 unsaved-buffer state. Confirm `"DONE"` is a valid closed keyword in that buffer.

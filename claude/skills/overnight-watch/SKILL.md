@@ -12,9 +12,23 @@ waiting on something only he can give. Your job is to find sessions that have
 stopped for any other reason and get them moving again, without making his
 decisions for him. You do not do the sessions' work yourself.
 
-Defaults: check every 20 minutes (`--every`) until 08:00 local (`--until`).
+Defaults: check every 20 minutes (`--every`, at most 30, because the
+heartbeat below goes stale after an hour) until 08:00 local (`--until`).
 
 ## Each pass
+
+0. Send the watch's heartbeat, with the `--until` time:
+
+   ```sh
+   python3 ~/repos/launchd/bin/launchd-heartbeat.py send overnight-watch --until HH:MM
+   ```
+
+   If this session dies, its schedule dies with it. The alerting service
+   (`~/repos/dotfiles/claude/context/alerting.md`) then sends Pablo a
+   Telegram alert once no heartbeat has come for an hour before `--until`.
+   A watch that ends at `--until`, or dies within the last hour of it,
+   sends nothing. A failed send does not stop the pass: record it for the
+   morning report.
 
 1. Snapshot every peer session (read-only):
 
@@ -130,14 +144,17 @@ Run the first pass immediately. Then repeat until `--until`:
   (avoid :00 and :30) whose prompt is "Overnight watch: run one pass of the
   overnight-watch skill, then end the turn; after <until>, write the morning
   report and delete this job." The job lives only in this session, so the
-  session must stay open.
+  session must stay open; the heartbeat in each pass is what tells Pablo
+  when it does not.
 - Codex: run passes in a loop, sleeping between them in a background shell.
 
 Between passes, do nothing else. Do not keep the turn open polling.
 
 ## Morning report
 
-At `--until`, stop the schedule and end with a short report:
+At `--until`, stop the schedule and end with a short report. If the watch
+ends earlier (Pablo stops it), first send one last heartbeat with
+`--until` a few minutes ahead, so its silence does not alert.
 
 1. For each session: what it did overnight and where it stands now.
 2. Every nudge you sent, why, and whether it worked.

@@ -305,6 +305,8 @@ On 2026-12-07 Pablo approved having each agent change dotfiles in its own worktr
 
 The secret guards were tightened the same day: =jq= over 1Password items must end in metadata keys, each =~/.ssh= path is judged on its own, and inline interpreter code (=python3 -c=, =node -e=) follows the heredoc rule.
 
+Two guards were added on 2026-12-09, with Pablo's approval, to keep harmless commands from reaching him as permission prompts. Claude Code's own safety checks, a layer apart from these guards and from the auto-mode classifier, had stopped 29 harmless commands in four days: 15 whose text held two dollar signs before a bracket (JavaScript in a heredoc that prints a dollar amount), which Claude Code cannot parse and so cannot clear of a removal, though none removed anything; and 14 that only read a saved tool result under a =~/.claude*= folder with =sed=. =double_dollar= and =saved_result_sed= refuse those forms at once, in Claude's =Bash= only, and name the form that never prompts: the script in a file, run by path; the Read tool, =grep -n=, =awk= or a numbered =sed -n 'N,Mp'=. They are the approved exception to the rule that a guard does not refuse a read-only command (=context/gated-actions.md=, section 4). Details: [[file:hooks/README.org][hook contracts]].
+
 The secret guard inspects replacement text and notebook cell source as well
 as whole-file writes. Security-hook bootstrap and unexpected runtime failures
 block with exit code 2; the [[file:hooks/README.org][hook contracts]] describe the covered guards.

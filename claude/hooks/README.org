@@ -27,7 +27,7 @@ per-tool chains in the order the old registrations ran: =Bash= runs
 Ahrefs, walk-list, =core.hooksPath=, GitHub write, Elpaca rebuild and
 long-pipeline checks, then output wrapping), =dirty_tree=, =launchagent=,
 =security_controls=, =time_machine=, =retired_secrets=, =search_root=, =emacs_tree_traversal=, =elisp_cookie=,
-=shared_checkout_git= and =masked_failure=; =Read= runs =sensitive_read= and
+=shared_checkout_git=, =masked_failure=, =double_dollar= and =saved_result_sed=; =Read= runs =sensitive_read= and
 =walk_list=, and =Grep= adds =search_root=; =Edit=, =Write= and =NotebookEdit=
 run =secret_leak=, =retired_secrets=, =elpaca_dotfiles_edit=, =elisp_skill=,
 =texi_edit=, =walk_list=, =launchagent=, =elisp_cookie=, =scheduled_job= (a reminder
@@ -65,6 +65,24 @@ add -A= with named paths stays allowed. The denial names =bin/commit-own=.
 success leads through =&&= to =git commit=, =git push= or =commit-own commit=
 (=pytest | tail -5 && git commit=), unless the command sets =pipefail= or reads
 =PIPESTATUS=. Its list of checks is in the module.
+
+=double_dollar= and =saved_result_sed= (2026-12-09, Claude's =Bash= only) refuse
+two harmless command forms that Claude Code's own safety checks would otherwise
+stop with a prompt to Pablo, and name the form that never prompts.
+=double_dollar= denies a command whose text holds two dollar signs before a
+parenthesis, brace or square bracket anywhere, a quoted heredoc included
+(JavaScript that prints a dollar amount): Claude Code cannot parse it, and its
+removal check stops it. The denial says to write the script to a file with the
+Write tool and run it by path. =saved_result_sed= denies =sed= on a saved tool
+result (a file under =tool-results= in a =~/.claude*= folder, named as an
+absolute path or through a variable assigned in the command) unless it is a
+numbered line print (=sed -n 'N,Mp'=, several ranges joined with =;=): Claude
+Code's protected-folder check takes any other =sed= there for an edit. The
+denial names the Read tool, =grep -n=, =awk= and =tail -n +N=. Both only deny,
+so the other policies and Claude Code judge the command as before. They are the
+approved exception to the rule that a guard does not refuse a read-only command
+(=claude/context/gated-actions.md=, section 4), and both refuse some commands
+that Claude Code would have let through; the modules say why.
 
 Four shared modules read command text. =shell_grammar.py= finds the commands a
 command runs. =inert_text.py= masks text that is only data for =github_write=,

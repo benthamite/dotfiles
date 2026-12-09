@@ -993,6 +993,10 @@ has no Codex counterpart because Codex has no agent teams.
 The Claude-only guard policy =named_agent= (2026-10-19) has no Codex counterpart
 for the same reason: the =agent-guard.sh= engine runs it for Claude's =Agent= tool only.
 
+The Claude-only guard policies =double_dollar= and =saved_result_sed= (2026-12-09)
+have no Codex counterpart either: they keep harmless commands away from Claude
+Code's built-in safety checks, which Codex does not have.
+
 Both interactive and programmatic =walk-list= copies use exact input identity
 and locked lifecycle transitions. Native atomic exchange detects displaced-file
 races and retains uncertain recovery data; new stored copies and evidence use

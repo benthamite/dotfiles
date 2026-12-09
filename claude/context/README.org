@@ -7,7 +7,7 @@
 |----------+-----------|
 | =alerting.md= | A task adds, changes or diagnoses liveness or failure alerts for an automation (heartbeats, watchdogs, CI failure notices); the principle is one shared service, =launchd-heartbeat=. |
 | =hosting.md= | A task decides where an always-on automation runs (Mac, server, Worker); the principle is that a service belonging to an organization runs on that organization's server, and one needing Pablo's personal credentials stays on the Mac. |
-| =gated-actions.md= | Drawing up a decision list, or a command was denied; it lists what the agent-guard policies deny and their sanctioned routes, what Claude Code's auto-mode classifier tends to refuse even with approval, what needs Pablo in person, and how to handle a denial. |
+| =gated-actions.md= | Drawing up a decision list, or a command was denied; it lists what the agent-guard policies deny and their sanctioned routes, what Claude Code's auto-mode classifier tends to refuse even with approval, which harmless commands its built-in safety checks stop, what needs Pablo in person, and how to handle a denial. |
 | =google-services.md= | A task needs Google account routing, authentication, scopes, refresh-token maintenance, or service-specific troubleshooting. |
 | =lulu-firewall.md= | A Homebrew-installed tool's network connections hang or fail while other programs reach the same host, especially after a =brew upgrade=; or LuLu's app is not running, so it raises no alerts. |
 | =mcp-servers.md= | A task adds, removes, places, audits, or diagnoses a Claude MCP server. |

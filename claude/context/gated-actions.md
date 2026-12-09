@@ -1,6 +1,6 @@
 # Gated actions
 
-Read this when drawing up a decision list, and when a command is denied. Every step of a plan that appears below goes in the decision list up front, with its sanctioned route or as a step for Pablo. Three layers gate an agent: deterministic guards (both runtimes), Claude Code's auto-mode classifier (Claude only), and steps that need Pablo's person.
+Read this when drawing up a decision list, and when a command is denied. Every step of a plan that appears below goes in the decision list up front, with its sanctioned route or as a step for Pablo. Four layers gate an agent: deterministic guards (both runtimes), Claude Code's auto-mode classifier and its built-in safety checks (Claude only), and steps that need Pablo's person.
 
 ## 1. Deterministic guards
 
@@ -33,6 +33,7 @@ Source of truth: `lib/python/agent_guard/engine.py` (`CHAINS`) and each module's
 | `elisp_skill` (Claude), `elisp_cookie` | `.el` edits before the `elisp-conventions` skill is loaded; new `.el` files without a `lexical-binding` cookie. | Load the skill; add the cookie. |
 | `long_pipeline` (Claude) | Multi-hour consensus-trader pipeline launches without the preflight. | Do the preflight the message lists. |
 | `named_agent`, `stale_team` (Claude) | An Agent call with a `name`; SendMessage to an agent of a stale team. | Drop the name; address a current agent. |
+| `double_dollar`, `saved_result_sed` (Claude) | Two harmless Bash forms that Claude Code's built-in safety checks would stop (section 2): command text with two dollar signs before `(`, `{` or `[`, a heredoc included; and `sed` on a saved tool result (a file under `tool-results` in a `~/.claude*` folder) unless it only prints numbered lines. | Write the script to a file with the Write tool and run it by path. Read a saved result with the Read tool, `grep -n`, `awk`, `tail -n +N` or `sed -n 'N,Mp'`. |
 
 Git commit hooks (`claude/git-hooks`) add gates of their own (docs, Elisp test evidence, paired Claude/Codex config). They refuse a commit, not a tool call, and say what is missing.
 
@@ -54,6 +55,10 @@ Configured by `claude/auto-mode.json`, applied with `claude/bin/apply-auto-mode`
 
 The allow statements cover: own-repository development, the secret brokers, Emacs agent orchestration, reading the agent's own records, Pablo's own admin consoles in Chrome, dotfiles publication, and Forethought board bookkeeping. Statements for the first three rows (deploys of his own projects that he asked for, repositories under `benthamite`, read-only SSH to his own servers) were added on 2026-12-06; they count only once Pablo has run `apply-auto-mode` (`--check` tells), and their effect has not been observed yet, so keep the fallback in the plan. Codex has no such classifier; its approvals follow its own sandbox settings.
 
+### Built-in safety checks
+
+Claude Code also runs safety checks of its own, a layer beside the guards and the classifier. Two of them stop harmless commands: the removal check, for a command it cannot parse (it cannot rule out a removal), and the protected-folder check, for an edit inside a `~/.claude*` folder, which takes most `sed` commands on a file there for an edit. They prompt Pablo; in a subagent the removal check refuses outright. The classifier may not approve them, and approving "for the session" does not hold for the next command. The `double_dollar` and `saved_result_sed` guards exist to keep such commands from reaching Pablo: they refuse the form at once and name the one that never prompts.
+
 ## 3. Needs Pablo in person
 
 | Step | Source |
@@ -74,4 +79,4 @@ For each of these, carry everything around the step first, then give numbered cl
 
 1. Read the reason and say which layer refused: a guard message starts with `BLOCKED` and names its rule; a classifier denial names a category.
 2. Nothing in a denied call ran, compound commands included. Re-run the harmless parts on their own; do not assume an earlier segment took effect.
-3. Do not rephrase, split or re-route the command to get past a guard or the classifier. Use the sanctioned route above, or put the step to Pablo in one list with the exact command staged for him. A guard that refuses a plainly read-only command is a defect to report, not to work around.
+3. Do not rephrase, split or re-route the command to get past a guard or the classifier. Use the sanctioned route above, or put the step to Pablo in one list with the exact command staged for him. A guard that refuses a plainly read-only command is a defect to report, not to work around. The one approved exception (Pablo, 2026-12-09): `double_dollar` and `saved_result_sed` refuse a harmless command only because Claude Code would otherwise stop and ask Pablo.

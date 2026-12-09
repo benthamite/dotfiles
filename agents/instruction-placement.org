@@ -83,6 +83,17 @@ does not itself authorize such an edit. Apply the placement policy below first.
   linter, formatter, or test could enforce.
 - Vague instructions such as "be careful", "write clean code", or "keep the
   user informed" without concrete behavior or verification.
+- A rule without the conditions it applies in and the reason for it: a bare
+  rule cannot handle the cases its author did not foresee. Say when it applies
+  and why.
+- Emphasis (capitals, "IMPORTANT", "be extra careful") and requests to think
+  step by step or write out reasoning. Current models follow plain wording and
+  over-apply emphasis; depth is set by the effort setting, not by wording.
+- Step lists where the order does not matter. Give the goal, the reason and how
+  to tell the work is done, and keep numbered steps for fragile sequences.
+- Standing mandates to delegate or to re-check ("always use a subagent",
+  "double-check your work"). Say when delegation pays, and what final check
+  against stated criteria counts as done.
 
 * Related Docs
 :PROPERTIES:

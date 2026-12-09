@@ -488,6 +488,9 @@ The function @code{gptel-extras-set-mullvad} is added as @samp{:around} advice o
 
 The VPN connection is made silently (no user prompt). The @samp{mullvad} package must be installed and configured separately.
 
+@findex gptel-extras-start-in-existing-directory
+The function @code{gptel-extras-start-in-existing-directory} is added as @samp{:around} advice on @code{gptel-curl-get-response}. gptel kills its prompt buffer before it starts a request@comma{} so curl would otherwise be started in whichever buffer Emacs falls back to. If that buffer's @code{default-directory} names a directory that has since been renamed or deleted@comma{} @code{make-process} signals @code{file-missing} and no request is made. The advice runs the request in its own buffer and@comma{} when that buffer's directory is missing@comma{} from @code{temporary-file-directory}. A remote directory is left as it is.
+
 @menu
 * Fast JSON logging::
 @end menu

@@ -382,6 +382,9 @@ The function ~gptel-extras-set-mullvad~ is added as =:around= advice on ~gptel-c
 
 The VPN connection is made silently (no user prompt). The =mullvad= package must be installed and configured separately.
 
+#+findex: gptel-extras-start-in-existing-directory
+The function ~gptel-extras-start-in-existing-directory~ is added as =:around= advice on ~gptel-curl-get-response~. gptel kills its prompt buffer before it starts a request, so curl would otherwise be started in whichever buffer Emacs falls back to. If that buffer's ~default-directory~ names a directory that has since been renamed or deleted, ~make-process~ signals ~file-missing~ and no request is made. The advice runs the request in its own buffer and, when that buffer's directory is missing, from ~temporary-file-directory~. A remote directory is left as it is.
+
 *** Fast JSON logging
 :PROPERTIES:
 :CUSTOM_ID: h:fast-json-logging

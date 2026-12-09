@@ -563,6 +563,30 @@ Use to circumvent Gemini’s location restrictions."
 
 (advice-add 'gptel-curl-get-response :around #'gptel-extras-set-mullvad)
 
+;;;;; Start curl from a directory that exists
+
+(declare-function gptel-fsm-info "gptel-request")
+(defun gptel-extras-start-in-existing-directory (orig-fun fsm)
+  "Call ORIG-FUN with FSM in the request's buffer, from a directory that exists.
+`gptel--realize-query' kills its prompt buffer before it starts the
+request, so `gptel-curl-get-response' would otherwise start curl in
+whichever buffer Emacs falls back to.  When that buffer's
+`default-directory' names a directory since renamed or deleted,
+`make-process' signals `file-missing' and no request is made."
+  (let ((buffer (plist-get (gptel-fsm-info fsm) :buffer)))
+    (with-current-buffer (if (buffer-live-p buffer) buffer (current-buffer))
+      (let ((default-directory (gptel-extras--existing-directory default-directory)))
+        (funcall orig-fun fsm)))))
+
+(defun gptel-extras--existing-directory (directory)
+  "Return DIRECTORY, or `temporary-file-directory' when DIRECTORY is missing.
+A remote DIRECTORY is returned as it is, without contacting its host."
+  (if (or (file-remote-p directory) (file-directory-p directory))
+      directory
+    temporary-file-directory))
+
+(advice-add 'gptel-curl-get-response :around #'gptel-extras-start-in-existing-directory)
+
 ;;;;; Fast JSON logging
 
 (defun gptel-extras--fast-log (_orig-fun data &optional type no-json)

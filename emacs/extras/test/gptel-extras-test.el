@@ -1333,5 +1333,50 @@ function has to run once that text is already in the query buffer."
       (gptel-extras--with-mcp-server "calendar" (lambda (c) (setq received c))))
     (should-not received)))
 
+;;;; Starting curl from a directory that exists
+
+(ert-deftest gptel-extras-test-start-in-existing-directory ()
+  "The request starts in its own buffer, from a directory that exists.
+The buffer current at the call stands for the one Emacs falls back to
+once gptel has killed its prompt buffer."
+  (let ((request (generate-new-buffer " request"))
+        (fallback (generate-new-buffer " fallback"))
+        (missing "/gptel-extras-test/no-such-directory/")
+        started)
+    (unwind-protect
+        (progn
+          (with-current-buffer fallback
+            (setq default-directory missing)
+            (gptel-extras-start-in-existing-directory
+             (lambda (_fsm)
+               (setq started (list (current-buffer) default-directory)))
+             (gptel-make-fsm :info (list :buffer request)))
+            (should (equal started (list request (buffer-local-value 'default-directory request))))
+            (with-current-buffer request (setq default-directory missing))
+            (gptel-extras-start-in-existing-directory
+             (lambda (_fsm)
+               (make-process :name "gptel-extras-test" :command '("true")
+                             :connection-type 'pipe)
+               (setq started default-directory))
+             (gptel-make-fsm :info (list :buffer request)))
+            (should (equal started temporary-file-directory))
+            (should (equal (buffer-local-value 'default-directory request) missing))
+            (kill-buffer request)
+            (gptel-extras-start-in-existing-directory
+             (lambda (_fsm) (setq started (list (current-buffer) default-directory)))
+             (gptel-make-fsm :info (list :buffer request)))
+            (should (equal started (list fallback temporary-file-directory)))))
+      (mapc (lambda (b) (when (buffer-live-p b) (kill-buffer b)))
+            (list request fallback)))))
+
+(ert-deftest gptel-extras-test-existing-directory ()
+  "A directory that exists and a remote one are kept; a missing one is not."
+  (should (equal (gptel-extras--existing-directory temporary-file-directory)
+                 temporary-file-directory))
+  (should (equal (gptel-extras--existing-directory "/ssh:nowhere.invalid:/tmp/")
+                 "/ssh:nowhere.invalid:/tmp/"))
+  (should (equal (gptel-extras--existing-directory "/gptel-extras-test/missing/")
+                 temporary-file-directory)))
+
 (provide 'gptel-extras-test)
 ;;; gptel-extras-test.el ends here

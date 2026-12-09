@@ -66,6 +66,8 @@ Four additions to =AGENTS.md= were made on 2026-12-06, from the first full revie
 
 The decision rule in =AGENTS.md= changed on 2026-12-06, with Pablo's approval: only decisions that block the work are listed again in full in every reply. One that blocks nothing may be parked after he has seen it in full, and later replies name it in one line. The old rule, repeating every pending decision each time, conflicted with the brevity rule.
 
+The subagent rule in =AGENTS.md= changed on 2026-12-09, with Pablo's approval: delegate sizeable, independent work, work directly when a few tool calls would do, and keep checking one's own work in the main session unless an independent review is the point. The old rule sent any parallelizable investigation, implementation, review or verification to subagents.
+
 An edit to an =.el= file does not reload its package into the running Emacs. The hook that did so, =load-elisp-after-edit.sh=, was retired on 2026-12-06 and does nothing; it stays registered only because Codex trusts hooks by their position in =hooks.json=. Packages are reloaded after a commit, through =elpaca-rebuild-wait= and =elisp-live-verify=.
 
 Two guards were added on 2026-12-06: =shared_checkout_git= refuses git commands that take other sessions' uncommitted work in a shared checkout, and =masked_failure= refuses a commit or push chained to a check whose failure a pipe hides. The guards also stopped reading text that a command only carries as a command. Details: [[file:hooks/README.org][hook contracts]].

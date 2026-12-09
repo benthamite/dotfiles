@@ -126,6 +126,8 @@ Four additions to =CLAUDE.md= (mirrored in =codex/AGENTS.md=) were made on 2026-
 
 The decision rule in =CLAUDE.md= (mirrored in =codex/AGENTS.md=) changed on 2026-12-06, with Pablo's approval: only decisions that block the work are listed again in full in every reply. One that blocks nothing may be parked after he has seen it in full, and later replies name it in one line. The old rule, repeating every pending decision each time, conflicted with the brevity rule.
 
+The subagent rule in =CLAUDE.md= (mirrored in =codex/AGENTS.md=) changed on 2026-12-09, with Pablo's approval. It used to send any parallelizable investigation, implementation, review or verification to subagents; it now says to delegate sizeable, independent work, to work directly when a few tool calls would do, and to keep checking one's own work in the main session unless an independent review is the point. Origin: Anthropic's "Unhobbling agent harnesses" (2026-12-08) reports that current models delegate readily and check their own work, so mandated delegation and review subagents raise cost without improving results.
+
 The reference note =context/time-machine.md= was added on 2026-11-13 for diagnosing Time Machine backup failures; its detail is kept in a private note. It is indexed in =context/README.org=, which the =diagnose= skill reads first.
 
 Since 2026-12-07 the guard refuses =item delete= and =document delete= through the 1Password brokers unless =--archive= is given, and recognizes a broker named through a variable path (="$HOME/.../op-desktop"=), which had skipped the 1Password policy altogether.

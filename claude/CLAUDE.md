@@ -36,7 +36,7 @@
 ## Agents
 
 - When running as the main agent in an Emacs session (`CODEX_BUFFER_NAME` or `CLAUDE_BUFFER_NAME` is set), publish your current state with `"$HOME/repos/dotfiles/bin/agent-status" "STATUS"` at task start, meaningful phase changes, blockers, and before the final response; `--help` gives the wording and failure rules.
-- When subagents or agent teams are available, use them whenever independent investigation, implementation, review, or verification work can run in parallel or benefits from a separate context window.
+- Use subagents for sizeable, independent work that can run in parallel or would flood your context, such as a wide investigation or separate components, and brief each one fully. Work directly when a few tool calls would do. Check your own work in the main session rather than handing review or verification to a subagent, unless an independent read not anchored on yours is the point (as in `request-review` or `orchestrate-review`).
 - For subagents, use the most capable available model and match the main agent's current effort level unless the user explicitly asks for a cheaper or faster path; prefer performance over speed/cost.
 
 ## MCP servers

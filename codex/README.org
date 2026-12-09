@@ -661,11 +661,9 @@ The =overnight-todos= skill — disabled, see =skills-disabled.json= — require
 explicit personal-TODO run. Its default dry run classifies metadata without
 reading note bodies or starting workers. Act mode uses private outputs,
 token-based task accounting and an idempotent ledger; only verified outcomes
-justify completion, and budget limits produce deferrals. Its default work-start
-budget is a night (420 minutes), sized from measured item durations, with the
-task cap as the other bound. The orchestrator checks each worker's evidence
-against stated criteria instead of repeating its verification. Existing ledger
-history requires explicit migration, not a reset.
+justify completion, and budget limits produce deferrals. The orchestrator
+checks each worker's evidence against stated criteria instead of repeating its
+verification. Existing ledger history requires explicit migration, not a reset.
 
 The =overnight-watch= skill runs in its own session while Pablo sleeps. Its
 =watch_snapshot.py= reads every live agent.el session's transcript, subagent

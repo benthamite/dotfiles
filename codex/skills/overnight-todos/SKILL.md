@@ -24,15 +24,15 @@ Resolve arguments before starting:
 |---|---|---|
 | `--mode` | `dry-run` | Classify and write a private report; no workers, body hashing, ledger changes or TODO edits. |
 | `--max-tasks` | `25` | Nonnegative cap on worker starts, including replacements. Zero starts none. |
-| `--time-budget` | `420` | Nonnegative minutes until no new work starts (seven hours: a night); existing workers still need safe completion. |
+| `--time-budget` | `60` | Nonnegative minutes until no new work starts; existing workers still need safe completion. |
 | `--max-concurrent` | `1` | Positive cap, limited further by available workers and disjoint write ownership. |
 | `--dir` | none | Canonical directory containment filter. |
 | `--tag` | none | Exact tag filter; apply both when combined with a directory. |
 
 Basis for the defaults (ledger and run reports, 16 May 2026, 10 items): workers
 took 16–140 s, median about 1 min, and serial items about 2.6 min each with
-recording, so at measured speed the task cap ends a run in about an hour; the
-budget bounds a night of slower items.
+recording, so at measured speed the 60-minute budget fits about 20 items, close
+to the task cap.
 
 Classify first on a new corpus. Proceed only with explicit act-mode authority;
 never promote a dry run silently. A budget does not authorize forced termination

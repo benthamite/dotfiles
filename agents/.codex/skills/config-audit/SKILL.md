@@ -84,7 +84,7 @@ Assign each rule a short ID and note which file it came from.
 
 ## Phase 3: Analysis
 
-Evaluate every extracted rule on six criteria. Present the results in a table grouped by source file.
+Evaluate every extracted rule on seven criteria. Present the results in a table grouped by source file.
 
 ### Criterion 1: Default behavior
 
@@ -169,6 +169,20 @@ Before recommending deletion of a file, hook or pointer, search callers,
 registrations, installers and tests (this repo, live settings, Elpaca package
 sources); docs and manifest descriptions are not callers. Recommend each fix
 per `agents/instruction-placement.org` (from the dotfiles repo root).
+
+### Criterion 7: Written for an older model
+
+"Was this written to correct a weakness the current model no longer has?"
+
+Telltale signs:
+- Emphasis without a reason (capitals, "IMPORTANT", "be thorough", "be extra careful")
+- Reasoning scaffolds: "think step by step", reasoning tags, requests to write out reasoning
+- Generic re-check rituals ("double-check your work") rather than one check against stated completion criteria
+- Standing delegation mandates, or fixed subagent roles where one agent would do
+- Step scripts for judgment work whose order does not matter
+- Limits on time or tokens that the text states but the harness does not enforce, or real limits the model is never shown
+
+For a full pass, run Anthropic's `/claude-api prompt-audit` (or Claude Code's `/doctor prompt-audit`, which only Pablo can type) and fold its findings in. Repeat this criterion whenever the default model changes.
 
 ## Phase 4: Output
 

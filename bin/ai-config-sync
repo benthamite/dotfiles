@@ -196,6 +196,16 @@ def same_git_repository(left: Path, right: Path) -> bool:
     )
 
 
+
+def is_dotfiles_worktree(repo: Path) -> bool:
+    """Say whether REPO is a linked worktree of the dotfiles checkout ROOT.
+
+    Agents edit dotfiles in linked worktrees (bin/dotfiles-worktree), so the
+    global files there are checked as global. Checks of the live installation
+    (symlinks, settings) stay on ROOT, where the live paths point.
+    """
+    return not same_path(repo, ROOT) and same_git_repository(repo, ROOT)
+
 def nearest_existing_path(path: Path) -> Path:
     candidate = path if path.is_dir() else path.parent
     while not candidate.exists() and candidate != candidate.parent:
@@ -364,6 +374,8 @@ def sync_scope_for_path(
     if local_root is None:
         return "other", None, path_text
     rel = relative_to_repo(path_text, cwd, local_root)
+    if global_sync_path(rel) and is_dotfiles_worktree(local_root):
+        return "global", local_root, rel
     if local_sync_path(rel):
         return "local", local_root, rel
 
@@ -1685,10 +1697,13 @@ def global_skill_files_absent(skill: str) -> bool:
     ).exists()
 
 
-def paired_skill_sync_problems(skill: str, claude_base: str, codex_base: str, label: str) -> list[str]:
+def paired_skill_sync_problems(
+    skill: str, claude_base: str, codex_base: str, label: str, root: Path | None = None
+) -> list[str]:
+    root = ROOT if root is None else root
     problems: list[str] = []
-    claude_dir = ROOT / claude_base / skill
-    codex_dir = ROOT / codex_base / skill
+    claude_dir = root / claude_base / skill
+    codex_dir = root / codex_base / skill
     claude_skill = claude_dir / "SKILL.md"
     codex_skill = codex_dir / "SKILL.md"
 
@@ -1715,10 +1730,13 @@ def paired_skill_sync_problems(skill: str, claude_base: str, codex_base: str, la
     return problems
 
 
-def explicit_skill_sync_problems(name: str, claude_rel: str, codex_rel: str, label: str) -> list[str]:
+def explicit_skill_sync_problems(
+    name: str, claude_rel: str, codex_rel: str, label: str, root: Path | None = None
+) -> list[str]:
+    root = ROOT if root is None else root
     problems: list[str] = []
-    claude_skill = ROOT / claude_rel
-    codex_skill = ROOT / codex_rel
+    claude_skill = root / claude_rel
+    codex_skill = root / codex_rel
     claude_dir = claude_skill.parent
     codex_dir = codex_skill.parent
 
@@ -1745,8 +1763,8 @@ def explicit_skill_sync_problems(name: str, claude_rel: str, codex_rel: str, lab
     return problems
 
 
-def skill_sync_problems(skill: str) -> list[str]:
-    return paired_skill_sync_problems(skill, "claude/skills", "codex/skills", "skill")
+def skill_sync_problems(skill: str, root: Path | None = None) -> list[str]:
+    return paired_skill_sync_problems(skill, "claude/skills", "codex/skills", "skill", root)
 
 
 def project_local_skill_sync_problems(skill: str) -> list[str]:
@@ -1766,9 +1784,10 @@ def private_skill_sync_problems(skill: str) -> list[str]:
     )
 
 
-def private_skill_item_sync_problems(item: dict) -> list[str]:
+def private_skill_item_sync_problems(item: dict, root: Path | None = None) -> list[str]:
     return explicit_skill_sync_problems(
-        item["name"], item["claude"], item["codex"], "private skill"
+        item["name"], item["claude"], item["codex"], "private skill",
+        root,
     )
 
 
@@ -2333,19 +2352,20 @@ def normalized_global_instruction_text(path: Path) -> str:
     return text
 
 
-def global_instruction_sync_problems() -> list[str]:
+def global_instruction_sync_problems(root: Path | None = None) -> list[str]:
+    root = ROOT if root is None else root
     problems: list[str] = []
-    codex_path = ROOT / GLOBAL_INSTRUCTION_CODEX
-    if not (ROOT / GLOBAL_INSTRUCTION_CLAUDE).exists():
+    codex_path = root / GLOBAL_INSTRUCTION_CODEX
+    if not (root / GLOBAL_INSTRUCTION_CLAUDE).exists():
         problems.append(f"Missing Claude global instruction file: {GLOBAL_INSTRUCTION_CLAUDE}")
     if not codex_path.exists():
         problems.append(f"Missing Codex global instruction file: {GLOBAL_INSTRUCTION_CODEX}")
     if problems:
         return problems
 
-    if normalized_global_instruction_text(ROOT / GLOBAL_INSTRUCTION_CLAUDE) != normalized_global_instruction_text(codex_path):
+    if normalized_global_instruction_text(root / GLOBAL_INSTRUCTION_CLAUDE) != normalized_global_instruction_text(codex_path):
         problems.append("Global instruction semantic drift after tool-specific normalization.")
-    problems.extend(relative_context_reference_problems(ROOT / GLOBAL_INSTRUCTION_CLAUDE, "Claude"))
+    problems.extend(relative_context_reference_problems(root / GLOBAL_INSTRUCTION_CLAUDE, "Claude"))
     problems.extend(relative_context_reference_problems(codex_path, "Codex"))
     return problems
 
@@ -2474,7 +2494,7 @@ def guard_changed_paths(
             item = manifest_item_by_name(candidate_manifest, "instructions", GLOBAL_INSTRUCTION_NAME)
             if manifest_item_is_explicitly_unpaired(item):
                 continue
-            drift = global_instruction_sync_problems()
+            drift = global_instruction_sync_problems(repo_root)
             if not drift:
                 continue
             counterpart = (
@@ -2503,7 +2523,7 @@ def guard_changed_paths(
             processed_global_skills.add(skill)
             if manifest_skill_removed(base_manifest, candidate_manifest, skill) and global_skill_files_absent(skill):
                 continue
-            drift = skill_sync_problems(skill)
+            drift = skill_sync_problems(skill, repo_root)
             if not drift:
                 continue
             item = manifest_item_by_name(candidate_manifest, "skills", skill)
@@ -2531,7 +2551,7 @@ def guard_changed_paths(
             processed_global_skills.add(skill)
             if manifest_skill_removed(base_manifest, candidate_manifest, skill) and global_skill_files_absent(skill):
                 continue
-            drift = skill_sync_problems(skill)
+            drift = skill_sync_problems(skill, repo_root)
             if not drift:
                 continue
             item = manifest_item_by_name(candidate_manifest, "skills", skill)
@@ -2561,7 +2581,7 @@ def guard_changed_paths(
                     continue
                 problems.append(f"{path} changed but is missing from {PRIVATE_MANIFEST}")
                 continue
-            drift = private_skill_item_sync_problems(item)
+            drift = private_skill_item_sync_problems(item, repo_root)
             if not drift:
                 continue
             if manifest_item_is_explicitly_unpaired(item):
@@ -2590,7 +2610,7 @@ def guard_changed_paths(
                     continue
                 problems.append(f"{path} changed but is missing from {PRIVATE_MANIFEST}")
                 continue
-            drift = private_skill_item_sync_problems(item)
+            drift = private_skill_item_sync_problems(item, repo_root)
             if not drift:
                 continue
             if manifest_item_is_explicitly_unpaired(item):
@@ -2915,7 +2935,7 @@ def guard_commit() -> None:
     for repo_root in sorted(commit_repos, key=str):
         changed = dirty_paths(repo_root)
         staged = set() if repo_root in head_based_repos else staged_paths(repo_root)
-        include_global = same_path(repo_root, ROOT)
+        include_global = same_path(repo_root, ROOT) or is_dotfiles_worktree(repo_root)
         # A command this guard cannot model is only worth blocking when the
         # commit could carry something the guard would have checked. In the
         # dotfiles repo that is assumed, because the documentation and full

@@ -1430,13 +1430,28 @@ for name in subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode(
     def test_project_local_publish_dotfiles_pair_is_registered(self):
         self.assertIn("publish-dotfiles", self.module.DOTFILES_PROJECT_LOCAL_SKILLS)
 
+    def ignored_local_skills(self, agent_dir: str, present: set[str]) -> set[str]:
+        """Listed skills git ignores, which only the main checkout holds."""
+        return {
+            name
+            for name in self.module.DOTFILES_PROJECT_LOCAL_SKILLS - present
+            if subprocess.run(
+                ["git", "-C", str(DOTFILES), "check-ignore", "-q",
+                 f"{agent_dir}/skills/{name}/SKILL.md"],
+                check=False,
+            ).returncode == 0
+        }
+
     def test_dotfiles_project_local_allowlist_matches_actual_claude_skills(self):
         actual = {
             path.parent.name
             for path in (DOTFILES / ".claude/skills").glob("*/SKILL.md")
         }
 
-        self.assertEqual(actual, self.module.DOTFILES_PROJECT_LOCAL_SKILLS)
+        self.assertEqual(
+            actual | self.ignored_local_skills(".claude", actual),
+            self.module.DOTFILES_PROJECT_LOCAL_SKILLS,
+        )
 
     def test_dotfiles_project_local_allowlist_matches_actual_codex_skills(self):
         actual = {
@@ -1444,7 +1459,10 @@ for name in subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode(
             for path in (DOTFILES / ".codex/skills").glob("*/SKILL.md")
         }
 
-        self.assertEqual(actual, self.module.DOTFILES_PROJECT_LOCAL_SKILLS)
+        self.assertEqual(
+            actual | self.ignored_local_skills(".codex", actual),
+            self.module.DOTFILES_PROJECT_LOCAL_SKILLS,
+        )
 
     def test_default_project_local_documentation_owner_is_root_readme(self):
         repo = self.make_repo(["README.org"])
@@ -3632,6 +3650,83 @@ for name in subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode(
                                        side_effect=lambda root, tool: matches if tool == "claude" else []):
                     self.module.audit_duplicate_skill_names(problems)
                 self.assertEqual(bool(problems), flagged, problems)
+
+
+class DotfilesWorktreeTests(unittest.TestCase):
+    """Global files in a linked dotfiles worktree are checked as global."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.module = load_script(
+            "ai_config_sync_worktrees",
+            DOTFILES / "bin" / "ai-config-sync",
+        )
+
+    def setUp(self):
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base, True)
+        self.main = base / "dotfiles"
+        self.main.mkdir()
+        self.git("init", "-q", "-b", "master")
+        self.write(self.main, "claude/CLAUDE.md", "Same rule.\n")
+        self.write(self.main, "codex/AGENTS.md", "Same rule.\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "init")
+        self.worktree = base / "worktree"
+        self.git("worktree", "add", "-q", "-b", "topic", str(self.worktree))
+        root = mock.patch.object(self.module, "ROOT", self.main)
+        root.start()
+        self.addCleanup(root.stop)
+
+    def git(self, *args: str) -> None:
+        subprocess.run(
+            ["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=t",
+             "-c", "user.email=t@example.invalid", *args],
+            cwd=self.main, check=True, capture_output=True,
+        )
+
+    @staticmethod
+    def write(root: Path, rel: str, text: str) -> None:
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def test_a_linked_worktree_is_recognised_but_not_the_main_checkout(self):
+        self.assertTrue(self.module.is_dotfiles_worktree(self.worktree))
+        self.assertFalse(self.module.is_dotfiles_worktree(self.main))
+        elsewhere = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, elsewhere, True)
+        subprocess.run(["git", "init", "-q"], cwd=elsewhere, check=True)
+        self.assertFalse(self.module.is_dotfiles_worktree(elsewhere))
+
+    def test_a_global_file_in_a_worktree_gets_the_global_reminder(self):
+        kind, root, rel = self.module.sync_scope_for_path(
+            str(self.worktree / "claude/CLAUDE.md"), self.worktree
+        )
+        self.assertEqual(("global", "claude/CLAUDE.md"), (kind, rel))
+        self.assertEqual(self.module.real_path(self.worktree), self.module.real_path(root))
+
+    def test_the_instruction_pair_is_compared_in_the_tree_being_committed(self):
+        self.write(self.worktree, "claude/CLAUDE.md", "A new rule.\n")
+        with mock.patch.object(
+            self.module, "normalized_global_instruction_text",
+            side_effect=lambda path: path.read_text(),
+        ), mock.patch.object(
+            self.module, "relative_context_reference_problems", return_value=[],
+        ):
+            self.assertEqual([], self.module.global_instruction_sync_problems(self.main))
+            self.assertEqual(
+                ["Global instruction semantic drift after tool-specific normalization."],
+                self.module.global_instruction_sync_problems(self.worktree),
+            )
+
+    def test_a_skill_pair_is_compared_in_the_tree_being_committed(self):
+        for root in (self.main, self.worktree):
+            self.write(root, "claude/skills/demo/SKILL.md", "---\nname: demo\n---\nBody.\n")
+            self.write(root, "codex/skills/demo/SKILL.md", "---\nname: demo\n---\nBody.\n")
+        self.write(self.worktree, "claude/skills/demo/SKILL.md", "---\nname: demo\n---\nChanged.\n")
+        self.assertEqual([], self.module.skill_sync_problems("demo", self.main))
+        self.assertTrue(self.module.skill_sync_problems("demo", self.worktree))
 
 
 if __name__ == "__main__":

@@ -342,6 +342,15 @@ own the tasks, and agent.el the sessions. Protean submits nothing to a session
 except a closed wait's notice: there are no message wake-ups, no router
 corrections, no drafts files and no pre-authorized-action policies.
 
+Principle (Pablo, 2026-12-10): an automation that needs Pablo's message history
+reads Protean's store, `~/.local/share/protean/protean.db`, opened read-only,
+under Protean's own visibility rule (`protean.identity.hidden()`, imported from
+its source, plus the `retractions` table) for every message it shows anyone or
+any model, and it never collects messages itself. Coverage comes from
+Protean's collection health (`~/.local/state/protean/status.json` and
+`health-transitions.jsonl`), not its task reviews. First instance:
+finance-automation's booking step (`finance_automation/message_context.py`).
+
 - Read a project's messages with `protean read --project P` (dotfiles
   `bin/protean` runs `~/.local/share/protean/src/bin/protean`; P is the owner key, the
   project's title or its directory name). It shows the new messages routed to

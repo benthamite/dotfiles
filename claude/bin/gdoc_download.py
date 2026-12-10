@@ -1,5 +1,6 @@
-"""Extend the installed gdoc CLI: original-file downloads, an empty-write guard,
-comment threads on every `cat`, token writes that parallel runs can share, and
+"""Extend the installed gdoc CLI: original-file downloads, guards on what
+`write` and `push` upload, comment threads on every `cat`, token writes that
+parallel runs can share, and
 round bullets in documents made from Markdown.
 
 Drive blobs use files.get_media; native Workspace documents still use export.
@@ -11,7 +12,9 @@ including nothing; on 11 Oct 2026 a parsing slip blanked a live doc that way.
 Upstream `cat` shows comments only on request, and its `--comments` view
 refuses `--tab`. A doc's comments often hold what its body leaves out (on
 14 Oct 2026 a read of the retreat doc missed 232 threads), so `cat` appends
-them unless `--no-comments` is given.
+them unless `--no-comments` is given. Those threads are not part of the
+document: by 10 Dec 2026 a tab kept current by `cat`, edit, `write` had six
+copies of them pasted in, so `write` and `push` refuse a file that carries them.
 
 Upstream saves every refreshed token through one fixed `token.json.tmp`, so
 parallel runs that refresh the same expired token collide and the losers
@@ -136,21 +139,27 @@ def cmd_download(args):
     return 0
 
 
-def refuse_empty_body(command):
-    """Wrap a whole-document upload so an empty source cannot blank the doc.
+def guard_upload_source(command):
+    """Wrap a whole-document upload so its source can neither blank the doc nor
+    paste `cat`'s comment threads into it.
 
     Unreadable files pass through so upstream reports them in its usual way.
     """
     def guarded(args):
-        if not getattr(args, "allow_empty", False):
-            try:
-                text = Path(args.file).read_text(encoding="utf-8")
-            except OSError:
-                return command(args)
-            if not parse_frontmatter(text)[1].strip():
+        try:
+            text = Path(args.file).read_text(encoding="utf-8")
+        except OSError:
+            return command(args)
+        for number, line in enumerate(text.splitlines(), 1):
+            if line.startswith(COMMENTS_TRAILER_MARK):
                 raise GdocError(
-                    f"{args.file} has no content; writing it would blank the document "
-                    "(pass --allow-empty to clear it deliberately)", exit_code=3)
+                    f"{args.file} carries the comment threads that `gdoc cat` appends (line {number}); "
+                    "writing it would paste them into the document. Remove them from the file, and "
+                    "read a document you mean to write back with `cat --no-comments`", exit_code=3)
+        if not getattr(args, "allow_empty", False) and not parse_frontmatter(text)[1].strip():
+            raise GdocError(
+                f"{args.file} has no content; writing it would blank the document "
+                "(pass --allow-empty to clear it deliberately)", exit_code=3)
         return command(args)
     return guarded
 
@@ -731,8 +740,11 @@ def cmd_fit_tables(args):
     return 0
 
 
-SUGGESTIONS_NOTE = ("Suggestion threads are not included: the Drive API omits them "
-                    "(google-services.md, \"Reading comments and suggestions\").")
+# The start of the second line of the block `cat` appends, by which `write` and
+# `push` recognise that block in a file (guard_upload_source).
+COMMENTS_TRAILER_MARK = "Suggestion threads are not included: the Drive API omits them"
+SUGGESTIONS_NOTE = (COMMENTS_TRAILER_MARK +
+                    " (google-services.md, \"Reading comments and suggestions\").")
 
 
 def _folded(text):
@@ -918,7 +930,7 @@ def build_parser():
         upload = subparsers.choices[name]
         upload.add_argument("--allow-empty", action="store_true",
                             help="Allow an empty file to clear the document")
-        upload.set_defaults(func=refuse_empty_body(upload.get_default("func")))
+        upload.set_defaults(func=guard_upload_source(upload.get_default("func")))
     for name in ("new", "cp"):
         create = subparsers.choices[name]
         guarded = require_tree_account(create.get_default("func"), name)

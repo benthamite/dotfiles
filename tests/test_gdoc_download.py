@@ -142,6 +142,22 @@ class EmptyWriteGuardTests(unittest.TestCase):
                     self.assertIsInstance(result, module.GdocError)
                     self.upstream[command].assert_not_called()
 
+    def test_file_carrying_cat_comment_threads_is_refused(self):
+        note = module.SUGGESTIONS_NOTE
+        for content, extra in [(f'# Title\n\nText.\n\n---\n## Comments (1 threads, open and resolved)\n{note}\n', ()),
+                               (f'# Title\n\n{note}\n\n#A1 [open] Someone\n', ('--allow-empty',))]:
+            with self.subTest(content=content):
+                for command, result in self.run_upload(content, *extra).items():
+                    self.assertIsInstance(result, module.GdocError)
+                    self.assertIn('line', str(result))
+                    self.upstream[command].assert_not_called()
+
+    def test_a_mention_of_the_note_inside_a_line_is_not_the_trailer(self):
+        content = f'# Title\n\nThe launcher says "{module.SUGGESTIONS_NOTE}" after the threads.\n'
+        for command, result in self.run_upload(content).items():
+            self.assertEqual(result, 0)
+            self.upstream[command].assert_called_once()
+
     def test_content_and_explicit_clear_reach_upstream(self):
         for content, extra in [('# Title\n\nText.\n', ()), ('', ('--allow-empty',))]:
             with self.subTest(content=content):

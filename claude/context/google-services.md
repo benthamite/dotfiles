@@ -156,6 +156,10 @@ Pick the command by the kind of change (confirmed on gdoc 0.21.0, 11 Oct 2026):
 - **Never rebuild a doc from `gdoc cat` output.** `cat` prints a status banner
   on stdout whose shape varies ("--- no changes ---" or a multi-line
   change summary), so stripping it by pattern can silently drop the body.
+  It also appends the doc's comment threads, which are not part of the body:
+  `write` and `push` refuse a file that carries them. Where a project's rules
+  have you read a tab, edit it and write it back, read it with
+  `cat --no-comments` (stdout then holds the body alone when redirected).
 - `write` and `push` replace the whole doc (or tab). The local launcher
   refuses an empty source file, frontmatter aside; pass `--allow-empty` only to
   clear a doc deliberately. After any whole-doc upload, `pull` the doc again

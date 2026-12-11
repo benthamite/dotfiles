@@ -28,6 +28,15 @@ what to do:
 - **No Chrome profile is signed in to the workspace**: Slack logged Pablo out
   of the browser. Ask him to open the workspace in Chrome and sign in; then
   rerun the command. That is his only possible job.
+- **The session needs the short-lived `dbd` cookie, and Chrome holds none
+  that is still valid** (or **Slack refused it in auth.test**): a Slack
+  session started since about December 2026 is refused (HTTP 403) without
+  `dbd`, which lasts about half an hour and which only Chrome renews. Ask
+  Pablo to open Slack in the Chrome profile the message names, then rerun.
+  Never send such a session's `d` cookie without `dbd`, in a test either: on
+  2026-12-11 Chrome was signed out of Slack minutes after each run that did.
+  This handling is a stopgap; the durable fix (a token that does not depend
+  on browser cookies) is still to be planned.
 - **Keychain access to Chrome Safe Storage was refused**: macOS asked and was
   denied. Ask Pablo to run the command once himself (`! python3
   claude/bin/slack.py -w WORKSPACE channels`) and click **Always Allow**.

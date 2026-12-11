@@ -525,9 +525,26 @@ def _refresh_from_chrome():
     return True
 
 
+def _bound_suffix():
+    """`; dbd=…` when this workspace's Chrome session needs that cookie, else ''.
+
+    Sessions Slack started since about December 2026 are refused (HTTP 403)
+    without the short-lived `dbd` cookie; slack_chrome.py explains.
+    """
+    domain = WORKSPACES[_workspace].get("domain")
+    if not domain:
+        return ""
+    chrome = _chrome()
+    try:
+        dbd = chrome.bound_cookie(domain)
+    except chrome.Unavailable as exc:
+        _fail(str(exc))
+    return f"; dbd={urllib.parse.quote(dbd, safe='%')}" if dbd else ""
+
+
 def _session_headers():
     xoxc, xoxd = _tokens()
-    return {"Authorization": f"Bearer {xoxc}", "Cookie": f"d={xoxd}"}
+    return {"Authorization": f"Bearer {xoxc}", "Cookie": f"d={xoxd}{_bound_suffix()}"}
 
 
 def call_notifier(method, **params):
@@ -1397,7 +1414,7 @@ def cmd_file(args):
     xoxc, xoxd = _tokens()
     req = urllib.request.Request(
         args.url,
-        headers={"Authorization": f"Bearer {xoxc}", "Cookie": f"d={xoxd}"},
+        headers={"Authorization": f"Bearer {xoxc}", "Cookie": f"d={xoxd}{_bound_suffix()}"},
     )
     try:
         data, ctype = _read_file_response(req)

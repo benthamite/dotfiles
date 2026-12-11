@@ -68,6 +68,10 @@ class OfflineChrome:
         return None
 
     @staticmethod
+    def bound_cookie(domain):
+        return None
+
+    @staticmethod
     def refresh(domain):
         raise OfflineChrome.Unavailable("offline test")
 

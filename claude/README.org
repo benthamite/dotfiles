@@ -1644,7 +1644,14 @@ the workspace), derives the token from the workspace's =/ssb/redirect= page,
 verifies it with =auth.test=, caches the pair in =~/.cache/slack-chrome/=
 (0600) and slack.py retries, so nobody copies credentials by hand. The
 =slack-credentials= skill covers the remaining failures (signed out of Slack in
-Chrome, Keychain access refused, a Chrome format change). Protean
+Chrome, Keychain access refused, a Chrome format change). A Slack session
+started since about December 2026 also needs the short-lived =dbd= cookie
+beside =d= (Slack refuses calls without it with HTTP 403, and Chrome was signed
+out minutes after runs that sent =d= alone): since 2026-12-11 =slack_chrome.py=
+reads it from the same Chrome profile, caches it until it expires, and both
+files send it with every request. This is a stopgap that works only while
+Chrome keeps the cookie renewed; Emacs Slack, which reads the same cache, does
+not send =dbd= yet. Protean
 (=~/.local/share/protean/src=, described in =context/service-access.md=, "Protean")
 imports =slack.py= to collect the becas-aisar, baish and forethought
 workspaces; it took this over from the inbox monitor on 2026-11-16.

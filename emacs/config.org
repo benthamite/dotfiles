@@ -9586,9 +9586,8 @@ does not exist."
   ;; Each organization's directories always run under its own account,
   ;; whatever account is currently selected.
   ;; A TODO under a project heading starts its session in the project's
-  ;; directory, and a task Protean made from a message is a ready brief.
+  ;; directory.
   (agent-todo-directory-property "PROTEAN_DIRECTORY")
-  (agent-todo-submit-property "PROTEAN_SOURCE")
   ;; Sessions started from a task, by hand or because it is tagged :agent:,
   ;; run on Claude without asking (Pablo, 17 Nov 2026).
   (agent-todo-backend 'claude-code)

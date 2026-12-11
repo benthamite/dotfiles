@@ -77,6 +77,7 @@ before minting. Configuration symlinks and nonregular files are refused.
 | =_mail_body.py= | Sets an email's text/plain body and its HTML alternative, rendering Markdown with pandoc when asked; shared by =gmail.py= (=--markdown=) and scripts that build their own message for Pablo. |
 | =agent-log-find= | Finds past Claude Code and Codex sessions from the shell by date, project and terms, searching the rendered Markdown logs' headers and summaries (=--body= for full text, =--raw= for unrendered transcripts). |
 | =ahrefs-api-guard= | Performs the required free quota preflight before a paid Ahrefs API request. |
+| =ask-model= | Sends one prompt, with attached text files, to Grok and Gemini through their APIs at the deepest reasoning level with web search, and prints both replies; keys are per account and chosen from the working directory, with no fallback (the =second-opinion= skill). |
 | =ai-provider-key= | Provisions and stores project-scoped provider runtime keys while keeping administrator credentials separate. |
 | =apply-auto-mode= | Installs the tracked =claude/auto-mode.json= classifier block into the live =~/.claude/settings.json= with a timestamped backup; =--check= reports drift. Run by the user, not from an agent session. |
 | =ai-provider-key-from-clipboard= | Consumes a console-created Anthropic key without exposing it; OpenAI import is refused, and help/dry-run never reads the clipboard. |

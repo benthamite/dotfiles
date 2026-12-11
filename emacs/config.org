@@ -9826,6 +9826,103 @@ does not exist."
   (codex-terminal-backend 'app-server))
 #+end_src
 
+** =shell-maker=
+:PROPERTIES:
+:ID:       8E0B7C0E-3C1B-4E0B-9C59-6C1D3B2B7A11
+:END:
+
+/[[https://github.com/xenodium/shell-maker][shell-maker]] builds comint shells; a dependency of =agent-shell=./
+
+#+begin_src emacs-lisp :tangle (init-tangle-conditionally)
+(use-package shell-maker
+  :ensure (:host github
+                 :repo "xenodium/shell-maker")
+  :defer t)
+#+end_src
+
+** =acp=
+:PROPERTIES:
+:ID:       5B6E1D52-7A0F-4D3C-8B6E-0D8E2C4F9A22
+:END:
+
+/[[https://github.com/xenodium/acp.el][acp]] is a client for the Agent Client Protocol; a dependency of =agent-shell=./
+
+#+begin_src emacs-lisp :tangle (init-tangle-conditionally)
+(use-package acp
+  :ensure (:host github
+                 :repo "xenodium/acp.el")
+  :defer t)
+#+end_src
+
+** =agent-shell=
+:PROPERTIES:
+:ID:       C3D9A6F4-2E57-4B1A-9F0C-7A5B1E6D8C33
+:END:
+
+/[[https://github.com/xenodium/agent-shell][agent-shell]] runs coding agents that speak the Agent Client Protocol in native Emacs buffers./
+
+On trial (2026-12-11) for the two agents =agent= has no backend for: Grok
+Build (=agent-shell-xai-start-grok=) and Antigravity
+(=agent-shell-antigravity-start-agent=). Its sessions are outside =agent='s
+switcher, accounts and alerts.
+
+Both agents bill Forethought's API keys, so the keys are handed over only to a
+session started in a Forethought folder; elsewhere starting one fails with an
+error. The keys are read when a session starts,
+not when this loads. Antigravity takes an API key only while
+=~/.gemini/antigravity-cli/settings.json= sets ="modelProvider": "gemini"=.
+
+#+begin_src emacs-lisp :tangle (init-tangle-conditionally)
+(use-package agent-shell
+  :ensure (:host github
+                 :repo "xenodium/agent-shell")
+  :after (shell-maker acp)
+  :defer t
+  :preface
+  (defun pablo/agent-shell-forethought-key (item)
+    "Return the credential of ITEM in Forethought's automation vault.
+Signal an error unless `default-directory' is in a Forethought folder: the
+key is paid by Forethought and must not serve other work."
+    (let ((directory (file-truename default-directory)))
+      (unless (seq-some (lambda (root)
+                          (file-in-directory-p directory (expand-file-name root)))
+                        '("~/repos/forethought/" "~/repos/forethought-notes/"))
+        (user-error "No model key for %s: only Forethought folders have one" directory)))
+    (or (auth-source-extras-op-get item "credential" 'forethought)
+        (user-error "Could not read %s from Forethought's automation vault" item)))
+  (defun pablo/agent-shell-xai-with-api-key (fn &rest args)
+    "Call FN with ARGS, with Forethought's xAI key in Grok Build's environment.
+Workaround, around `agent-shell-xai-make-client': the pinned agent-shell
+resolves environment values when the variable is set, and the key must be
+read when a session starts."
+    (let ((agent-shell-xai-environment
+           (agent-shell-make-environment-variables
+            "XAI_API_KEY" (pablo/agent-shell-forethought-key "xai-forethought-second-opinion")
+            "GROK_DISABLE_AUTOUPDATER" "1"
+            :inherit-env t)))
+      (apply fn args)))
+  (defun pablo/agent-shell-xai-api-key-auth (config)
+    "Make CONFIG, Grok Build's, authenticate with its API key.
+Workaround, after `agent-shell-xai-make-grok-config': agent-shell asks for
+the `cached_token' method, which needs a `grok login' sign-in; Grok Build
+also offers `xai.api_key', which reads XAI_API_KEY."
+    (setf (map-elt config :authenticate-request-maker)
+          (lambda () (acp-make-authenticate-request :method-id "xai.api_key")))
+    config)
+  :config
+  (advice-add 'agent-shell-xai-make-client :around #'pablo/agent-shell-xai-with-api-key)
+  (advice-add 'agent-shell-xai-make-grok-config :filter-return #'pablo/agent-shell-xai-api-key-auth)
+  ;; The pinned agent-shell still names the older agy_acp_server binary.
+  (setq agent-shell-antigravity-acp-command '("agy" "acp"))
+  (setq agent-shell-antigravity-authentication
+        (agent-shell-antigravity-make-authentication
+         :api-key (lambda () (pablo/agent-shell-forethought-key "gemini-forethought-second-opinion"))))
+  (setq agent-shell-antigravity-environment
+        (agent-shell-make-environment-variables
+         "AGY_CLI_DISABLE_AUTO_UPDATE" "true"
+         :inherit-env t)))
+#+end_src
+
 ** =mcp=
 :PROPERTIES:
 :ID:       edd16d61-f4ae-4b00-a631-28235d1f5d5b

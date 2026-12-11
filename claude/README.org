@@ -1069,6 +1069,14 @@ and plan carry a =Decisions (fixed)= section, only defects change the next
 artifact, and decision conflicts keep the decision and are listed for the user
 in the final report.
 
+The paired =second-opinion= skill gets a critique from Grok, Gemini or both
+through =claude/bin/ask-model= (2026-12-11): one API call per model at its
+deepest reasoning level with the provider's web search, no session, and only
+the prompt and attached files as context. The calling session adjudicates the
+replies with =request-review='s classes. Keys belong to an account chosen from
+the working directory (Forethought only so far), and the command stops outside
+it instead of borrowing another account's keys.
+
 The paired =request-review= skill requests one opposite-CLI review of an
 immutable committed plan. It preserves review-only scope, starts and submits to
 the reviewer session without displaying it, snoozes that session so it stays

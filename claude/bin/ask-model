@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Ask Grok, Gemini or both one question and print their replies.
+
+    ask-model [--model grok|gemini|both] [--file F]... [--system TEXT] [--no-search]
+              [--x-search] [--effort LEVEL] [--out-dir DIR] [PROMPT | --prompt-file F | stdin]
+
+One API call per model, no session and no tools on this machine: the model
+sees only the prompt and the files named with --file, which are appended to
+the prompt as labelled blocks. Each call runs at the model's deepest reasoning
+level with the provider's own web search on, so the model can check facts.
+Replies go to stdout under a heading per model; tokens and cost go to stderr.
+With --out-dir each reply is also written to DIR/<model>.md.
+
+Keys: one pair per account, read on use through `op-automations ... cache
+read` (never printed). The account comes from --account, or from the working
+directory (ACCOUNTS' roots). There is no fallback: outside a configured account
+the command stops, because a key paid by one organisation must not serve
+another's work.
+
+The models and request shapes were read from the providers' docs on
+11 Dec 2026 (docs.grok.com, aistudio.google.com/docs). When a provider
+retires a model, change MODELS here.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import datetime
+import json
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HOME = Path.home()
+
+# account -> the folders whose work it pays for, and its key references.
+ACCOUNTS = {
+    "forethought": {
+        "roots": [HOME / "repos" / "forethought", HOME / "repos" / "forethought-notes"],
+        "broker": ["op-automations", "@forethought"],
+        "keys": {
+            "grok": "op://Automation/xai-forethought-second-opinion/credential",
+            "gemini": "op://Automation/gemini-forethought-second-opinion/credential",
+        },
+    },
+}
+
+# xAI: "the most capable model we've built"; xhigh is its deepest effort.
+# Google: Carbon is "our most capable reasoning model"; high is its deepest level.
+MODELS = {
+    "grok": {"id": "grok-4.7", "effort": "xhigh"},
+    "gemini": {"id": "gemini-4-carbon", "effort": "high"},
+}
+
+TIMEOUT = 3600  # seconds; the providers' own examples allow an hour for deep reasoning
+MAX_FILE_BYTES = 2_000_000
+
+
+class AskError(RuntimeError):
+    pass
+
+
+def account_for(directory: Path, named: str | None) -> str:
+    if named:
+        if named not in ACCOUNTS:
+            raise AskError(f"no keys are configured for account '{named}' (have: {', '.join(ACCOUNTS)})")
+        return named
+    directory = directory.resolve()
+    for name, account in ACCOUNTS.items():
+        if any(directory == root or root in directory.parents for root in account["roots"]):
+            return name
+    raise AskError(
+        f"{directory} belongs to no account with model keys (have: {', '.join(ACCOUNTS)}). "
+        "Add that account's keys to ACCOUNTS; do not borrow another account's."
+    )
+
+
+def read_key(account: str, model: str) -> str:
+    entry = ACCOUNTS[account]
+    try:
+        result = subprocess.run(
+            [*entry["broker"], "cache", "read", entry["keys"][model]],
+            capture_output=True, text=True, check=False, timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise AskError(f"could not run the 1Password broker for the {model} key") from None
+    key = result.stdout.strip()
+    if result.returncode or not key:
+        raise AskError(f"the 1Password broker returned no {model} key for account '{account}'")
+    return key
+
+
+def forget_key(account: str, model: str) -> None:
+    entry = ACCOUNTS[account]
+    subprocess.run([*entry["broker"], "cache", "forget", entry["keys"][model]],
+                   capture_output=True, check=False, timeout=60)
+
+
+def build_prompt(prompt: str, files: list[Path]) -> str:
+    parts = [prompt.strip()]
+    for path in files:
+        data = path.read_bytes()
+        if len(data) > MAX_FILE_BYTES:
+            raise AskError(f"{path} is larger than {MAX_FILE_BYTES} bytes")
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise AskError(f"{path} is not UTF-8 text") from None
+        parts.append(f'<file path="{path}">\n{text.rstrip()}\n</file>')
+    return "\n\n".join(parts)
+
+
+def system_text(extra: str | None, search: bool) -> str:
+    today = datetime.date.today().strftime("%-d %B %Y")
+    lines = [
+        f"Today is {today}. What you remember may have been overtaken.",
+        ("Before you call a release, result, price, policy or view the latest or current, "
+         "search for anything newer and give the date of the source you rely on."
+         if search else
+         "You have no web access here: say that any figure you give is as of your training and may be out of date."),
+        "You see only this prompt and the material in it; you cannot read other files. "
+        "If a judgement depends on something you were not shown, say what you would need.",
+    ]
+    if extra:
+        lines.append(extra.strip())
+    return "\n".join(lines)
+
+
+def post(url: str, headers: dict[str, str], body: dict) -> dict:
+    request = urllib.request.Request(
+        url, data=json.dumps(body).encode(), method="POST",
+        headers={"Content-Type": "application/json", **headers},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        detail = error.read(2000).decode("utf-8", "replace")
+        raise AskError(f"HTTP {error.code}: {detail}") from None
+    except (OSError, ValueError) as error:
+        raise AskError(f"request failed: {type(error).__name__}: {error}") from None
+
+
+def grok_request(prompt: str, system: str, effort: str, search: bool, x_search: bool) -> dict:
+    body = {"model": MODELS["grok"]["id"], "instructions": system, "input": prompt,
+            "reasoning": {"effort": effort}}
+    tools = ([{"type": "web_search"}] if search else []) + ([{"type": "x_search"}] if x_search else [])
+    if tools:
+        body["tools"] = tools
+    return body
+
+
+def grok_reply(raw: dict) -> tuple[str, str]:
+    text = "".join(
+        part.get("text", "")
+        for item in raw.get("output", []) if item.get("type") == "message"
+        for part in item.get("content", []) if part.get("type") == "output_text"
+    )
+    usage = raw.get("usage") or {}
+    ticks = usage.get("cost_in_usd_ticks")
+    cost = f", ${ticks / 1e10:.2f}" if isinstance(ticks, (int, float)) else ""
+    return text, f"{usage.get('input_tokens', '?')} in, {usage.get('output_tokens', '?')} out{cost}"
+
+
+def gemini_request(prompt: str, system: str, effort: str, search: bool) -> dict:
+    body = {"model": MODELS["gemini"]["id"], "system_instruction": system, "input": prompt,
+            "generation_config": {"thinking_level": effort}}
+    if search:
+        body["tools"] = [{"type": "google_search"}, {"type": "url_context"}]
+    return body
+
+
+def gemini_reply(raw: dict) -> tuple[str, str]:
+    text = "".join(
+        part.get("text", "")
+        for step in raw.get("steps", []) if step.get("type") == "model_output"
+        for part in step.get("content", []) if part.get("type") == "text"
+    )
+    usage = raw.get("usage") or {}
+    return text, (f"{usage.get('total_input_tokens', '?')} in, {usage.get('total_output_tokens', '?')} out "
+                  f"({usage.get('total_thought_tokens', '?')} thinking)")
+
+
+def ask(model: str, account: str, prompt: str, system: str, args) -> tuple[str, str]:
+    effort = args.effort or MODELS[model]["effort"]
+    search = not args.no_search
+
+    def call(key: str) -> dict:
+        if model == "grok":
+            return post("https://api.x.ai/v1/responses", {"Authorization": "Bearer " + key},
+                        grok_request(prompt, system, effort, search, args.x_search))
+        return post("https://generativelanguage.googleapis.com/v1beta/interactions",
+                    {"x-goog-api-key": key, "Api-Revision": "2026-05-20"},
+                    gemini_request(prompt, system, effort, search))
+
+    try:
+        raw = call(read_key(account, model))
+    except AskError as error:
+        if not str(error).startswith(("HTTP 401", "HTTP 403")):
+            raise
+        # The cached key was rejected: forget it and read a fresh one, once.
+        forget_key(account, model)
+        raw = call(read_key(account, model))
+    text, usage = (grok_reply if model == "grok" else gemini_reply)(raw)
+    if not text.strip():
+        raise AskError("the model returned no text: " + json.dumps(raw)[:1500])
+    return text.strip(), usage
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("prompt", nargs="?")
+    parser.add_argument("--prompt-file", type=Path)
+    parser.add_argument("--model", choices=["grok", "gemini", "both"], default="both")
+    parser.add_argument("--file", type=Path, action="append", default=[],
+                        help="a UTF-8 text file appended to the prompt; repeatable")
+    parser.add_argument("--system", help="extra instructions for the model")
+    parser.add_argument("--no-search", action="store_true", help="turn the provider's web search off")
+    parser.add_argument("--x-search", action="store_true", help="also let Grok search X posts")
+    parser.add_argument("--effort", help="reasoning level, instead of each model's deepest")
+    parser.add_argument("--account", help="whose keys to use, instead of the working directory's")
+    parser.add_argument("--out-dir", type=Path, help="also write each reply to DIR/<model>.md")
+    args = parser.parse_args(argv)
+
+    try:
+        if args.prompt and args.prompt_file:
+            raise AskError("give the prompt as an argument or with --prompt-file, not both")
+        prompt = (args.prompt_file.read_text(encoding="utf-8") if args.prompt_file
+                  else args.prompt if args.prompt else sys.stdin.read())
+        if not prompt.strip():
+            raise AskError("empty prompt")
+        account = account_for(Path.cwd(), args.account)
+        full_prompt = build_prompt(prompt, args.file)
+        system = system_text(args.system, not args.no_search)
+    except (AskError, OSError) as error:
+        print(f"ask-model: {error}", file=sys.stderr)
+        return 2
+
+    models = ["grok", "gemini"] if args.model == "both" else [args.model]
+    failed = False
+    with concurrent.futures.ThreadPoolExecutor(len(models)) as pool:
+        futures = {model: pool.submit(ask, model, account, full_prompt, system, args) for model in models}
+        for model in models:
+            name = MODELS[model]["id"]
+            try:
+                text, usage = futures[model].result()
+            except AskError as error:
+                failed = True
+                print(f"ask-model: {name} failed: {error}", file=sys.stderr)
+                continue
+            print(f"## {name}\n\n{text}\n")
+            print(f"ask-model: {name}: {usage}", file=sys.stderr)
+            if args.out_dir:
+                args.out_dir.mkdir(parents=True, exist_ok=True)
+                (args.out_dir / f"{model}.md").write_text(text + "\n", encoding="utf-8")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

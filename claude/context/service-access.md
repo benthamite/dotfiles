@@ -16,6 +16,7 @@ browser automation; each already carries the right account and auth.
 | Signal | `bin/sgn-read` (read), `bin/sgn-send` (send an approved message) |
 | WhatsApp (read-only) | `bin/wa-read` |
 | Protean: a project's new messages, and waits (read-only) | `bin/protean read`, `bin/protean wait` |
+| Grok and Gemini (one-call critiques, X search; Forethought folders only) | `claude/bin/ask-model`, through the `second-opinion` skill |
 | Granola meeting notes (BAISH workspace, read-only) | `bin/granola` |
 | Fireflies meeting transcripts (Forethought, read-only) | `bin/fireflies` |
 

@@ -116,5 +116,45 @@ class NestedCodexCommandTests(AuditCase):
                     "rm -" + "rf build"])
 
 
+def heredoc(body: str, before: str = "") -> str:
+    return f"{before}python3 - <<'E'\n{body}\nE"
+
+
+class InterpreterAndDiscoveryTests(AuditCase):
+    """Text that only names a guarded program, in Python heredocs and `command -v`."""
+
+    def test_command_v_takes_several_names(self):
+        self.check(r"1Password", cwd="/",
+            allowed=["command -v op-automations op-desktop", "command -v jq op-automations",
+                     "command -v op-automations op-desktop >/dev/null && echo ok",
+                     "for c in a b; do command -v $c; done"],
+            # `which` and `type` print the body of a shell function, so they stay refused.
+            denied=["which op-automations", "type op-desktop", "command -v op-automations | xargs -I{} {} read op://a/b/c",
+                    "$(command -v op-automations) read op://a/b/c", "command -v $X op-automations",
+                    "command -v jq; op-automations read op://a/b/c"])
+
+    def test_python_heredoc_may_read_the_brokers_source(self):
+        read = "from pathlib import Path\nprint(len(Path('bin/op-automations').read_text()))"
+        self.check(r"1Password",
+            allowed=[heredoc(read), heredoc(read, "cd /private/tmp && ")],
+            # Its cache directory holds secrets, and a program that can start a process may run the broker.
+            denied=[heredoc("from pathlib import Path\nprint(Path('/HOME/.local/state/op-automations/cache/x').read_text())"
+                            "  # op-automations"),
+                    heredoc("import subprocess\nprint(subprocess.run(['op-automations', 'read', 'op://a/b/c']))"),
+                    # Code is edited with the Edit tool; only documents may be written.
+                    heredoc("from pathlib import Path\np = Path('bin/op-automations')\np.write_text(p.read_text())")])
+
+    def test_shapes_the_audit_reported_that_already_pass(self):
+        """Denied in older transcripts; allowed since the 7 December changes. Kept so they stay allowed."""
+        self.check(r"BLOCKED", cwd="/private/tmp",
+            allowed=[heredoc("ps=[]\nd={}\nfor k,(fr,ps) in d.items():\n    print(k, fr, ps)"),
+                     heredoc("import re\nprint(re.findall(r'git push[^\\n]*', open('log.txt').read()))"),
+                     heredoc("print(1)", "cd /private/tmp && "),
+                     "cd $S && ls && git status"],
+            denied=[heredoc("import subprocess\nprint(subprocess.run(['ps', 'aux']))"),
+                    "bash <<'E'\ngit push https://github.com/someone/else HEAD\nE",
+                    "pbpaste | head -c 20", "security find-generic-password -w -s x"])
+
+
 if __name__ == "__main__":
     unittest.main()

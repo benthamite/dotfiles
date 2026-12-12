@@ -109,8 +109,16 @@ class _Refused(Exception):
     """Why a program is outside the language, in words for the denial."""
 
 
+# The brokers' own scripts. _CREDENTIAL_PATH names `op-automations` for its
+# cache directory (~/.local/state/op-automations), which holds secrets; the
+# script bin/op-automations is source code, and reading it shows none.
+_BROKER_SCRIPT = re.compile(r"(?:^|/)bin/op-(?:automations|desktop)$")
+
+
 def _credential(path: str) -> bool:
     path = posixpath.normpath(path)
+    if _BROKER_SCRIPT.search(path):
+        return False
     return (_CREDENTIAL_PATH.search(path) is not None
             or (_CREDENTIAL_WORD.search(posixpath.basename(path)) is not None
                 and posixpath.splitext(path)[1].lower() not in _PROSE))

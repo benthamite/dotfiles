@@ -1039,10 +1039,13 @@ def classify(command: str, *, context: str = "command", depth: int = 0) -> None:
                             captured.add(name)
                 if _basename(value.text) in BROKERS:
                     broker_valued_vars.add(name)
-            # `command -v BROKER` prints a path. `which` and `type` stay denied:
-            # they print the body of a shell function (docs/secret-guard.md 09-30).
-            if (context == "command" and len(pipeline) == 1 and len(simple.words) == 3
-                    and [w.text for w in simple.words[:2]] == ["command", "-v"] and simple.words[2].text in BROKERS):
+            # `command -v NAME...` prints a path for each name, a broker's
+            # included (`command -v op-automations op-desktop`). The names must
+            # be literal words. `which` and `type` stay denied: they print the
+            # body of a shell function (docs/secret-guard.md 09-30).
+            if (context == "command" and len(pipeline) == 1 and len(simple.words) >= 3
+                    and [w.text for w in simple.words[:2]] == ["command", "-v"]
+                    and not any(w.expands or w.text.startswith("-") for w in simple.words[2:])):
                 continue
             words = _strip_wrappers(simple.words)
             if not words:

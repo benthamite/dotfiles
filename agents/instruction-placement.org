@@ -40,7 +40,7 @@ does not itself authorize such an edit. Apply the placement policy below first.
 |---------------+----------------+----------|
 | Global behavioral invariant | Global =CLAUDE.md= / =AGENTS.md= pair | It applies across almost all sessions and cannot be more reliably handled by a hook, skill, linter, or test. Keep it terse. |
 | Project map or invariant | Project =CLAUDE.md= / =AGENTS.md= pair | It orients every session in that project: identity, key paths, hard safety constraints, and pointers. |
-| Current state, next steps, session history | Project brief and logs | It changes often or is useful only after the agent chooses to inspect project state. |
+| Current state, next steps, session history | Project brief and logs | It changes often or is useful only after the agent chooses to inspect project state. Exception: a project map may carry a =Latest session= block that the =update-log= skill maintains, capped at three short bullets with a pointer to the logs. |
 | Operational workflow | Skill | It is a trigger-to-action procedure the agent must execute when a request matches a pattern. |
 | Mechanical rule | Hook, linter, formatter, test, or script | Compliance can be checked deterministically or the tool can block bad actions directly. |
 | Path- or file-type-specific convention | Path-scoped rule where supported, otherwise a skill or local reference | It matters only for a subset of files or tasks. |
@@ -61,7 +61,9 @@ does not itself authorize such an edit. Apply the placement policy below first.
 4. Can compliance be checked mechanically? If yes, prefer a hook, linter,
    formatter, test, or script.
 5. Is it volatile status, session narrative, or a next action? If yes, put it
-   in the project brief or log, not the always-loaded instruction file.
+   in the project brief or log, not the always-loaded instruction file. The one
+   exception is the capped =Latest session= block that =update-log= maintains
+   in a project map.
 6. Is it reusable across Claude and Codex? If yes, update the counterpart
    artifact or record an explicit sync exemption, then run the sync audit.
 7. What delivers it when it is needed? Name the always-visible trigger (a

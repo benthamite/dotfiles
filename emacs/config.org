@@ -7607,8 +7607,7 @@ This package is required by the ~markdown-mode~ command =markdown-edit-code-bloc
   (gdocs-accounts
    (let ((creds `((client-id . ,(auth-source-extras-op-get "cloud.google.com" "gdocs-client-id"))
                   (client-secret . ,(auth-source-extras-op-get "cloud.google.com" "gdocs-client-secret")))))
-     `(("epoch" . ,creds)
-       ("personal" . ,creds)))))
+     `(("personal" . ,creds)))))
 #+end_src
 
 ** =gdrive=

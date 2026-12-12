@@ -356,8 +356,8 @@ _xoxd = None
 _token_workspace = None
 
 
-def _chrome():
-    """The sibling module that reads current credentials from Chrome."""
+def _desktop():
+    """The sibling module that reads current credentials from the Slack desktop app."""
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     try:
         import slack_chrome
@@ -376,9 +376,10 @@ def _tokens():
                 f"ERROR: unknown workspace '{_workspace}'. Valid: {valid}\n"
             )
             sys.exit(2)
-        # Credentials read from Chrome after the stored ones were rejected
-        # (slack_chrome.py) take precedence; 1Password is the fallback.
-        fresh = _chrome().cached(ws["domain"]) if ws.get("domain") else None
+        # Credentials read from the Slack desktop app after the stored ones
+        # were rejected (slack_chrome.py) take precedence; 1Password is the
+        # fallback.
+        fresh = _desktop().cached(ws["domain"]) if ws.get("domain") else None
         if fresh:
             _xoxc, _xoxd = fresh
             _token_workspace = _workspace
@@ -450,9 +451,10 @@ class _AuthRejected(Exception):
 
 
 _AUTH_ERRORS = frozenset({"not_authed", "invalid_auth", "token_revoked"})
-# Reached only when the automatic refresh from Chrome also failed; the skill
-# lists the causes (usually: Pablo is signed out of Slack in Chrome).
-_REFRESH_HINT = ("Reading fresh credentials from Chrome failed too; see the "
+# Reached only when the automatic refresh from the Slack desktop app also
+# failed; the skill lists the causes (usually: the app is signed out of the
+# workspace).
+_REFRESH_HINT = ("Reading fresh credentials from the Slack desktop app failed too; see the "
                  "slack-credentials skill (claude/skills/slack-credentials/SKILL.md)")
 
 
@@ -498,9 +500,9 @@ def call(method, **params):
     try:
         return _post_form(url, params, _session_headers(), raise_on_auth=True)
     except _AuthRejected as rejected:
-        # The browser session ended (sign-out, email change, forced re-login):
-        # read the current credentials from Chrome and retry once.
-        if _refresh_from_chrome():
+        # The client session ended (sign-out, email change, forced re-login):
+        # read the current credentials from the Slack desktop app and retry once.
+        if _refresh_from_desktop():
             return _post_form(url, params, _session_headers())
         # Otherwise a rotated session may have left the broker cache stale.
         if not _forget_tokens():
@@ -508,43 +510,26 @@ def call(method, **params):
         return _post_form(url, params, _session_headers())
 
 
-def _refresh_from_chrome():
-    """Replace this workspace's credentials with Chrome's; return success."""
+def _refresh_from_desktop():
+    """Replace this workspace's credentials with the desktop app's; return success."""
     global _xoxc, _xoxd, _token_workspace
     domain = WORKSPACES[_workspace].get("domain")
     if not domain:
         return False
-    chrome = _chrome()
+    desktop = _desktop()
     try:
-        _xoxc, _xoxd = chrome.refresh(domain)
-    except chrome.Unavailable as exc:
-        sys.stderr.write(f"slack.py: could not read credentials from Chrome: {exc}\n")
+        _xoxc, _xoxd = desktop.refresh(domain)
+    except desktop.Unavailable as exc:
+        sys.stderr.write(f"slack.py: could not read credentials from the Slack desktop app: {exc}\n")
         return False
     _token_workspace = _workspace
     _user_cache.clear()
     return True
 
 
-def _bound_suffix():
-    """`; dbd=…` when this workspace's Chrome session needs that cookie, else ''.
-
-    Sessions Slack started since about December 2026 are refused (HTTP 403)
-    without the short-lived `dbd` cookie; slack_chrome.py explains.
-    """
-    domain = WORKSPACES[_workspace].get("domain")
-    if not domain:
-        return ""
-    chrome = _chrome()
-    try:
-        dbd = chrome.bound_cookie(domain)
-    except chrome.Unavailable as exc:
-        _fail(str(exc))
-    return f"; dbd={urllib.parse.quote(dbd, safe='%')}" if dbd else ""
-
-
 def _session_headers():
     xoxc, xoxd = _tokens()
-    return {"Authorization": f"Bearer {xoxc}", "Cookie": f"d={xoxd}{_bound_suffix()}"}
+    return {"Authorization": f"Bearer {xoxc}", "Cookie": f"d={xoxd}"}
 
 
 def call_notifier(method, **params):
@@ -1414,7 +1399,7 @@ def cmd_file(args):
     xoxc, xoxd = _tokens()
     req = urllib.request.Request(
         args.url,
-        headers={"Authorization": f"Bearer {xoxc}", "Cookie": f"d={xoxd}{_bound_suffix()}"},
+        headers={"Authorization": f"Bearer {xoxc}", "Cookie": f"d={xoxd}"},
     )
     try:
         data, ctype = _read_file_response(req)

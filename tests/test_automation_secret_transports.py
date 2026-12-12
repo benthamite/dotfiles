@@ -58,7 +58,7 @@ class OfflineCase(unittest.TestCase):
             self.stack.enter_context(mock.patch(name, side_effect=tripwire))
 
 
-class OfflineChrome:
+class OfflineDesktop:
     """Stands in for slack_chrome: nothing cached, nothing readable."""
     class Unavailable(Exception):
         pass
@@ -68,12 +68,8 @@ class OfflineChrome:
         return None
 
     @staticmethod
-    def bound_cookie(domain):
-        return None
-
-    @staticmethod
     def refresh(domain):
-        raise OfflineChrome.Unavailable("offline test")
+        raise OfflineDesktop.Unavailable("offline test")
 
 
 class SlackTests(OfflineCase):
@@ -81,9 +77,9 @@ class SlackTests(OfflineCase):
         super().setUp()
         for name, value in (("_workspace", "epoch"), ("_xoxc", None), ("_xoxd", None), ("_token_workspace", None)):
             self.stack.enter_context(mock.patch.object(SLACK, name, value))
-        # slack.py tries the cache of Chrome's session first. Unstubbed, these
+        # slack.py tries the cache of the desktop app's session first. Unstubbed, these
         # tests read the real one, and a failure printed it (2026-12-07).
-        self.stack.enter_context(mock.patch.object(SLACK, "_chrome", return_value=OfflineChrome))
+        self.stack.enter_context(mock.patch.object(SLACK, "_desktop", return_value=OfflineDesktop))
 
     def failure(self, callback, code=1):
         output = io.StringIO()

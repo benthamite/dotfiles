@@ -33,7 +33,7 @@ This manual describes the features and customization options for the Emacs Lisp 
 * Commands::
 * ActivityWatch context::
 * Tab-bar notifications::
-* Credentials from Chrome::
+* Credentials from the Slack desktop app::
 * Reachability before connecting::
 * Keeping to-dos in step with Protean's tasks::
 * Indices::
@@ -68,7 +68,7 @@ Local ActivityWatch channel context for selected channel and thread buffers (@re
 @item
 A tab-bar notification element showing Slack unreads and mentions (@ref{Tab-bar notifications, , Tab-bar notifications}).
 @item
-Team registration with session credentials read from Chrome (@ref{Credentials from Chrome, , Credentials from Chrome}).
+Team registration with session credentials read from the Slack desktop app (@ref{Credentials from the Slack desktop app, , Credentials from the Slack desktop app}).
 @item
 Completing a Slack to-do when the Protean task made from it is closed@comma{} and restoring it when the task is reopened (@ref{Keeping to-dos in step with Protean's tasks, , Keeping to-dos in step with Protean's tasks}).
 @end itemize
@@ -119,10 +119,10 @@ The tab-bar element @code{tab-bar-extras-slack-element} displays a Slack icon (f
 @findex tab-bar-extras-toggle-slack-notifications
 The command @code{tab-bar-extras-toggle-slack-notifications} toggles Slack notifications in the tab bar. It also participates in the master toggle: when @code{tab-bar-extras-toggle-notifications} is called@comma{} Slack notifications are toggled along with the other notification sources.
 
-@node Credentials from Chrome
-@chapter Credentials from Chrome
+@node Credentials from the Slack desktop app
+@chapter Credentials from the Slack desktop app
 
-@samp{emacs-slack} authenticates with a browser session: an @samp{xoxc-} token and the @samp{d} cookie. Slack invalidates both whenever that browser session ends@comma{} so credentials copied once into 1Password go stale. This section registers teams with the credentials Chrome currently holds instead.
+@samp{emacs-slack} authenticates with a client session: an @samp{xoxc-} token and the @samp{d} cookie. Slack invalidates both whenever that session ends@comma{} so credentials copied once into 1Password go stale. This section registers teams with the credentials the Slack desktop app currently holds instead. They came from Chrome until 2026-12-11@comma{} hence the @samp{chrome} in the names below: a Slack session started in desktop Chrome since 16 November 2026 is device-bound@comma{} so its cookie is refused outside Chrome.
 
 @vindex slack-extras-teams
 The variable @code{slack-extras-teams} lists the teams to register. Each element is a plist with @samp{:domain} (the workspace host@comma{} such as @samp{"epochai.slack.com"})@comma{} @samp{:fallback} (a function of no arguments returning @samp{(TOKEN . COOKIE)}@comma{} typically read from 1Password)@comma{} and any other @code{slack-register-team} options@comma{} such as @samp{:name} and @samp{:animate-image}.
@@ -133,7 +133,7 @@ The command @code{slack-extras-register-teams} registers every team in @code{sla
 @findex slack-extras-chrome-credentials
 @vindex slack-extras-chrome-program
 @vindex slack-extras-chrome-cache-directory
-The function @code{slack-extras-chrome-credentials} runs @code{slack-extras-chrome-program} (@samp{claude/bin/slack_chrome.py ensure DOMAIN})@comma{} which verifies the cached pair with @samp{auth.test} and@comma{} if Slack rejects it@comma{} reads the @samp{d} cookie from Chrome's cookie database and derives the token from the workspace's @samp{/ssb/redirect} page. It then reads the pair from @samp{DOMAIN.json} in @code{slack-extras-chrome-cache-directory}. It returns nil when the program fails@comma{} for example when no Chrome profile is signed in to that workspace.
+The function @code{slack-extras-chrome-credentials} runs @code{slack-extras-chrome-program} (@samp{claude/bin/slack_chrome.py ensure DOMAIN})@comma{} which verifies the cached pair with @samp{auth.test} and@comma{} if Slack rejects it@comma{} reads the @samp{d} cookie from the Slack desktop app's cookie database and derives the token from the workspace's @samp{/ssb/redirect} page. It then reads the pair from @samp{DOMAIN.json} in @code{slack-extras-chrome-cache-directory}. It returns nil when the program fails@comma{} for example when the Slack desktop app is not signed in to that workspace.
 
 @node Reachability before connecting
 @chapter Reachability before connecting

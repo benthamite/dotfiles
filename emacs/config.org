@@ -13979,7 +13979,7 @@ CLOCK: [2021-03-29 Mon 16:52]--[2021-03-29 Mon 17:15] =>  0:23
   (slack-thread-also-send-to-room nil)
 
   ;; Teams are registered by `slack-extras-register-teams' (see the
-  ;; `slack-extras' section), which reads current credentials from Chrome.
+  ;; `slack-extras' section), which reads current credentials from the Slack desktop app.
 
   :init
   ;; Connect every team once Emacs is idle after startup; calling the
@@ -14086,8 +14086,8 @@ CLOCK: [2021-03-29 Mon 16:52]--[2021-03-29 Mon 17:15] =>  0:23
         ("o" . slack-extras-personal-capture))
 
   :config
-  ;; Credentials come from Chrome (claude/bin/slack_chrome.py), so a browser
-  ;; sign-out no longer needs a manual copy into 1Password; the 1Password
+  ;; Credentials come from the Slack desktop app (claude/bin/slack_chrome.py),
+  ;; so a sign-out no longer needs a manual copy into 1Password; the 1Password
   ;; items are the fallback. `M-x slack-extras-register-teams' refreshes them
   ;; in a running session.
   (setq slack-extras-teams

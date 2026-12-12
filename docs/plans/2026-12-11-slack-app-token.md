@@ -1,6 +1,9 @@
 # Plan: a Slack app token in place of the browser-cookie sign-in
 
-Status: for Pablo's review (2026-12-11). Nothing built, created or installed.
+Status: superseded (2026-12-11). Not built. The same day `slack_chrome.py` moved
+from Chrome to the Slack desktop app's session, which is not device-bound, so
+the sign-in no longer depends on Chrome; the module's docstring gives the
+reasons. What this plan says about the `dbd` stopgap no longer holds.
 
 ## Answer
 

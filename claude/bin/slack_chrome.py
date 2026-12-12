@@ -1,69 +1,70 @@
-"""Fresh Slack browser-session credentials, read from Pablo's Chrome.
+"""Fresh Slack session credentials, read from the Slack desktop app.
 
-slack.py borrows Pablo's browser login (the `xoxc-` token and the `d` cookie),
-which Slack invalidates whenever that browser session ends. Copying them by
-hand after each reset was the recurring chore this module removes: when Slack
-rejects the stored credentials, slack.py asks it for the current ones.
+slack.py and Emacs Slack act as Pablo with a client login (the `xoxc-` token
+and the `d` cookie), which Slack invalidates whenever that client session
+ends. Copying them by hand after each reset was the recurring chore this
+module removes: when Slack rejects the stored credentials, it reads the
+current ones.
 
-- The `d` cookie comes from each Chrome profile's cookie database
-  (`~/Library/Application Support/Google/Chrome/<profile>/Cookies`, read with
-  SQLite's immutable flag, so Chrome's lock and files are untouched). Chrome
-  encrypts it with AES-128-CBC under a key derived (PBKDF2-SHA1, salt
-  "saltysalt", 1003 rounds) from the "Chrome Safe Storage" Keychain item. The
-  first read makes macOS ask Pablo to allow Keychain access; "Always Allow"
-  makes later reads unattended.
+- The `d` cookie comes from the Slack desktop app's cookie database
+  (`~/Library/Application Support/Slack/Cookies`), read from a private copy so
+  the app's files are untouched. The app encrypts it with AES-128-CBC under a
+  key derived (PBKDF2-SHA1, salt "saltysalt", 1003 rounds) from the "Slack
+  Safe Storage" Keychain item. The first read makes macOS ask Pablo to allow
+  Keychain access; "Always Allow" makes later reads unattended. One cookie
+  covers every workspace the app is signed in to.
 - The `xoxc-` token follows from the cookie: the workspace's `/ssb/redirect`
   page, fetched with that cookie, embeds it (`"api_token":"xoxc-…"`).
 - The pair is checked with `auth.test` (the team's domain must match) and
   cached in ~/.cache/slack-chrome/<domain>.json (0600), so the Keychain and
-  Chrome are read only when Slack rejects the cached pair.
+  the app's store are read only when Slack rejects the cached pair.
 
-- A Slack session started since about December 2026 also carries `dbd`, a
-  cookie that lasts about half an hour and that Slack requires beside `d`
-  (without it every API call is refused with HTTP 403). By its name and
-  lifetime it looks like a device-bound session cookie, which only Chrome can
-  renew; that reading is unconfirmed. Such a session is cached as "bound",
-  and `bound_cookie` returns its current `dbd`, read again from the same
-  Chrome profile once the cached one expires. This is a stopgap (Pablo,
-  2026-12-11): it works only while Chrome keeps the cookie renewed.
+Why the desktop app and not Chrome, which this module read from 2026-10-24 to
+2026-12-11 (hence its name and the cache directory's, kept because the agent
+guard's sensitive-read rules and Emacs name them): a Slack session started in
+desktop Chrome since 16 November 2026 is device-bound. It carries `dbd`, a
+cookie that lasts half an hour and that only Chrome can renew, and Slack
+refuses the `d` cookie without it (HTTP 403), then signs the browser out. The
+desktop app's session has no such cookie. emacs-slack's maintainer made the
+same move (emacs-slack/emacs-slack 4ff5742b, 2026-12-08). Reading Chrome also
+needed the "Chrome Safe Storage" key, which unlocks every Chrome cookie; this
+module no longer asks for it (Pablo, 2026-12-11).
 
-Values are never printed. Profiles are discovered, not configured: every
-profile with a slack.com `d` cookie is tried until one is signed in to the
-requested workspace.
+Values are never printed.
 """
 
 import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
-import time
-import urllib.error
+import tempfile
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-CHROME = Path.home() / "Library/Application Support/Google/Chrome"
+DESKTOP = Path.home() / "Library/Application Support/Slack"
+SOURCE = "Slack desktop app"
+STORAGE = "Slack Safe Storage"
 CACHE = Path.home() / ".cache/slack-chrome"
 TIMEOUT = 20
-BOUND_MARGIN = 30  # seconds of life a `dbd` cookie must have left to be used
 _key = None
 
 
 class Unavailable(Exception):
-    """No Chrome profile yields working credentials for the workspace."""
+    """The Slack desktop app yields no working credentials for the workspace."""
 
 
 def _safe_storage_key() -> bytes:
     global _key
     if _key is None:
         out = subprocess.run(
-            ["/usr/bin/security", "find-generic-password", "-w",
-             "-s", "Chrome Safe Storage", "-a", "Chrome"],
+            ["/usr/bin/security", "find-generic-password", "-w", "-s", STORAGE],
             capture_output=True, text=True, timeout=120)
         if out.returncode != 0 or not out.stdout.strip():
-            raise Unavailable("Keychain access to Chrome Safe Storage was refused")
+            raise Unavailable(f"Keychain access to {STORAGE} was refused")
         _key = hashlib.pbkdf2_hmac("sha1", out.stdout.strip().encode(), b"saltysalt",
                                    1003, 16)
     return _key
@@ -72,69 +73,61 @@ def _safe_storage_key() -> bytes:
 def _decrypt(encrypted: bytes, host: str, db_version: int) -> str:
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
     if not encrypted.startswith(b"v10"):
-        raise Unavailable("unsupported Chrome cookie encryption")
+        raise Unavailable("unsupported cookie encryption in the Slack desktop app")
     dec = Cipher(algorithms.AES(_safe_storage_key()), modes.CBC(b" " * 16)).decryptor()
     plain = dec.update(encrypted[3:]) + dec.finalize()
     plain = plain[:-plain[-1]]  # PKCS#7 padding
-    if db_version >= 24:  # Chrome prefixes SHA-256(host_key) since DB version 24
+    if db_version >= 24:  # Chromium prefixes SHA-256(host_key) since DB version 24
         if plain[:32] != hashlib.sha256(host.encode()).digest():
-            raise Unavailable("Chrome cookie integrity check failed")
+            raise Unavailable("the Slack desktop app's cookie failed its integrity check")
         plain = plain[32:]
     return plain.decode()
 
 
-def _unix(chrome_time: int) -> float:
-    """Chrome's cookie times count microseconds from 1601."""
-    return chrome_time / 1e6 - 11644473600
+def _cookie_rows() -> tuple[int, list[tuple[str, bytes]]]:
+    """Return the cookie database's version and its (host, encrypted `d`) rows.
 
-
-def _bound(profile: str) -> tuple[str, float] | None:
-    """Return PROFILE's unexpired `dbd` cookie and its expiry (Unix time), if any."""
-    try:
-        db = sqlite3.connect(f"file:{CHROME / profile / 'Cookies'}?immutable=1", uri=True)
-        version = int((db.execute("SELECT value FROM meta WHERE key='version'")
-                       .fetchone() or [0])[0])
-        row = db.execute("SELECT host_key, encrypted_value, expires_utc FROM cookies "
-                         "WHERE name='dbd' AND host_key LIKE '%slack.com'").fetchone()
-        db.close()
-    except sqlite3.Error:
-        return None
-    if not row or _unix(row[2]) <= time.time() + BOUND_MARGIN:
-        return None
-    try:
-        return _decrypt(row[1], row[0], version), _unix(row[2])
-    except (Unavailable, ValueError, UnicodeDecodeError):
-        return None
-
-
-def _profile_cookies() -> list[tuple[str, str]]:
-    """Return (profile, d cookie) for every Chrome profile signed in to Slack."""
-    found = []
-    for cookies in sorted(CHROME.glob("*/Cookies")):
+    The database is read from a private copy that includes its write-ahead
+    log, where a cookie set since the app's last checkpoint still lives.
+    """
+    source = DESKTOP / "Cookies"
+    if not source.exists():
+        raise Unavailable("the Slack desktop app is not installed or has never signed in")
+    with tempfile.TemporaryDirectory(prefix="slack-session-") as tmp:
+        copy = Path(tmp) / "Cookies"
         try:
-            db = sqlite3.connect(f"file:{cookies}?immutable=1", uri=True)
+            shutil.copy2(source, copy)
+            for side in ("-wal", "-shm"):
+                if Path(f"{source}{side}").exists():
+                    shutil.copy2(f"{source}{side}", f"{copy}{side}")
+            db = sqlite3.connect(copy)
             version = int((db.execute("SELECT value FROM meta WHERE key='version'")
                            .fetchone() or [0])[0])
             rows = db.execute("SELECT host_key, encrypted_value FROM cookies "
                               "WHERE name='d' AND host_key LIKE '%slack.com'").fetchall()
             db.close()
-        except sqlite3.Error:
+        except (OSError, sqlite3.Error) as exc:
+            raise Unavailable(f"the Slack desktop app's cookie database could not be "
+                              f"read ({type(exc).__name__})") from exc
+    return version, rows
+
+
+def _desktop_cookie() -> str:
+    """Return the Slack desktop app's `d` cookie."""
+    version, rows = _cookie_rows()
+    for host, enc in rows:
+        try:
+            value = _decrypt(enc, host, version)
+        except (ValueError, UnicodeDecodeError):
             continue
-        for host, enc in rows:
-            try:
-                value = _decrypt(enc, host, version)
-            except (Unavailable, ValueError, UnicodeDecodeError):
-                continue
-            if value.startswith("xoxd-"):
-                found.append((cookies.parent.name, value))
-    return found
+        if value.startswith("xoxd-"):
+            return value
+    raise Unavailable("the Slack desktop app is signed out: it holds no session cookie")
 
 
-def _request(url, cookie, data=None, token=None, dbd=None):
-    jar = f"d={urllib.parse.quote(cookie, safe='%')}"
-    if dbd:
-        jar += f"; dbd={urllib.parse.quote(dbd, safe='%')}"
-    headers = {"Cookie": jar, "User-Agent": "Mozilla/5.0 (Macintosh) slack.py"}
+def _request(url, cookie, data=None, token=None):
+    headers = {"Cookie": f"d={urllib.parse.quote(cookie, safe='%')}",
+               "User-Agent": "Mozilla/5.0 (Macintosh) slack.py"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     body = urllib.parse.urlencode(data).encode() if data is not None else None
@@ -143,22 +136,20 @@ def _request(url, cookie, data=None, token=None, dbd=None):
         return resp.read().decode("utf-8", "replace")
 
 
-def _token_for(domain: str, cookie: str, dbd: str | None = None) -> str | None:
+def _token_for(domain: str, cookie: str) -> str | None:
     try:
         # The workspace root no longer embeds it (2026-10-24); /ssb/redirect,
         # Slack's desktop-app handoff page, does.
-        # A bound session's `dbd` goes with every request: on 2026-12-11 Chrome
-        # was signed out of Slack minutes after each run that sent `d` alone.
-        page = _request(f"https://{domain}/ssb/redirect", cookie, dbd=dbd)
+        page = _request(f"https://{domain}/ssb/redirect", cookie)
     except OSError:
         return None
     match = re.search(r'"api_token":"(xoxc-[0-9A-Za-z-]+)"', page)
     return match.group(1) if match else None
 
 
-def _verify(domain: str, token: str, cookie: str, dbd: str | None = None) -> bool:
+def _verify(domain: str, token: str, cookie: str) -> bool:
     try:
-        out = json.loads(_request("https://slack.com/api/auth.test", cookie, {}, token, dbd))
+        out = json.loads(_request("https://slack.com/api/auth.test", cookie, {}, token))
     except (OSError, ValueError):
         return False
     return out.get("ok") is True and out.get("url", "").rstrip("/").endswith(domain)
@@ -168,12 +159,24 @@ def _cache_path(domain: str) -> Path:
     return CACHE / f"{domain}.json"
 
 
-def cached(domain: str) -> tuple[str, str] | None:
+def _cache(domain: str) -> dict:
+    """Return DOMAIN's cache entry if the desktop app is its source, else {}.
+
+    A pair cached from Chrome (before 2026-12-11) is never used: sent without
+    Chrome's `dbd` cookie it gets the browser signed out.
+    """
     try:
         data = json.loads(_cache_path(domain).read_text())
-        return data["token"], data["cookie"]
-    except (OSError, ValueError, KeyError):
-        return None
+    except (OSError, ValueError):
+        return {}
+    if data.get("source") != SOURCE or "token" not in data or "cookie" not in data:
+        return {}
+    return data
+
+
+def cached(domain: str) -> tuple[str, str] | None:
+    data = _cache(domain)
+    return (data["token"], data["cookie"]) if data else None
 
 
 def _write_cache(domain: str, data: dict) -> None:
@@ -186,70 +189,25 @@ def _write_cache(domain: str, data: dict) -> None:
     os.replace(tmp, path)
 
 
-def bound_cookie(domain: str) -> str | None:
-    """Return the current `dbd` cookie if DOMAIN's cached session needs one, else None.
-
-    Raises Unavailable when the session needs one and Chrome holds none that
-    is still valid.
-    """
-    try:
-        data = json.loads(_cache_path(domain).read_text())
-    except (OSError, ValueError):
-        return None
-    if not data.get("bound"):
-        return None
-    if data.get("dbd") and data.get("dbd_expires", 0) > time.time() + BOUND_MARGIN:
-        return data["dbd"]
-    current = _bound(data.get("profile", ""))
-    if not current:
-        raise Unavailable(
-            f"the Slack session for {domain} needs the short-lived `dbd` cookie, and "
-            f"Chrome profile '{data.get('profile')}' holds none that is still valid; "
-            "open Slack in that Chrome profile so Chrome renews it, then run the "
-            "command again")
-    data["dbd"], data["dbd_expires"] = current
-    _write_cache(domain, data)
-    return data["dbd"]
-
-
 def refresh(domain: str) -> tuple[str, str]:
-    """Read current credentials for DOMAIN from Chrome, verify, cache, return them."""
-    profiles = _profile_cookies()
-    if not profiles:
-        raise Unavailable("no Chrome profile has a Slack session cookie")
-    refused = []
-    for profile, cookie in profiles:
-        bound = _bound(profile)
-        dbd = bound[0] if bound else None
-        token = _token_for(domain, cookie, dbd)
-        if not token:
-            continue
-        if _verify(domain, token, cookie, dbd):
-            data = {"token": token, "cookie": cookie, "profile": profile}
-            if bound:
-                data.update(bound=True, dbd=bound[0], dbd_expires=bound[1])
-            _write_cache(domain, data)
-            return token, cookie
-        refused.append(profile)
-    if refused:
-        raise Unavailable(
-            f"Chrome profile(s) {', '.join(refused)} yield a token for {domain}, but "
-            "Slack refused it in auth.test (a refusal with HTTP 403 means the session "
-            "needs a cookie this module did not send or that has expired; see the "
-            "module docstring on `dbd`). Open Slack in that profile and run the "
-            "command again")
-    raise Unavailable(f"no Chrome profile is signed in to {domain}; sign in to "
-                      "Slack in Chrome and run the command again")
+    """Read current credentials for DOMAIN from the desktop app, verify, cache, return them."""
+    cookie = _desktop_cookie()
+    token = _token_for(domain, cookie)
+    if not token:
+        raise Unavailable(f"the Slack desktop app is not signed in to {domain}; add that "
+                          "workspace in the app and run the command again")
+    if not _verify(domain, token, cookie):
+        raise Unavailable(f"the Slack desktop app yields a token for {domain}, but Slack "
+                          "refused it in auth.test")
+    _write_cache(domain, {"token": token, "cookie": cookie, "source": SOURCE})
+    return token, cookie
 
 
 def ensure(domain: str) -> None:
-    """Leave a verified pair for DOMAIN in the cache, refreshing from Chrome if needed."""
+    """Leave a verified pair for DOMAIN in the cache, refreshing it if needed."""
     pair = cached(domain)
-    try:
-        if pair and _verify(domain, *pair, bound_cookie(domain)):
-            return
-    except Unavailable:
-        pass
+    if pair and _verify(domain, *pair):
+        return
     refresh(domain)
 
 

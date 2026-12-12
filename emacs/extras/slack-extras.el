@@ -206,14 +206,15 @@ happens after the initial mode-string sync."
               :around #'slack-extras--also-toggle-slack)
   (slack-extras--register-tab-bar-element))
 
-;;;;; Credentials from Chrome
+;;;;; Credentials from the Slack desktop app
 
 (defvar slack-extras-chrome-program
   (expand-file-name "~/repos/dotfiles/claude/bin/slack_chrome.py")
-  "Program that refreshes Slack session credentials from Chrome.
+  "Program that refreshes Slack session credentials from the Slack desktop app.
 Run as `slack_chrome.py ensure DOMAIN', it leaves a verified token and
 cookie for DOMAIN in `slack-extras-chrome-cache-directory', reading them
-from Chrome when the cached pair is stale.")
+from the Slack desktop app when the cached pair is stale.  It read them
+from Chrome until 2026-12-11, hence the \"chrome\" in these names.")
 
 (defvar slack-extras-chrome-cache-directory
   (expand-file-name "~/.cache/slack-chrome/")
@@ -228,8 +229,9 @@ a cons (TOKEN . COOKIE) read from 1Password, and the remaining
 
 (defun slack-extras-register-teams ()
   "Register every team in `slack-extras-teams' with current credentials.
-A team's credentials come from Chrome through `slack-extras-chrome-program'
-and, when that fails, from its `:fallback' function.  A team registered
+A team's credentials come from the Slack desktop app through
+`slack-extras-chrome-program' and, when that fails, from its `:fallback'
+function.  A team registered
 under a stale token is disconnected and removed first, so a refresh does
 not leave a duplicate behind."
   (interactive)
@@ -262,9 +264,10 @@ and if a stale team was `slack-current-team', make the current one current."
         (slack-start current)))))
 
 (defun slack-extras-chrome-credentials (domain)
-  "Return a cons (TOKEN . COOKIE) for Slack DOMAIN read from Chrome, or nil.
-Run `slack-extras-chrome-program' to verify or refresh the cached pair,
-then read it from `slack-extras-chrome-cache-directory'."
+  "Return a cons (TOKEN . COOKIE) for Slack DOMAIN, or nil.
+The pair comes from the Slack desktop app.  Run
+`slack-extras-chrome-program' to verify or refresh the cached pair, then
+read it from `slack-extras-chrome-cache-directory'."
   (when (and domain
              (zerop (call-process "python3" nil nil nil
                                   slack-extras-chrome-program "ensure" domain)))

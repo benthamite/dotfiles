@@ -120,7 +120,7 @@ Epoch workspace rather than here: use the `epoch-vaults` skill, and
 `store-secret` for create/edit/delete.
 
 They are deliberately not restated in this file. This repository is public, and
-a description of an employer's vault layout, its finance and vendor credential
+a description of a former employer's vault layout, its finance and vendor credential
 locations, and who owns each vault is an operational map of someone else's
 organization. The routing rules above are all an agent needs to pick the right
 wrapper; the placement rules belong to the workspace that owns them.

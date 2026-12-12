@@ -260,5 +260,29 @@ class EmacsTreeTraversalTests(AuditCase):
                     "find docs/x | xargs wc", "find . -iname '*toolkit*' -o -name '*.jsonl' | xargs wc"])
 
 
+class SearchRootTests(AuditCase):
+    """A glob in a search root names the directories it matches, not their parent."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.home = os.path.realpath(cls.tmp.name)
+        for name in (".claude", ".claude-personal", ".codex", "repos/dotfiles", "Library/CloudStorage", "My Drive"):
+            os.makedirs(f"{cls.home}/{name}")
+        cls.env = dict(os.environ, HOME=cls.home)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_glob_in_the_last_component_of_a_search_root(self):
+        self.check(r"search rooted at a huge tree", cwd=self.home + "/repos", env=self.env,
+            allowed=["find ~/.claude* -name settings.json", "find $HOME/.claude* -type l", "grep -rl foo ~/.c*",
+                     "find ~/repos/dot* -name x", "find ~/.claude -name x"],
+            denied=["find ~ -name x", "find ~/* -name x", "grep -rl foo ~/L*", "find ~/My* -name '*.pdf'",
+                    "find ~/.* -name x",          # in bash `.*` also matches `.` and `..`
+                    "find ~/nothing-here* -name x"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -11,7 +11,8 @@ one (a depth limit of at most MAX_SHALLOW_DEPTH).
 
 Roots are compared after expanding ~ and $HOME, resolving a relative path
 against the working directory (the call's cwd, a Codex workdir, or an earlier
-`cd` in the same command) and resolving symlinks and `..`. A root that is an
+`cd` in the same command), expanding a glob in the last component
+(`~/.claude*`) and resolving symlinks and `..`. A root that is an
 ancestor of a huge root (~/Library contains ~/Library/CloudStorage) is huge
 too. A root the guard cannot resolve statically (another variable, a command
 substitution, a glob in a middle component) is allowed: this guards against
@@ -24,6 +25,7 @@ session_search_cleanup.py terminates a session's leftover searches
 
 from __future__ import annotations
 
+import fnmatch
 import os
 
 from ..codex_payload import (PartialOutput, _extract_substitutions, _interpreter_command_index, _is_assignment,
@@ -114,6 +116,30 @@ def resolve(path: str, cwd: str | None, home: str) -> str | None:
             return None
         path = os.path.join(cwd, path)
     return os.path.realpath(path)
+
+
+def shell_roots(path: str, cwd: str | None, home: str) -> list[str]:
+    """The resolved directories a shell search of PATH covers ([] when PATH
+    cannot be resolved).
+
+    A glob in the last component is expanded as the shell would expand it, so
+    `find ~/.claude*` searches the directories that match, not all of ~
+    (2026-12-12), while `find ~/*` still reaches ~/Library and ~/My Drive.
+    With no match, or a parent that cannot be listed, the parent stands in.
+    """
+    resolved = resolve(path or ".", cwd, home)
+    last = path.rstrip("/").rpartition("/")[2]
+    if resolved is None or not _GLOB & set(last):
+        return [resolved] if resolved else []
+    try:
+        names = fnmatch.filter(os.listdir(resolved), last)    # RESOLVED is the parent here
+    except OSError:
+        return [resolved]
+    if not last.startswith("."):
+        names = [name for name in names if not name.startswith(".")]    # `*` skips hidden names
+    elif fnmatch.fnmatch(".", last) or fnmatch.fnmatch("..", last):
+        return [resolved]    # in bash `.*` also matches `.` and `..`
+    return [os.path.realpath(os.path.join(resolved, name)) for name in names] or [resolved]
 
 
 def matched_root(resolved: str, home: str) -> str | None:
@@ -361,10 +387,11 @@ def shell_findings(command: str, cwd: str | None, home: str, depth: int = 0) -> 
                 continue    # grep -r and rg read the pipe, not the directory
             paths = [""]
         for path in paths:
-            resolved = resolve(path or ".", cwd, home)
-            root = matched_root(resolved, home) if resolved else None
-            if root:
-                findings.append((tool, path, resolved, root))
+            for resolved in shell_roots(path, cwd, home):
+                root = matched_root(resolved, home)
+                if root:
+                    findings.append((tool, path, resolved, root))
+                    break    # one finding for each path as written
     return findings
 
 

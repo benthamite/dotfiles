@@ -114,10 +114,15 @@ class PathNormalizationTests(SearchRootCase):
             self.assertAllowed(command)
         self.assertDenied("rg foo", cwd="/")
 
-    def test_glob_in_last_component_searches_the_parent(self):
+    def test_glob_in_last_component_is_expanded(self):
         self.assertDenied("find ~/* -name x")
         self.assertDenied("grep -r foo /*")
-        self.assertAllowed("find ~/repos/* -name x")
+        self.assertAllowed("find ~/repos/x* -name x")
+        # ~/repos/drive-link, which the glob matches, is a link to ~/My Drive.
+        self.assertDenied("find ~/repos/* -name x")
+        # With no match the parent stands in.
+        self.assertDenied("find ~/nothing* -name x")
+        self.assertAllowed("find ~/repos/nothing* -name x")
         # A glob in a middle component names specific subdirectories.
         self.assertAllowed("find ~/*/dotfiles -name x")
 

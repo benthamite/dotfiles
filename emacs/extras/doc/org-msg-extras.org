@@ -39,21 +39,15 @@ The package depends on =org-msg= and =org-extras=.
 
 #+vindex: org-msg-extras-personal-plain-text-signature
 #+vindex: org-msg-extras-personal-html-signature
-#+vindex: org-msg-extras-epoch-plain-text-signature
-#+vindex: org-msg-extras-epoch-html-signature
 #+vindex: org-msg-extras-forethought-plain-text-signature
 #+vindex: org-msg-extras-forethought-html-signature
 #+vindex: org-msg-extras-tlon-plain-text-signature
 #+vindex: org-msg-extras-tlon-html-signature
-=org-msg-extras.el= provides eight user options for defining email signatures, covering four contexts (personal, Epoch AI, Forethought, and Tlön) and two formats (plain text and HTML/Org).
+=org-msg-extras.el= provides six user options for defining email signatures, covering three contexts (personal, Forethought, and Tlön) and two formats (plain text and HTML/Org).
 
 The user option ~org-msg-extras-personal-plain-text-signature~ holds the signature for personal emails sent in plain text format. Its default value is ="\n--\nPablo\n"=, a minimal signature preceded by the conventional =--= separator. The type is a string.
 
 The user option ~org-msg-extras-personal-html-signature~ holds the signature for personal emails composed in Org mode (which =org-msg= exports to HTML). Its default value is ="\n#+begin_signature\n--\n*Pablo*\n#+end_signature"=, using the Org signature block syntax that =org-msg= recognizes. The type is a string.
-
-The user option ~org-msg-extras-epoch-plain-text-signature~ holds the signature for Epoch AI emails in plain text, including name, title, and website URL. The type is a string.
-
-The user option ~org-msg-extras-epoch-html-signature~ holds the signature for Epoch AI emails in Org/HTML format, including the current job title, Epoch logo, and links to the website, Twitter, and newsletter. The type is a string.
 
 The user option ~org-msg-extras-forethought-plain-text-signature~ holds the signature for Forethought emails in plain text, including name, title, and website URL. The type is a string.
 

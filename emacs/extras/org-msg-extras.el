@@ -50,35 +50,6 @@
   :type 'string
   :group 'org-msg-extras)
 
-(defcustom org-msg-extras-epoch-plain-text-signature
-  "\n--\nPablo Stafforini\nAI Enablement Manager\nEpoch AI | https://epoch.ai/\n"
-  "Epoch AI signature for plain text emails."
-  :type 'string
-  :group 'org-msg-extras)
-
-(defcustom org-msg-extras-epoch-html-signature
-  (concat
-   "\n#+begin_signature\n--\n"
-   "#+begin_export html\n"
-   "<span style=\"display:block; font-family:Arial,Helvetica,sans-serif;"
-   " font-size:13px; line-height:1.4\">"
-   "<b>Pablo Stafforini</b><br>"
-   "AI Enablement Manager</span>\n"
-   "#+end_export\n"
-   "#+attr_html: :width 120\n"
-   "[[file:~/.local/share/epoch/epoch-logo.png]]\n"
-   "#+begin_export html\n"
-   "<span style=\"display:block; font-family:Arial,Helvetica,sans-serif;"
-   " font-size:11px; line-height:1.4\">"
-   "<a href=\"https://epoch.ai/\">Website</a> <b>|</b> "
-   "<a href=\"https://x.com/EpochAIResearch\">Twitter</a> <b>|</b> "
-   "<a href=\"https://epochai.substack.com/subscribe\">Newsletter</a></span>\n"
-   "#+end_export\n"
-   "#+end_signature")
-  "Epoch AI signature for HTML emails."
-  :type 'string
-  :group 'org-msg-extras)
-
 (defcustom org-msg-extras-forethought-plain-text-signature
   "\n--\nPablo Stafforini\nHead of AI Uplift, Forethought\nhttps://forethought.org/\n"
   "Forethought signature for plain text emails."

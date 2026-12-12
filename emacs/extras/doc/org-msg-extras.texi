@@ -83,21 +83,15 @@ The package depends on @samp{org-msg} and @samp{org-extras}.
 
 @vindex org-msg-extras-personal-plain-text-signature
 @vindex org-msg-extras-personal-html-signature
-@vindex org-msg-extras-epoch-plain-text-signature
-@vindex org-msg-extras-epoch-html-signature
 @vindex org-msg-extras-forethought-plain-text-signature
 @vindex org-msg-extras-forethought-html-signature
 @vindex org-msg-extras-tlon-plain-text-signature
 @vindex org-msg-extras-tlon-html-signature
-@samp{org-msg-extras.el} provides eight user options for defining email signatures@comma{} covering four contexts (personal@comma{} Epoch AI@comma{} Forethought@comma{} and Tlön) and two formats (plain text and HTML/Org).
+@samp{org-msg-extras.el} provides six user options for defining email signatures@comma{} covering three contexts (personal@comma{} Forethought@comma{} and Tlön) and two formats (plain text and HTML/Org).
 
 The user option @code{org-msg-extras-personal-plain-text-signature} holds the signature for personal emails sent in plain text format. Its default value is @samp{"\n--\nPablo\n"}@comma{} a minimal signature preceded by the conventional @samp{--} separator. The type is a string.
 
 The user option @code{org-msg-extras-personal-html-signature} holds the signature for personal emails composed in Org mode (which @samp{org-msg} exports to HTML). Its default value is @samp{"\n#+begin_signature\n--\n*Pablo*\n#+end_signature"}@comma{} using the Org signature block syntax that @samp{org-msg} recognizes. The type is a string.
-
-The user option @code{org-msg-extras-epoch-plain-text-signature} holds the signature for Epoch AI emails in plain text@comma{} including name@comma{} title@comma{} and website URL@. The type is a string.
-
-The user option @code{org-msg-extras-epoch-html-signature} holds the signature for Epoch AI emails in Org/HTML format@comma{} including the current job title@comma{} Epoch logo@comma{} and links to the website@comma{} Twitter@comma{} and newsletter. The type is a string.
 
 The user option @code{org-msg-extras-forethought-plain-text-signature} holds the signature for Forethought emails in plain text@comma{} including name@comma{} title@comma{} and website URL@. The type is a string.
 

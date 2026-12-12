@@ -94,9 +94,6 @@ The function @code{slack-extras--store-link} replaces @code{ol/slack-store-link}
 @findex slack-extras-personal-capture
 The command @code{slack-extras-personal-capture} captures the Slack message at point to the personal inbox via @code{org-capture} template @samp{s}. It is bound to @samp{o} in @code{slack-activity-feed-buffer-mode-map}@comma{} @code{slack-thread-message-buffer-mode-map} and @code{slack-message-buffer-mode-map}.
 
-@findex slack-extras-work-capture
-The command @code{slack-extras-work-capture} captures the Slack message at point to the work inbox via @code{org-capture} template @samp{S}. It is bound to @samp{E} in @code{slack-activity-feed-buffer-mode-map}@comma{} @code{slack-thread-message-buffer-mode-map} and @code{slack-message-buffer-mode-map}.
-
 @node ActivityWatch context
 @chapter ActivityWatch context
 

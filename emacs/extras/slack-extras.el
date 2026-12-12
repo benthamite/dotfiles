@@ -77,12 +77,6 @@ Extends `ol/slack-store-link' with support for
   (interactive)
   (org-capture nil "s"))
 
-;;;###autoload
-(defun slack-extras-work-capture ()
-  "Capture Slack message at point to the work inbox."
-  (interactive)
-  (org-capture nil "S"))
-
 ;;;;; ActivityWatch context
 
 (defvar activity-watch-data-functions)

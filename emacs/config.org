@@ -10803,15 +10803,9 @@ CLOCK: [2021-02-09 Tue 09:37]--[2021-02-09 Tue 09:42] =>  0:05
       "** TODO Follow up with %a\nSCHEDULED: %t\n\n%i" :immediate-finish t :empty-lines 1 :prepend t)
      ("r" "Calendar" entry
       (file ,paths-file-calendar)
-      "* TODO [#5] %^ \nDEADLINE: %^T\n:PROPERTIES:\n:calendar-id: %^{Calendar|pablo.stafforini@gmail.com|pablo@epoch.ai}\n:END:" :empty-lines 1 :immediate-finish t)
+      "* TODO [#5] %^ \nDEADLINE: %^T\n:PROPERTIES:\n:calendar-id: %^{Calendar|pablo.stafforini@gmail.com}\n:END:" :empty-lines 1 :immediate-finish t)
      ("s" "Slack" entry
       (id "B3C12507-6A83-42F6-9FFA-9A45F5C8F278")
-      "** TODO Follow up %a\nSCHEDULED: %t\n\n%i" :immediate-finish t :empty-lines 1 :prepend t)
-     ("E" "Epoch inbox" entry
-      (file paths-file-epoch-inbox)
-      "** TODO %?\n" :empty-lines 1 :prepend t)
-     ("S" "Slack to Epoch inbox" entry
-      (file paths-file-epoch-inbox)
       "** TODO Follow up %a\nSCHEDULED: %t\n\n%i" :immediate-finish t :empty-lines 1 :prepend t)
      ;; The ID is that of "* No project" in `org-linear-file'; capture saves the
      ;; file, and the sync creates the issue in Linear's Triage.
@@ -14027,16 +14021,12 @@ CLOCK: [2021-03-29 Mon 16:52]--[2021-03-29 Mon 17:15] =>  0:23
   :demand t
   :bind
   (:map slack-activity-feed-buffer-mode-map
-        ("E" . slack-extras-work-capture)
         ("o" . slack-extras-personal-capture)
         :map slack-activity-feed-buffer-message-keymap
-        ("E" . slack-extras-work-capture)
         ("o" . slack-extras-personal-capture)
         :map slack-thread-message-buffer-message-keymap
-        ("E" . slack-extras-work-capture)
         ("o" . slack-extras-personal-capture)
         :map slack-message-buffer-message-keymap
-        ("E" . slack-extras-work-capture)
         ("o" . slack-extras-personal-capture))
 
   :config

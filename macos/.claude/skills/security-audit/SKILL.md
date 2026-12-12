@@ -256,10 +256,12 @@ accepted, and holds every change that widens a reach until he accepts or
 reverses it. When he asks to review exposure changes, when a notice from the
 watch arrives, or when its `status` shows pending widenings, read
 [exposure watch](references/exposure-watch.md) completely and follow
-"Reviewing exposure changes" there: one numbered accept-or-reverse list with
-recommendations, ending with `scripts/dashboard.py check-profile`. The same
-reference covers turning a surface on and the monthly read of the sources the
-daily run cannot read. The update check and the profile rules above apply;
+"Reviewing exposure changes" there: apply the narrowings the runs recorded,
+then one numbered accept-or-reverse list with recommendations, ending with a
+commit of the profile's repository and `scripts/dashboard.py check-profile`.
+The daily run itself writes nothing beside the profile. The same reference
+covers turning a surface on, dropping an accepted listener, and the monthly
+read of the sources the daily run cannot read. The update check and the profile rules above apply;
 the domain selectors do not.
 
 ## Domains

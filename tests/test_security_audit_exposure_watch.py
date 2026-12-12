@@ -4,6 +4,10 @@ No test runs a real collector command: collectors get a stub runner, the
 watch gets stub collectors, a stub alert function and a stub profile writer.
 The few tests that write profile rows use the skill's own dashboard on a
 profile in a temporary directory.
+
+Every `run` and `compare` of the harness also checks that the folder beside
+the profile is left byte for byte as it was and that no profile row is
+written: that folder is a checkout other sessions commit from.
 """
 
 import datetime
@@ -63,13 +67,15 @@ class Harness(unittest.TestCase):
         self.refuse = set()     # kinds whose delivery fails
         self.rows = []          # (row, state, note, item) of every profile write
         self.row_error = ""
+        self.surface = {"collect": self.collect, "catalog": "machine.exposure-demo",
+                        "title": "Demo surface"}
+        (self.base / "notes").mkdir()
+        (self.base / "notes" / "security-profile.md").write_text("| ID | Item |\n")
         self.watch = self.new_watch()
 
     def new_watch(self):
         return MOD.Watch(
-            self.paths,
-            surfaces={"demo": {"collect": self.collect, "catalog": "machine.exposure-demo",
-                               "title": "Demo surface"}},
+            self.paths, surfaces={"demo": self.surface},
             deliver=self.deliver, set_row=self.set_row,
             clock=lambda: datetime.datetime.combine(self.day, datetime.time(9, 15)))
 
@@ -99,10 +105,27 @@ class Harness(unittest.TestCase):
         self.sent.clear()
         self.rows.clear()
 
+    def beside_the_profile(self):
+        """Every file beside the profile with its bytes, and the profile rows written."""
+        notes = self.base / "notes"
+        return ({str(path.relative_to(notes)): path.read_bytes()
+                 for path in sorted(notes.rglob("*")) if path.is_file()}, list(self.rows))
+
+    def untouched(self, command):
+        """Run COMMAND, which must leave everything beside the profile as it was."""
+        before = self.beside_the_profile()
+        try:
+            return command()
+        finally:
+            self.assertEqual(self.beside_the_profile(), before, "a run wrote beside the profile")
+
     def run_day(self, advance=1):
         self.day += datetime.timedelta(days=advance)
         self.sent.clear()
-        return self.watch.run()
+        return self.untouched(self.watch.run)
+
+    def compare(self, provided=None):
+        return self.untouched(lambda: self.watch.compare("demo", provided=provided))
 
     def kinds(self):
         return [kind for kind, _ in self.sent]
@@ -111,7 +134,15 @@ class Harness(unittest.TestCase):
         return self.watch.pending()
 
     def baseline_ids(self):
+        """What a comparison holds accepted: the baseline file with the recorded narrowings."""
+        return {fact["id"] for fact in self.watch.effective_baseline("demo")["facts"]}
+
+    def committed_ids(self):
+        """What the baseline file beside the profile says."""
         return {fact["id"] for fact in self.watch.baseline("demo")["facts"]}
+
+    def to_apply(self):
+        return self.watch.status()["surfaces"]["demo"]["narrowings_to_apply"]
 
     def history(self, event):
         lines = self.paths.history.read_text().splitlines() if self.paths.history.exists() else []
@@ -144,7 +175,7 @@ class DifferenceTest(Harness):
         [(_, text)] = [sent for sent in self.sent if sent[0] == "notice"]
         self.assertEqual(text.count("WIDE: "), 2)
 
-    def test_acceptance_then_removal_is_a_narrowing_and_its_row_is_marked_gone(self):
+    def test_acceptance_then_removal_is_a_narrowing_recorded_by_the_run_and_applied_at_review(self):
         self.start([])
         self.facts = [grant("two")]
         self.run_day()
@@ -161,26 +192,86 @@ class DifferenceTest(Harness):
         status, report = self.run_day()
         self.assertEqual((status, self.baseline_ids(), self.open()), (0, set(), []))
         self.assertEqual(report["surfaces"]["demo"]["narrowings"], 1)
+        self.assertEqual(self.kinds(), ["heartbeat"])     # a narrowing never asks
+        # The run recorded it in its own state; the file beside the profile still holds the fact.
+        self.assertEqual((self.committed_ids(), self.rows, self.to_apply()), ({"demo:two"}, [], 1))
+        [narrowing] = self.history("narrowing")
+        self.assertEqual((narrowing["fact"], narrowing["kind"]), ("demo:two", "gone"))
+        for _ in range(3):                                # recorded once, whatever runs follow
+            self.assertEqual(self.run_day()[1]["surfaces"]["demo"]["narrowings"], 0)
+        self.assertEqual(len(self.history("narrowing")), 1)
+        status, applied = self.watch.apply_narrowings()
+        self.assertEqual((status, applied["failures"]), (0, []))
+        self.assertEqual([(entry["kind"], entry["date"], entry["text"]) for entry in applied["applied"]],
+                         [("gone", "2026-12-03", "two is reachable")])
         [(gone_row, gone_state, gone_note, _)] = self.rows
         self.assertEqual((gone_row, gone_state), (row, "n/a"))
         self.assertTrue(gone_note.startswith("gone 2026-12-03"))
-        [narrowing] = self.history("narrowing")
-        self.assertEqual((narrowing["fact"], narrowing["kind"], narrowing["row"]), ("demo:two", "gone", row))
-        self.assertEqual(self.kinds(), ["heartbeat"])     # a narrowing never asks
+        self.assertEqual((self.committed_ids(), self.baseline_ids(), self.to_apply()), (set(), set(), 0))
+        self.assertEqual(self.watch.apply_narrowings(), (0, {"applied": [], "failures": []}))
+        self.assertEqual((self.run_day()[0], self.open()), (0, []))
 
-    def test_a_row_that_cannot_be_marked_gone_keeps_its_fact_for_the_next_run(self):
+    def test_an_accepted_fact_that_goes_and_returns_before_any_review_is_a_new_widening(self):
+        self.start([])
+        self.facts = [grant("two")]
+        self.run_day()
+        self.watch.accept([self.open()[0]["id"]])
+        [(row, _, _, _)] = self.rows
+        self.rows.clear()
+        self.facts = []
+        self.run_day()                                    # gone: one narrowing recorded
+        self.assertEqual((len(self.history("narrowing")), self.to_apply(), self.kinds()),
+                         (1, 1, ["heartbeat"]))
+        self.facts = [grant("two")]
+        status, report = self.run_day()                   # back, and nobody has reviewed anything
+        self.assertEqual((status, report["surfaces"]["demo"]["new"], self.kinds()),
+                         (0, 1, ["notice", "heartbeat"]))
+        [again] = self.open()
+        self.assertEqual((again["kind"], again["fact"]["id"]), ("new", "demo:two"))
+        self.assertEqual(self.committed_ids(), {"demo:two"})          # the file was never touched
+        sent = []
+        for _ in range(3):
+            self.run_day()
+            sent += self.kinds()
+        self.assertEqual((sent.count("notice"), len(self.open()), len(self.history("narrowing")),
+                          self.to_apply()), (0, 1, 1, 1))
+        # The review: apply what was recorded, then decide the widening.
+        self.assertEqual(self.watch.apply_narrowings()[0], 0)
+        self.assertEqual((self.committed_ids(), [(gone[0], gone[1]) for gone in self.rows]),
+                         (set(), [(row, "n/a")]))
+        self.watch.accept([again["id"]])
+        self.assertEqual((self.rows[-1][0], self.rows[-1][1]), (row, "accepted"))
+        self.assertEqual((self.committed_ids(), self.baseline_ids(), self.to_apply()),
+                         ({"demo:two"}, {"demo:two"}, 0))
+        self.assertEqual((self.run_day()[0], self.open(), self.kinds()), (0, [], ["heartbeat"]))
+
+    def test_accepting_a_returned_fact_before_applying_keeps_it_accepted(self):
+        self.start([grant("one")])
+        self.facts = []
+        self.run_day()
+        self.facts = [grant("one")]
+        self.run_day()
+        self.watch.accept([self.open()[0]["id"]])         # decided first, applied after
+        self.assertEqual((self.to_apply(), self.baseline_ids()), (0, {"demo:one"}))
+        self.assertEqual(self.watch.apply_narrowings(), (0, {"applied": [], "failures": []}))
+        self.assertEqual((self.run_day()[0], self.open(), self.committed_ids()), (0, [], {"demo:one"}))
+
+    def test_a_row_that_cannot_be_marked_gone_keeps_its_narrowing_recorded(self):
         self.start([])
         self.facts = [grant("two")]
         self.run_day()
         self.watch.accept([self.open()[0]["id"]])
         self.facts = []
         self.row_error = "the profile is locked"
-        status, report = self.run_day()
-        self.assertEqual((status, self.baseline_ids(), self.kinds()), (1, {"demo:two"}, []))
-        self.assertIn("could not be marked gone", report["failures"][0])
+        self.assertEqual((self.run_day()[0], self.kinds()), (0, ["heartbeat"]))   # the run writes no row
+        status, applied = self.watch.apply_narrowings()
+        self.assertEqual((status, applied["applied"], self.committed_ids(), self.to_apply()),
+                         (1, [], {"demo:two"}, 1))
+        self.assertIn("could not be marked gone", applied["failures"][0])
+        self.assertNotIn("two", applied["failures"][0])
         self.row_error = ""
-        self.assertEqual(self.run_day()[0], 0)
-        self.assertEqual(self.baseline_ids(), set())
+        self.assertEqual(self.watch.apply_narrowings()[0], 0)
+        self.assertEqual((self.committed_ids(), self.to_apply()), (set(), 0))
 
     def test_a_reversed_widening_closes_as_gone_and_its_return_is_a_new_entry(self):
         self.start([])
@@ -225,8 +316,25 @@ class DifferenceTest(Harness):
         self.facts = [guard("lock")]
         self.run_day()
         self.assertEqual((self.baseline_ids(), self.open()), ({"demo:lock"}, []))
+        self.assertEqual((self.committed_ids(), len(self.watch.baseline("demo")["absent"])), (set(), 1))
+        self.assertEqual(self.watch.apply_narrowings()[0], 0)
         self.assertEqual([(gone[0], gone[1]) for gone in self.rows], [(row, "n/a")])
-        self.assertEqual(self.watch.baseline("demo")["absent"], [])
+        self.assertEqual((self.committed_ids(), self.watch.baseline("demo")["absent"]), ({"demo:lock"}, []))
+
+    def test_a_returned_protection_that_goes_again_before_any_review_is_a_widening(self):
+        self.start([guard("lock")])
+        self.facts = []
+        self.run_day()
+        self.watch.accept([self.open()[0]["id"]])         # its absence is accepted
+        self.facts = [guard("lock")]
+        self.run_day()                                    # back: a narrowing, recorded
+        self.facts = []
+        self.run_day()                                    # gone again before any review
+        [entry] = self.open()
+        self.assertEqual(entry["kind"], "protection-gone")
+        self.watch.accept([entry["id"]])
+        self.assertEqual((self.to_apply(), self.baseline_ids()), (0, set()))
+        self.assertEqual((self.run_day()[0], self.open()), (0, []))
 
     def test_a_weakened_protection_is_a_widening_and_a_stronger_one_a_narrowing(self):
         self.start([guard("lock", strength=2)])
@@ -236,6 +344,9 @@ class DifferenceTest(Harness):
         self.facts = [guard("lock", strength=3)]
         self.run_day()
         self.assertEqual(self.open(), [])
+        self.assertEqual(self.watch.baseline("demo")["facts"][0]["strength"], 2)
+        self.assertEqual(self.watch.effective_baseline("demo")["facts"][0]["strength"], 3)
+        self.watch.apply_narrowings()
         self.assertEqual(self.watch.baseline("demo")["facts"][0]["strength"], 3)
         self.assertEqual([entry["kind"] for entry in self.history("narrowing")], ["protection-stronger"])
 
@@ -246,6 +357,15 @@ class DifferenceTest(Harness):
         self.assertEqual((status, self.open(), self.kinds()), (0, [], ["heartbeat"]))
         self.assertEqual(self.baseline_ids(), {"demo:item:app"})
         self.assertEqual((report["surfaces"]["demo"]["narrowings"], report["surfaces"]["demo"]["adopted"]), (1, 1))
+        self.assertEqual((self.committed_ids(), self.to_apply()), ({"demo:item:*"}, 2))
+        self.assertEqual(self.run_day()[1]["surfaces"]["demo"]["adopted"], 0)
+        self.assertEqual(self.watch.apply_narrowings()[0], 0)
+        self.assertEqual((self.committed_ids(), self.to_apply()), ({"demo:item:app"}, 0))
+        # Opening it to everyone again is then a widening.
+        self.facts = [grant("item:*", "all", obj="demo:item")]
+        self.run_day()
+        self.assertEqual([(entry["fact"]["id"], entry["wide"]) for entry in self.open()],
+                         [("demo:item:*", True)])
 
     def test_a_narrow_grant_replaced_by_a_wide_one_is_a_wide_widening_and_reverses_cleanly(self):
         self.start([grant("item:app", obj="demo:item")])
@@ -271,8 +391,18 @@ class DifferenceTest(Harness):
         self.facts = [grant("one", "narrow")]
         self.run_day()
         self.assertEqual(self.open(), [])
-        self.assertEqual(self.watch.baseline("demo")["facts"][0]["width"], "narrow")
+        self.assertEqual(self.watch.effective_baseline("demo")["facts"][0]["width"], "narrow")
         self.assertEqual([entry["kind"] for entry in self.history("narrowing")], ["narrower"])
+        # Wide again before any review: a widening against what the run recorded.
+        self.facts = [grant("one", "all")]
+        self.run_day()
+        self.assertEqual([entry["kind"] for entry in self.open()], ["wider"])
+        self.facts = [grant("one", "narrow")]
+        self.run_day()
+        self.assertEqual(self.open(), [])
+        self.watch.apply_narrowings()
+        [fact] = self.watch.baseline("demo")["facts"]
+        self.assertEqual((fact["width"], bool(fact.get("row"))), ("narrow", True))
 
     def test_close_refuses_a_widening_that_still_stands(self):
         self.start([])
@@ -594,7 +724,7 @@ class ManualComparisonTest(Harness):
     def test_compare_sends_nothing_and_counts_no_day(self):
         self.start([grant("one")], state="silent")
         self.facts.append(grant("two"))
-        status, report = self.watch.compare("demo")
+        status, report = self.compare()
         self.assertEqual((status, report["new"], self.sent), (0, 1, []))
         self.assertEqual(self.watch.status()["surfaces"]["demo"]["silent"]["days_read"], 0)
 
@@ -604,7 +734,7 @@ class ManualComparisonTest(Harness):
         told = {"surface": "demo", "sources": [MOD.source(B, "read")], "facts": [grant("b1", source=B)]}
         self.assertEqual(self.watch.accept_first_output("demo", provided=told)["accepted_sources"], [B])
         told["facts"] = [grant("b1", source=B), grant("b2", "general", source=B)]
-        status, report = self.watch.compare("demo", provided=told)
+        status, report = self.compare(provided=told)
         self.assertEqual((status, report["new"], report["narrowings"], self.sent), (0, 1, 0, []))
         self.assertEqual(self.baseline_ids(), {"demo:a1", "demo:b1"})
         [entry] = self.open()
@@ -613,6 +743,204 @@ class ManualComparisonTest(Harness):
         self.assertEqual((self.run_day()[0], len(self.open())), (0, 1))
         with self.assertRaisesRegex(MOD.WatchError, "cannot be used"):
             self.watch.compare("demo", provided={"sources": "nonsense"})
+        # A narrowing the owner reads out is recorded like any other, and applied at the review.
+        told["facts"] = [grant("b2", "general", source=B)]
+        status, report = self.compare(provided=told)
+        self.assertEqual((status, report["narrowings"], self.committed_ids(), self.to_apply()),
+                         (0, 1, {"demo:a1", "demo:b1"}, 1))
+        self.assertEqual(self.watch.apply_narrowings()[0], 0)
+        self.assertEqual(self.committed_ids(), {"demo:a1"})
+
+
+class RunWritesNothingBesideTheProfileTest(Harness):
+    """`run` leaves the folder beside the profile, and the profile, byte for byte as they were.
+
+    `run_day` makes the check on every run of every test in this file; this
+    one walks the scenarios by name and checks that the check itself bites.
+    """
+
+    def test_every_kind_of_run_leaves_the_folder_and_the_profile_as_they_were(self):
+        self.start([grant("a1", source=A), grant("a-wide:*", "all", source=A, obj="demo:a-wide"),
+                    guard("a-lock", strength=2, source=A), grant("b1", source=B), guard("b-lock", source=B)])
+        self.facts.append(grant("a2", source=A))
+        self.run_day()
+        self.watch.accept([self.open()[0]["id"]])           # a fact with a profile row of its own
+        self.rows.clear()
+        start = self.beside_the_profile()[0]
+        self.assertEqual(sorted(start), ["exposure/activation.json", "exposure/baseline/demo.json",
+                                         "security-profile.md"])
+        accepted = list(self.facts)
+        scenarios = {
+            "nothing changed": lambda: None,
+            "a widening": lambda: self.facts.append(grant("new", "all", source=A)),
+            "a narrowing: an accepted fact with a row is gone":
+                lambda: self.facts.remove(next(f for f in self.facts if f["id"] == "demo:a2")),
+            "a narrowing: a wide grant replaced by a narrow one": lambda: self.facts.__setitem__(
+                1, grant("a-wide:app", source=A, obj="demo:a-wide")),
+            "a protection gone": lambda: self.facts.remove(next(f for f in self.facts if f["id"] == "demo:b-lock")),
+            "a protection weakened": lambda: self.facts.__setitem__(2, guard("a-lock", strength=1, source=A)),
+            "a protection stronger": lambda: self.facts.__setitem__(2, guard("a-lock", strength=3, source=A)),
+            "a source unread, as expected": lambda: self.sources.__setitem__(B, "expected-unread"),
+            "a source that failed": lambda: self.sources.__setitem__(B, "failed"),
+            "a source no longer reported": lambda: self.sources.pop(B),
+            "a collector that breaks": lambda: setattr(self, "collector_error", RuntimeError("broken")),
+            "a notice that cannot be delivered": lambda: (self.facts.append(grant("late", source=A)),
+                                                          self.refuse.add("notice")),
+            "a heartbeat that cannot be sent": lambda: self.refuse.add("heartbeat"),
+        }
+        seen = {"narrowings": 0, "new": 0, "failed": 0}
+        for name, change in scenarios.items():
+            self.facts, self.sources = list(accepted), {A: "read", B: "read"}
+            self.collector_error, self.refuse = None, set()
+            change()
+            for _ in range(2):                               # the day it happens, and the day after
+                status, report = self.run_day()
+                surface = report["surfaces"]["demo"]
+                seen["narrowings"] += surface["narrowings"]
+                seen["new"] += surface["new"]
+                seen["failed"] += status
+                self.assertEqual(self.beside_the_profile()[0], start, name)
+                self.assertEqual(self.rows, [], name)
+        self.assertGreaterEqual(min(seen.values()), 3, seen)   # the scenarios did happen
+        self.assertGreater(self.to_apply(), 0)
+
+    def test_the_check_notices_a_write_beside_the_profile(self):
+        self.start([grant("one")])
+
+        def writes_a_row():
+            self.set_row("machine.exposure-demo:x", "n/a", "gone")
+
+        def writes_the_baseline():
+            self.paths.baseline("demo").write_text("{}")
+
+        for command in (writes_a_row, writes_the_baseline):
+            with self.assertRaisesRegex(AssertionError, "wrote beside the profile"):
+                self.untouched(command)
+
+
+class PresenceBasedTest(Harness):
+    """A surface whose facts are there only while a program runs."""
+
+    def setUp(self):
+        super().setUp()
+        self.surface["presence_based"] = True
+
+    def test_an_accepted_listener_absent_for_several_runs_and_back_produces_nothing(self):
+        self.start([grant("server", "all"), grant("helper")])
+        plan = [[], [], [grant("helper")], [], [grant("server", "all")],
+                [grant("server", "all"), grant("helper")]]
+        for facts in plan:
+            self.facts = facts
+            status, report = self.run_day()
+            surface = report["surfaces"]["demo"]
+            self.assertEqual((status, self.kinds(), self.open()), (0, ["heartbeat"], []))
+            self.assertEqual((surface["new"], surface["narrowings"], surface["gone"]), (0, 0, 0))
+        self.assertEqual((self.history("narrowing"), self.history("widening"), self.to_apply()), ([], [], 0))
+        self.assertEqual(self.baseline_ids(), {"demo:server", "demo:helper"})
+        self.assertEqual(self.watch.apply_narrowings(), (0, {"applied": [], "failures": []}))
+        self.assertTrue(self.watch.status()["surfaces"]["demo"]["presence_based"])
+
+    def test_a_new_listener_produces_one_widening(self):
+        self.start([grant("server")])
+        self.facts = [grant("server"), grant("stranger", "all")]
+        status, report = self.run_day()
+        self.assertEqual((status, report["surfaces"]["demo"]["new"], self.kinds()),
+                         (0, 1, ["notice", "heartbeat"]))
+        [entry] = self.open()
+        self.assertEqual((entry["kind"], entry["fact"]["id"], entry["wide"]), ("new", "demo:stranger", True))
+        # Not running for a while, then back: still the one undecided widening, told once.
+        sent = []
+        for facts in ([grant("server")], [], [grant("server"), grant("stranger", "all")]):
+            self.facts = facts
+            self.run_day()
+            sent += self.kinds()
+        self.assertEqual((sent.count("notice"), [waiting["id"] for waiting in self.open()],
+                          len(self.watch.pending(everything=True))), (0, [entry["id"]], 1))
+        self.assertEqual(self.baseline_ids(), {"demo:server"})
+
+    def test_an_undecided_listener_that_is_not_running_can_be_accepted_or_closed(self):
+        self.start([])
+        self.facts = [grant("one"), grant("two")]
+        self.run_day()
+        one, two = self.open()
+        self.facts = []
+        self.run_day()
+        self.watch.accept([one["id"]])
+        self.assertEqual(self.watch.close([two["id"]], note="uninstalled"), {"reversed": [two["id"]]})
+        self.assertEqual((self.baseline_ids(), self.open()), ({"demo:one"}, []))
+        self.facts = [grant("one"), grant("two")]
+        self.run_day()                                    # what was closed and returns is new again
+        self.assertEqual([entry["fact"]["id"] for entry in self.open()], ["demo:two"])
+
+    def test_an_accepted_listener_stays_until_a_review_drops_it(self):
+        self.start([grant("first")])
+        self.facts = [grant("first"), grant("old-server", "all")]
+        self.run_day()
+        self.watch.accept([self.open()[0]["id"]])
+        [(row, _, _, _)] = self.rows
+        self.rows.clear()
+        self.facts = [grant("first")]
+        for _ in range(30):
+            self.run_day()
+        self.assertEqual(self.baseline_ids(), {"demo:first", "demo:old-server"})
+        self.assertEqual([fact["id"] for fact in self.watch.accepted("demo")], ["demo:first", "demo:old-server"])
+        [stale] = self.watch.accepted("demo", not_seen=True)
+        self.assertEqual((stale["id"], stale["wide"], stale["row"]), ("demo:old-server", True, row))
+        with self.assertRaisesRegex(MOD.WatchError, "no accepted fact"):
+            self.watch.drop("demo", ["demo:nothing"])
+        dropped = self.watch.drop("demo", ["demo:old-server"], note="the server was removed in March")
+        self.assertEqual(dropped, {"surface": "demo", "dropped": ["demo:old-server"]})
+        [(gone_row, state, note, _)] = self.rows
+        self.assertEqual((gone_row, state), (row, "n/a"))
+        self.assertTrue(note.startswith(f"dropped {self.day.isoformat()}: the server was removed"))
+        self.assertEqual((self.committed_ids(), self.watch.accepted("demo", not_seen=True)), ({"demo:first"}, []))
+        self.assertEqual([entry["fact"] for entry in self.history("dropped")], ["demo:old-server"])
+        # Dropped and seen again: a listener nobody has accepted.
+        self.facts = [grant("first"), grant("old-server", "all")]
+        self.run_day()
+        self.assertEqual([entry["fact"]["id"] for entry in self.open()], ["demo:old-server"])
+
+    def test_a_drop_whose_row_cannot_be_marked_keeps_the_fact(self):
+        self.start([])
+        self.facts = [grant("one")]
+        self.run_day()
+        self.watch.accept([self.open()[0]["id"]])
+        self.row_error = "the profile is locked"
+        with self.assertRaisesRegex(MOD.WatchError, "could not be marked"):
+            self.watch.drop("demo", ["demo:one"])
+        self.assertEqual(self.committed_ids(), {"demo:one"})
+
+    def test_a_reading_that_was_not_read_says_nothing_about_what_is_not_seen(self):
+        self.start([grant("one")])
+        self.sources[A] = "failed"
+        with self.assertRaisesRegex(MOD.WatchError, "was not read"):
+            self.watch.accepted("demo", not_seen=True)
+
+    def test_a_protection_is_not_presence_based_and_cannot_be_dropped(self):
+        self.start([grant("one"), guard("lock")])
+        self.facts = [grant("one")]
+        self.run_day()
+        self.assertEqual([entry["kind"] for entry in self.open()], ["protection-gone"])
+        with self.assertRaisesRegex(MOD.WatchError, "is a protection"):
+            self.watch.drop("demo", ["demo:lock"])
+        self.facts = [grant("one"), guard("lock")]
+        self.run_day()
+        self.assertEqual(self.open(), [])                 # it came back: closed as gone
+
+    def test_the_same_absences_on_an_ordinary_surface_are_a_narrowing_and_a_widening(self):
+        self.surface["presence_based"] = False
+        self.start([grant("server")])
+        self.facts = []
+        self.run_day()
+        self.facts = [grant("server")]
+        self.run_day()
+        self.assertEqual((len(self.history("narrowing")), len(self.open())), (1, 1))
+
+    def test_listening_ports_declares_itself_and_no_other_surface_does(self):
+        self.assertTrue(MOD.collect_listening_ports.presence_based)
+        self.assertEqual({name: surface["presence_based"] for name, surface in MOD.default_surfaces().items()},
+                         {"keychain": False, "privacy-grants": False, "listening-ports": True,
+                          "system-protections": False})
 
 
 class StateTest(Harness):
@@ -633,11 +961,28 @@ class StateTest(Harness):
         self.assertEqual({path.name for path in self.paths.state.iterdir()},
                          {"pending.json", "state.json", "history.jsonl", "lock"})
 
-    def test_an_unchanged_baseline_is_not_rewritten(self):
-        self.start([grant("one")])
-        before = self.paths.baseline("demo").stat().st_mtime_ns
+    def test_recorded_narrowings_live_in_the_runs_own_state(self):
+        self.start([grant("one"), grant("two")])
         self.run_day()
-        self.assertEqual(self.paths.baseline("demo").stat().st_mtime_ns, before)
+        self.assertFalse(self.paths.narrowings.exists())          # nothing to say, no file
+        self.facts = [grant("one")]
+        self.run_day()
+        self.assertEqual(self.paths.narrowings, self.base / "state" / "narrowings.json")
+        self.assertEqual(self.paths.narrowings.stat().st_mode & 0o077, 0)
+        recorded = json.loads(self.paths.narrowings.read_text())["surfaces"]["demo"]
+        self.assertEqual({key: (entry["kind"], entry["date"], entry["fact"]) for key, entry in recorded.items()},
+                         {"demo:two": ("gone", "2026-12-03", None)})
+        self.paths.narrowings.write_text("{not json")
+        with self.assertRaisesRegex(MOD.WatchError, "never treated as empty"):
+            self.run_day()
+
+    def test_narrowings_lost_with_the_state_folder_are_found_again(self):
+        self.start([grant("one"), grant("two")])
+        self.facts = [grant("one")]
+        self.run_day()
+        self.paths.narrowings.unlink()
+        self.assertEqual(self.run_day()[1]["surfaces"]["demo"]["narrowings"], 1)
+        self.assertEqual(self.to_apply(), 1)
 
     def test_unknown_names_are_refused(self):
         with self.assertRaisesRegex(MOD.WatchError, "unknown surface"):
@@ -1053,12 +1398,12 @@ class ProfileRowTest(unittest.TestCase):
                                 capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
         return result.returncode, json.loads(result.stdout)
 
-    def watch(self):
+    def watch(self, name="listening-ports"):
         paths, _settings = MOD.configured()
         surfaces = MOD.default_surfaces()
-        surfaces["listening-ports"]["collect"] = lambda: {
-            "sources": [MOD.source("listening-ports:lsof", "read")], "facts": list(self.facts)}
-        return MOD.Watch(paths, surfaces={"listening-ports": surfaces["listening-ports"]},
+        surfaces[name]["collect"] = lambda: {
+            "sources": [MOD.source(self.facts[0]["source"], "read")], "facts": list(self.facts)}
+        return MOD.Watch(paths, surfaces={name: surfaces[name]},
                          deliver=lambda kind, text="": (True, ""))
 
     def rows(self):
@@ -1066,32 +1411,78 @@ class ProfileRowTest(unittest.TestCase):
                 for line in self.profile.read_text().splitlines()
                 if line.startswith("| machine.exposure-")}
 
+    def beside_the_profile(self):
+        notes = self.profile.parent
+        return {str(path.relative_to(notes)): path.read_bytes()
+                for path in sorted(notes.rglob("*")) if path.is_file()}
+
+    def run_untouched(self, watch):
+        before = self.beside_the_profile()
+        status, report = watch.run()
+        self.assertEqual(self.beside_the_profile(), before)
+        self.assertIn("security-profile.md", before)
+        return status, report
+
     def test_state_is_placed_from_the_skills_configuration(self):
         paths, settings = MOD.configured()
         self.assertEqual((paths.exposure, paths.state, settings),
                          (self.profile.parent / "exposure", self.base / "state", {}))
 
-    def test_accepting_writes_rows_the_profile_check_passes_and_removal_marks_them_gone(self):
+    def test_accepting_writes_rows_the_profile_check_passes_and_a_drop_marks_them(self):
         watch = self.watch()
         watch.accept_first_output("listening-ports", note="reviewed")
         surface_row = self.rows()["machine.exposure-listening-ports"]
         self.assertEqual(surface_row[1], "accepted")
         self.assertIn("1 facts from listening-ports:lsof; reviewed", surface_row[4])
         watch.set_state("listening-ports", "active", force=True)
-        self.facts.append(MOD.reach("listening-ports:two:beyond:8080", "listening-ports:two", "all",
-                                    "listening-ports:lsof", "two listens beyond this machine on port 8080"))
-        self.assertEqual(watch.run()[0], 0)
+        two = MOD.reach("listening-ports:two:beyond:8080", "listening-ports:two", "all",
+                        "listening-ports:lsof", "two listens beyond this machine on port 8080")
+        self.facts.append(two)
+        self.assertEqual(self.run_untouched(watch)[0], 0)
         [entry] = watch.pending()
         row = watch.accept([entry["id"]], note="made by commit abc1234")["accepted"][0]["row"]
         cells = self.rows()[row]
         self.assertEqual(cells[:2], ["two listens beyond this machine on port 8080", "accepted"])
         self.assertIn("made by commit abc1234", cells[4])
         self.assertEqual(self.dashboard("check-profile")[0], 0)
+        # Listening ports is presence-based: the listener not running changes nothing.
         self.facts.pop()
-        self.assertEqual(watch.run()[0], 0)
+        status, report = self.run_untouched(watch)
+        self.assertEqual((status, report["surfaces"]["listening-ports"]["narrowings"]), (0, 0))
+        self.assertEqual((self.rows()[row][1], watch.pending()), ("accepted", []))
+        self.assertEqual([fact["id"] for fact in watch.accepted("listening-ports", not_seen=True)], [two["id"]])
+        watch.drop("listening-ports", [two["id"]], note="no longer installed")
+        cells = self.rows()[row]
+        self.assertEqual(cells[1], "n/a")
+        self.assertTrue(cells[4].startswith("dropped "))
+        code, report = self.dashboard("check-profile")
+        self.assertEqual((code, report["ok"]), (0, True))
+
+    def test_a_narrowing_reaches_the_profile_only_when_it_is_applied(self):
+        self.facts = [MOD.reach("keychain:genp:one:me:/Applications/One.app", "keychain:genp:one:me",
+                                "narrow", "keychain:login", "One.app reads the item one")]
+        watch = self.watch("keychain")
+        watch.accept_first_output("keychain")
+        watch.set_state("keychain", "active", force=True)
+        shell = MOD.reach("keychain:genp:one:me:/bin/zsh", "keychain:genp:one:me", "general",
+                          "keychain:login", "zsh reads the item one")
+        self.facts.append(shell)
+        self.assertEqual(self.run_untouched(watch)[0], 0)
+        row = watch.accept([watch.pending()[0]["id"]])["accepted"][0]["row"]
+        self.facts.pop()
+        status, report = self.run_untouched(watch)          # gone: recorded, and nothing else
+        self.assertEqual((status, report["surfaces"]["keychain"]["narrowings"]), (0, 1))
+        self.assertEqual(self.rows()[row][1], "accepted")
+        self.assertEqual(self.run_untouched(watch)[1]["surfaces"]["keychain"]["narrowings"], 0)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            status = MOD.main(["apply-narrowings"])
+        applied = json.loads(output.getvalue())
+        self.assertEqual((status, len(applied["applied"]), applied["failures"]), (0, 1, []))
         cells = self.rows()[row]
         self.assertEqual(cells[1], "n/a")
         self.assertTrue(cells[4].startswith("gone "))
+        self.assertEqual([fact["id"] for fact in watch.baseline("keychain")["facts"]], [self.facts[0]["id"]])
         code, report = self.dashboard("check-profile")
         self.assertEqual((code, report["ok"]), (0, True))
 
@@ -1122,8 +1513,15 @@ class SkillTest(unittest.TestCase):
         self.assertIn("references/exposure-watch.md", skill)
         self.assertIn("## Reviewing exposure changes", reference)
         for step in ("exposure-watch.py pending", "Exposure:", "accept", "close", "check-profile",
-                     "expected-unread", "find-past-session"):
+                     "expected-unread", "find-past-session", "exposure-watch.py apply-narrowings",
+                     "commit-own", "presence-based", "exposure-watch.py drop",
+                     "exposure-watch.py accepted"):
             self.assertIn(step, reference, step)
+        procedure = reference.split("## Reviewing exposure changes")[1].split("\n## ")[0]
+        # It starts by applying what the runs recorded, and ends with the commit and the check.
+        self.assertLess(procedure.index("apply-narrowings"), procedure.index("exposure-watch.py pending"))
+        self.assertLess(procedure.index("exposure-watch.py pending"), procedure.index("commit-own"))
+        self.assertLess(procedure.index("commit-own"), procedure.rindex("check-profile"))
 
     def test_both_skill_copies_carry_the_same_files(self):
         for relative in ("scripts/exposure-watch.py", "references/exposure-watch.md",
@@ -1133,7 +1531,8 @@ class SkillTest(unittest.TestCase):
     def test_script_help_runs(self):
         result = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0)
-        self.assertIn("set-state", result.stdout)
+        for command in ("set-state", "apply-narrowings", "accepted", "drop"):
+            self.assertIn(command, result.stdout)
 
 
 if __name__ == "__main__":

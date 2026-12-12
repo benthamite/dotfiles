@@ -159,8 +159,17 @@ for connections, and sharing services and system protections. It compares
 them with the facts the owner last accepted and holds every widening (a new
 reach, a wider one, a protection gone or weakened) as pending until the owner
 accepts or reverses it in a session, by the procedure "Reviewing exposure
-changes" in =references/exposure-watch.md=. Narrowings are applied and
-recorded without asking. A source it could not read keeps its accepted facts
+changes" in =references/exposure-watch.md=. Narrowings ask nobody: the run
+records each once in its own state and compares against the accepted facts
+less those narrowings, so a fact that went away and returns is a new
+widening; the review's first command, =apply-narrowings=, moves them into
+the baseline and marks the profile rows. The run writes nothing beside the
+profile, because that folder is a checkout other sessions commit from; only
+a review's commands (=accept=, =apply-narrowings=, =drop=, =set-state=) do.
+Listening ports is presence-based: a listener that is not running has not
+lost its access, so an accepted one stays accepted until a review drops it
+(=accepted --not-seen=, =drop=), and only a listener never accepted is a
+widening. A source it could not read keeps its accepted facts
 and produces no difference; one known to be out of the job's reach is read
 monthly with the owner. Each surface is =off=, =silent= or =active=. Only
 active surfaces send, at most one notice a day, through the alert client named
@@ -169,8 +178,8 @@ comparison. The accepted baseline lives in =exposure/= beside the private
 profile and the run's own state in =~/.local/state/exposure-watch/=, never in
 this repository. Known limits: it samples when it runs; Keychain partition
 lists are not read; =lsof= without administrator rights shows only the user's
-own programs, and a program that is not running looks like a listener
-removed. Not built yet: the daily job and its monitor, the commit-time
+own programs; a listener accepted once stays accepted after its program is
+uninstalled, until a review drops it. Not built yet: the daily job and its monitor, the commit-time
 =Exposure:= line, and the other surfaces of
 [[file:../docs/plans/2026-12-12-exposure-watch.md][the plan]]. Its tests,
 =tests/test_security_audit_exposure_watch.py=, use synthetic inputs only.

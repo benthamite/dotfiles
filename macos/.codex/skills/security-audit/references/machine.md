@@ -268,10 +268,11 @@ with the facts Pablo last accepted and holds every widening for his decision.
 
 In an audit of this domain, run `scripts/exposure-watch.py status` (it names
 no fact). Report as findings a surface that is off, a last run that was not
-complete, widenings still pending, and sources awaiting a first baseline;
-decide the pending ones as [exposure watch](exposure-watch.md) says. A row
-`ID:instance` under one of these IDs records one accepted exposure, and the
-watch marks it gone when the exposure is. Never write or remove such a row by
+complete, widenings still pending, narrowings not yet applied, and sources
+awaiting a first baseline; deal with the pending ones and the narrowings as
+[exposure watch](exposure-watch.md) says. A row `ID:instance` under one of
+these IDs records one accepted exposure; the review marks it gone when it
+applies the narrowing or drops the fact. Never write or remove such a row by
 hand.
 
 ## Authentication and recovery

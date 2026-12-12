@@ -8,6 +8,9 @@
     exposure-watch.py accept ID... [--note TEXT]
     exposure-watch.py accept --surface S --first-output [--from FILE] [--note TEXT]
     exposure-watch.py close ID... [--note TEXT] [--unverified]
+    exposure-watch.py apply-narrowings
+    exposure-watch.py accepted --surface S [--not-seen]
+    exposure-watch.py drop --surface S FACT-ID... [--note TEXT]
     exposure-watch.py set-state SURFACE off|silent|active [--force]
     exposure-watch.py status
 
@@ -25,11 +28,27 @@ dates, process IDs, ports a program is given at start). A fact is one of:
 `run` compares each enabled surface with the facts last accepted for it (its
 baseline). A widening is a new reach fact, a reach fact grown wider, or a
 protection that disappeared or weakened; it waits, pending, for a decision
-(`accept` or `close`). A narrowing is the opposite; it is applied to the
-baseline and recorded without asking, and the profile row of an accepted
-fact that is gone is marked gone. A reach fact of width `all` covers the
-narrower facts on its object: replacing "all applications" with one
-application is a narrowing, and the reverse a widening.
+(`accept` or `close`). A narrowing is the opposite, and asks nobody. A reach
+fact of width `all` covers the narrower facts on its object: replacing "all
+applications" with one application is a narrowing, and the reverse a
+widening.
+
+`run` writes nothing beside the profile: that folder is a checkout other
+sessions commit from. It records each narrowing once, with its date, in its
+own state folder, and compares against the effective baseline: the accepted
+facts with the recorded narrowings taken into account. So an accepted fact
+that went away and comes back is a new widening, whether or not anyone has
+looked in between. `apply-narrowings`, run by a session at the start of a
+review, moves the recorded narrowings into the baseline files, marks the
+profile row of each accepted fact that is gone, and clears the record.
+
+A surface may be presence-based (its collector declares it; listening ports
+is): what it reads is there only while a program runs. On such a surface an
+accepted reach fact that is absent from a reading is not a narrowing: it
+stays accepted, and its return is not a widening. Only a fact never accepted
+is. An accepted fact of such a surface therefore stays until a review
+removes it: `accepted --surface S --not-seen` lists the accepted facts the
+current reading lacks, and `drop` removes the ones named from the baseline.
 
 Unread is not empty. Each collector reports every source it reads as `read`,
 `expected-unread` (known to be out of this process's reach; read it with the
@@ -54,10 +73,12 @@ text on standard input.
 Where state lives. The accepted baseline (`baseline/SURFACE.json`) and each
 surface's state (`activation.json`) are in `exposure/` beside the private
 profile that the skill's configuration names (the one `dashboard.py` reads).
-What a run writes for itself (pending widenings, the lock, the last-run
-record, a history of every change) is in `~/.local/state/exposure-watch/`
-(or EXPOSURE_WATCH_STATE_DIR). Neither may lie inside the repository that
-holds this script.
+Only commands a session runs during a review write there or in the profile:
+`accept`, `apply-narrowings`, `drop` and `set-state`. What `run` and
+`compare` write (pending widenings, recorded narrowings, the lock, the
+last-run record, a history of every change) is in
+`~/.local/state/exposure-watch/` (or EXPOSURE_WATCH_STATE_DIR). Neither
+folder may lie inside the repository that holds this script.
 
 `compare` is `run` for one surface by hand: no notice, no heartbeat. With
 `--from FILE` it compares the facts in FILE (the format `collect` prints for
@@ -435,6 +456,11 @@ def collect_listening_ports(runner=run_command) -> dict:
     return result_of("listening-ports", [source(source_id, READ)], facts)
 
 
+# A listener is there only while its program runs: one that is not running at
+# the moment of a reading has not given up its access.
+collect_listening_ports.presence_based = True
+
+
 # Each: the source's name, the dashboard's read of it, and the fact's text.
 _SYSTEM_PROTECTIONS = (
     ("filevault", "read_filevault", "FileVault is on"),
@@ -507,16 +533,18 @@ def collect_system_protections(runner=run_command) -> dict:
 
 def default_surfaces(runner=run_command) -> dict:
     """Each surface: its collector, its catalog entry and its name in a profile row."""
+    def surface(collector, catalog: str, title: str) -> dict:
+        return {"collect": lambda: collector(runner), "catalog": catalog, "title": title,
+                "presence_based": getattr(collector, "presence_based", False)}
+
     return {
-        "keychain": {"collect": lambda: collect_keychain(runner),
-                     "catalog": "machine.exposure-keychain", "title": "Keychain access lists"},
-        "privacy-grants": {"collect": lambda: collect_privacy_grants(runner),
-                           "catalog": "machine.exposure-privacy-grants", "title": "Privacy grants"},
-        "listening-ports": {"collect": lambda: collect_listening_ports(runner),
-                            "catalog": "machine.exposure-listening-ports", "title": "Listening ports"},
-        "system-protections": {"collect": lambda: collect_system_protections(runner),
-                               "catalog": "machine.exposure-system-protections",
-                               "title": "Sharing and system protections"},
+        "keychain": surface(collect_keychain, "machine.exposure-keychain", "Keychain access lists"),
+        "privacy-grants": surface(collect_privacy_grants, "machine.exposure-privacy-grants",
+                                  "Privacy grants"),
+        "listening-ports": surface(collect_listening_ports, "machine.exposure-listening-ports",
+                                   "Listening ports"),
+        "system-protections": surface(collect_system_protections, "machine.exposure-system-protections",
+                                      "Sharing and system protections"),
     }
 
 
@@ -581,14 +609,27 @@ def _covers(wide: dict, fact: dict) -> bool:
             and wide["id"] != fact["id"])
 
 
-def diff(baseline: dict, result: dict, today: str, whole: bool = True) -> dict:
-    """Compare a collector RESULT with the accepted BASELINE of its surface.
+def effective(baseline: dict, recorded: dict) -> dict:
+    """BASELINE as a comparison sees it: its facts with the RECORDED narrowings applied."""
+    facts = {fact["id"]: fact for fact in baseline["facts"]}
+    for fact_id, entry in recorded.items():
+        if entry["fact"] is None:
+            facts.pop(fact_id, None)
+        else:
+            facts[fact_id] = entry["fact"]
+    return {**baseline, "facts": [facts[key] for key in sorted(facts)]}
+
+
+def diff(baseline: dict, result: dict, today: str, whole: bool = True,
+         presence_based: bool = False) -> dict:
+    """Compare a collector RESULT with the effective BASELINE of its surface.
 
     Returns the widenings (to decide), the narrowings and the covered facts
     adopted (both already applied to the returned `facts`), and the state of
     every source. Only a source that was read and has a baseline is compared.
     WHOLE says the result is the collector's whole output, so a source with
-    accepted facts that it does not mention has failed.
+    accepted facts that it does not mention has failed. On a PRESENCE_BASED
+    surface an accepted reach fact that the result lacks stays accepted.
     """
     sources = {entry["id"]: entry for entry in result["sources"]}
     read = {key for key, entry in sources.items() if entry["status"] == READ}
@@ -637,6 +678,8 @@ def diff(baseline: dict, result: dict, today: str, whole: bool = True) -> dict:
         elif any(_covers(wide, old) for wide in unaccepted):
             # The object was opened wider and that is not decided yet: keep
             # what was accepted, so that reversing the widening restores it.
+            continue
+        elif presence_based:
             continue
         else:
             narrowings.append({"kind": "gone", "fact": old})
@@ -744,6 +787,7 @@ class Paths:
                                  "exposure state must stay outside it")
         self.activation = self.exposure / "activation.json"
         self.pending = self.state / "pending.json"
+        self.narrowings = self.state / "narrowings.json"
         self.record = self.state / "state.json"
         self.history = self.state / "history.jsonl"
         self.lock = self.state / "lock"
@@ -891,6 +935,23 @@ class Watch:
             raise WatchError(f"{self.paths.pending} must be an object with `entries`")
         return data
 
+    def narrowing_record(self) -> dict:
+        """The narrowings recorded and not yet applied: surface, then fact identifier."""
+        data = read_json(self.paths.narrowings, {"surfaces": {}})
+        if not isinstance(data, dict) or not isinstance(data.get("surfaces"), dict):
+            raise WatchError(f"{self.paths.narrowings} must be an object with `surfaces`")
+        return data
+
+    def effective_baseline(self, name: str) -> dict | None:
+        """The surface's baseline as a comparison sees it, or None without one."""
+        baseline = self.baseline(name)
+        if baseline is None:
+            return None
+        return effective(baseline, self.narrowing_record()["surfaces"].get(name, {}))
+
+    def presence_based(self, name: str) -> bool:
+        return bool(self.surfaces.get(name, {}).get("presence_based", False))
+
     def record(self) -> dict:
         data = read_json(self.paths.record, {})
         if not isinstance(data, dict):
@@ -908,16 +969,20 @@ class Watch:
         except OSError as error:
             raise WatchError(f"cannot write {self.paths.history}: {error.strerror}") from None
 
-    def mark_gone(self, row: str, today: str) -> tuple[bool, str]:
-        delivered, reason = self.set_row(row, "n/a", f"gone {today}: the exposure watch no longer sees it")
+    def mark_gone(self, row: str, note: str) -> tuple[bool, str]:
+        delivered, reason = self.set_row(row, "n/a", note)
         # A row somebody removed by hand has nothing left to mark.
         return (True, "") if not delivered and "no row" in reason else (delivered, reason)
 
     # ---- one surface
 
-    def compare_surface(self, name: str, result: dict, pending: dict, today: str,
-                        whole: bool = True) -> dict:
-        """Compare one surface, apply its narrowings and reconcile its pending widenings."""
+    def compare_surface(self, name: str, result: dict, pending: dict, narrowings: dict,
+                        today: str, whole: bool = True) -> dict:
+        """Compare one surface, record its narrowings and reconcile its pending widenings.
+
+        Nothing is written here beside the profile: a narrowing goes in
+        NARROWINGS, for `apply-narrowings` to move into the baseline.
+        """
         report = {"sources": {entry["id"]: entry["status"] for entry in result["sources"]},
                   "facts": len(result["facts"]), "failures": [], "new": 0, "gone": 0,
                   "narrowings": 0, "adopted": 0, "compared": False}
@@ -926,41 +991,26 @@ class Watch:
             report["failures"].append(f"{name} has no accepted baseline; accept its first output "
                                       "(`accept --surface ... --first-output`)")
             return report
-        outcome = diff(baseline, result, today, whole)
-        facts = outcome["facts"]
-        base = {fact["id"]: fact for fact in baseline["facts"]}
+        recorded = narrowings["surfaces"].setdefault(name, {})
+        outcome = diff(effective(baseline, recorded), result, today, whole, self.presence_based(name))
+        committed = {fact["id"] for fact in baseline["facts"]}
         report["failures"] += [f"{key} could not be read: {reason}" for key, reason in outcome["failed"]]
         report["expected_unread"] = [key for key, _ in outcome["expected_unread"]]
         report["unbaselined"] = outcome["unbaselined"]
-        absent = {entry["id"]: entry for entry in baseline["absent"]}
-        for narrowing in outcome["narrowings"]:
-            fact, kind = narrowing["fact"], narrowing["kind"]
-            row = ""
-            if kind == "gone":
-                row = base[fact["id"]].get("row", "")
-            elif kind == "protection-new":
-                row = absent.get(fact["id"], {}).get("row", "")
-            if row:
-                marked, reason = self.mark_gone(row, today)
-                if not marked:
-                    # Leave the baseline as it was, so the next run tries again.
-                    if kind == "gone":
-                        facts[fact["id"]] = base[fact["id"]]
-                    else:
-                        del facts[fact["id"]]
-                    # The row's name holds the item's; it goes in the history, not the report.
-                    report["failures"].append(f"a profile row of {name} could not be marked gone: {reason}")
-                    self.log("row-failure", surface=name, row=row, reason=reason)
-                    continue
-            if kind == "protection-new":
-                absent.pop(fact["id"], None)
-            report["narrowings"] += 1
-            self.log("narrowing", surface=name, kind=kind, fact=fact["id"], text=fact["text"], row=row)
-        for fact in outcome["adopted"]:
-            report["adopted"] += 1
-            self.log("covered", surface=name, fact=fact["id"], text=fact["text"])
-        baseline["absent"] = list(absent.values())
-        self.write_baseline(name, baseline, facts)
+        changes = [(narrowing["kind"], narrowing["fact"]) for narrowing in outcome["narrowings"]]
+        changes += [("covered", fact) for fact in outcome["adopted"]]
+        for kind, fact in changes:
+            kept = outcome["facts"].get(fact["id"])     # None once the fact is gone
+            if kept is None and fact["id"] not in committed:
+                recorded.pop(fact["id"], None)          # it was only ever in the record
+            else:
+                recorded[fact["id"]] = {"kind": kind, "date": today, "text": fact["text"], "fact": kept}
+            if kind == "covered":
+                report["adopted"] += 1
+                self.log("covered", surface=name, fact=fact["id"], text=fact["text"])
+            else:
+                report["narrowings"] += 1
+                self.log("narrowing", surface=name, kind=kind, fact=fact["id"], text=fact["text"])
         standing = {widening_key(widening): widening for widening in outcome["widenings"]}
         open_keys = set()
         for entry in pending["entries"]:
@@ -971,12 +1021,15 @@ class Watch:
                 entry.update(fact=widening["fact"], text=widening_text(widening),
                              wide=is_wide(widening["fact"]))
                 open_keys.add(entry["key"])
-            elif entry["fact"]["source"] in outcome["comparable"]:
+            elif entry["fact"]["source"] in outcome["comparable"] and not (
+                    self.presence_based(name) and entry["fact"]["polarity"] == "reach"):
                 entry.update(status="gone", closed=today)
                 report["gone"] += 1
                 self.log("widening-gone", surface=name, id=entry["id"], text=entry["text"])
             else:
-                open_keys.add(entry["key"])  # its source was not read: unread is not gone
+                # Its source was not read, or the surface is presence-based and
+                # the program is not running now: neither is gone.
+                open_keys.add(entry["key"])
         for key, widening in standing.items():
             if key in open_keys:
                 continue
@@ -1005,13 +1058,14 @@ class Watch:
         with Lock(self.paths.lock):
             today = self.today()
             activation, pending, record = self.activation(), self.pending_record(), self.record()
+            narrowings = self.narrowing_record()
             report: dict = {"date": today, "surfaces": {}, "failures": []}
             states = {name: self.state_of(activation, name) for name in self.surfaces}
             silent = record.setdefault("silent", {})
             for name, state in states.items():
                 if state == "off":
                     continue
-                surface = self.compare_surface(name, self.collect(name), pending, today)
+                surface = self.compare_surface(name, self.collect(name), pending, narrowings, today)
                 surface["state"] = state
                 report["surfaces"][name] = surface
                 failures = surface.pop("failures")
@@ -1026,6 +1080,7 @@ class Watch:
             report["notice"] = self._notify(pending, states, record, today, report["failures"])
             complete = bool(report["surfaces"]) and not report["failures"]
             record["last_run"] = {**report, "complete": complete, "heartbeat": "withheld"}
+            self.write_narrowings(narrowings)
             write_json(self.paths.pending, pending)
             write_json(self.paths.record, record)
             if not report["surfaces"]:
@@ -1069,11 +1124,20 @@ class Watch:
         """`run` for one surface by hand: nothing is sent and no day is counted."""
         self.surface(name)
         with Lock(self.paths.lock):
-            pending = self.pending_record()
+            pending, narrowings = self.pending_record(), self.narrowing_record()
             result = self._provided(name, provided) if provided is not None else self.collect(name)
-            report = self.compare_surface(name, result, pending, self.today(), whole=provided is None)
+            report = self.compare_surface(name, result, pending, narrowings, self.today(),
+                                          whole=provided is None)
+            self.write_narrowings(narrowings)
             write_json(self.paths.pending, pending)
             return (0 if not report["failures"] else 1), report
+
+    def write_narrowings(self, narrowings: dict) -> None:
+        """Write the recorded narrowings, unless there is nothing to say and no file."""
+        narrowings["surfaces"] = {name: recorded for name, recorded in narrowings["surfaces"].items()
+                                  if recorded}
+        if narrowings["surfaces"] or self.paths.narrowings.exists():
+            write_json(self.paths.narrowings, narrowings)
 
     def _provided(self, name: str, provided: dict) -> dict:
         try:
@@ -1126,6 +1190,7 @@ class Watch:
         """Move the chosen pending widenings into the baseline, each with its profile row."""
         with Lock(self.paths.lock):
             today, pending = self.today(), self.pending_record()
+            narrowings = self.narrowing_record()
             chosen = self._open_entries(pending, ids)
             baselines = {}
             for entry in chosen:
@@ -1152,11 +1217,14 @@ class Watch:
                 else:
                     facts.append({**_accepted(fact, today, "decision"), "row": row})
                 baseline["facts"] = facts
+                # The decision is the fact's accepted state now, whatever was recorded before.
+                narrowings["surfaces"].get(entry["surface"], {}).pop(fact["id"], None)
                 entry.update(status="accepted", closed=today, note=note, row=row)
                 self.log("accepted", surface=entry["surface"], id=entry["id"], text=entry["text"],
                          row=row, note=note)
             for name, baseline in baselines.items():
                 self.write_baseline(name, baseline, {fact["id"]: fact for fact in baseline["facts"]})
+            self.write_narrowings(narrowings)
             write_json(self.paths.pending, pending)
             return {"accepted": [{"id": entry["id"], "row": rows[entry["id"]]} for entry in chosen]}
 
@@ -1167,10 +1235,11 @@ class Watch:
             chosen = self._open_entries(pending, ids)
             if verify:
                 for name in sorted({entry["surface"] for entry in chosen}):
-                    baseline = self.baseline(name)
+                    baseline = self.effective_baseline(name)
                     if baseline is None:
                         raise WatchError(f"{name} has no accepted baseline")
-                    outcome = diff(baseline, self.collect(name), today)
+                    outcome = diff(baseline, self.collect(name), today,
+                                   presence_based=self.presence_based(name))
                     standing = {widening_key(widening) for widening in outcome["widenings"]}
                     for entry in chosen:
                         if entry["surface"] != name:
@@ -1186,6 +1255,112 @@ class Watch:
                          note=note, verified=verify)
             write_json(self.paths.pending, pending)
             return {"reversed": [entry["id"] for entry in chosen]}
+
+    def apply_narrowings(self) -> tuple[int, dict]:
+        """Move the recorded narrowings into the baseline files and mark their rows gone.
+
+        A narrowing whose profile row cannot be marked stays recorded, and
+        the command fails.
+        """
+        with Lock(self.paths.lock):
+            narrowings = self.narrowing_record()
+            applied, failures = [], []
+            for name in sorted(narrowings["surfaces"]):
+                recorded = narrowings["surfaces"][name]
+                baseline = self.baseline(name)
+                if baseline is None:
+                    raise WatchError(f"{name} has recorded narrowings and no accepted baseline")
+                facts = {fact["id"]: fact for fact in baseline["facts"]}
+                absent = {entry["id"]: entry for entry in baseline["absent"]}
+                for fact_id in sorted(recorded):
+                    entry = recorded[fact_id]
+                    kept = entry["fact"]
+                    row = ""
+                    if kept is None:
+                        row = facts.get(fact_id, {}).get("row", "")
+                    elif kept["polarity"] == "protection":
+                        row = absent.get(fact_id, {}).get("row", "")
+                    if row:
+                        marked, reason = self.mark_gone(
+                            row, f"gone {entry['date']}: the exposure watch no longer sees it")
+                        if not marked:
+                            failures.append(f"a profile row of {name} could not be marked gone: {reason}")
+                            self.log("row-failure", surface=name, row=row, reason=reason)
+                            continue
+                    if kept is None:
+                        facts.pop(fact_id, None)
+                    else:
+                        facts[fact_id] = kept
+                        absent.pop(fact_id, None)
+                    del recorded[fact_id]
+                    applied.append({"surface": name, "kind": entry["kind"], "date": entry["date"],
+                                    "text": entry["text"], "row": row})
+                    self.log("narrowing-applied", surface=name, kind=entry["kind"], fact=fact_id,
+                             text=entry["text"], row=row)
+                baseline["absent"] = list(absent.values())
+                self.write_baseline(name, baseline, facts)
+            self.write_narrowings(narrowings)
+            return (1 if failures else 0), {"applied": applied, "failures": failures}
+
+    def accepted(self, name: str, not_seen: bool = False) -> list[dict]:
+        """The surface's accepted facts; with NOT_SEEN, only those the current reading lacks."""
+        self.surface(name)
+        baseline = self.effective_baseline(name)
+        if baseline is None:
+            raise WatchError(f"{name} has no accepted baseline")
+        facts = baseline["facts"]
+        if not_seen:
+            result = self.collect(name)
+            read = {entry["id"] for entry in result["sources"] if entry["status"] == READ}
+            unread = sorted({fact["source"] for fact in facts} - read)
+            if unread:
+                raise WatchError(f"{name} cannot be compared with a reading: {', '.join(unread)} "
+                                 "was not read")
+            seen = {fact["id"] for fact in result["facts"]}
+            facts = [fact for fact in facts if fact["id"] not in seen]
+        return [{"id": fact["id"], "text": fact["text"], "wide": is_wide(fact),
+                 "accepted": fact.get("accepted"), "row": fact.get("row", "")} for fact in facts]
+
+    def drop(self, name: str, ids: list[str], note: str = "") -> dict:
+        """Remove the named accepted reach facts from the surface's baseline.
+
+        For what a review finds is no longer wanted on a presence-based
+        surface, where nothing is ever removed by a reading. A fact that is
+        still there at the next reading is then a new widening.
+        """
+        self.surface(name)
+        with Lock(self.paths.lock):
+            today = self.today()
+            baseline, narrowings = self.baseline(name), self.narrowing_record()
+            if baseline is None:
+                raise WatchError(f"{name} has no accepted baseline")
+            facts = {fact["id"]: fact for fact in baseline["facts"]}
+            for fact_id in ids:
+                if fact_id not in facts:
+                    raise WatchError(f"{name} has no accepted fact {fact_id} in its baseline file "
+                                     "(run `apply-narrowings` first if it was recorded since the "
+                                     "last review)")
+                if facts[fact_id]["polarity"] != "reach":
+                    raise WatchError(f"{fact_id} is a protection: its absence is a widening to "
+                                     "accept, not a fact to drop")
+            dropped, failure = [], ""
+            for fact_id in ids:
+                row = facts[fact_id].get("row", "")
+                if row:
+                    marked, reason = self.mark_gone(
+                        row, f"dropped {today}: " + (note or "removed from the accepted baseline at a review"))
+                    if not marked:
+                        failure = f"the profile row {row} could not be marked: {reason}"
+                        break
+                fact = facts.pop(fact_id)
+                narrowings["surfaces"].get(name, {}).pop(fact_id, None)
+                dropped.append(fact_id)
+                self.log("dropped", surface=name, fact=fact_id, text=fact["text"], row=row, note=note)
+            self.write_baseline(name, baseline, facts)
+            self.write_narrowings(narrowings)
+            if failure:
+                raise WatchError(failure)
+            return {"surface": name, "dropped": dropped}
 
     def set_state(self, name: str, state: str, force: bool = False) -> dict:
         self.surface(name)
@@ -1215,6 +1390,7 @@ class Watch:
     def status(self) -> dict:
         activation, record = self.activation(), self.record()
         entries = self.pending_record()["entries"]
+        recorded = self.narrowing_record()["surfaces"]
         last = record.get("last_run", {})
         surfaces = {}
         for name in self.surfaces:
@@ -1226,8 +1402,10 @@ class Watch:
                 "since": activation["surfaces"].get(name, {}).get("since"),
                 "baseline_facts": len(baseline["facts"]) if baseline else None,
                 "baseline_sources": sorted(baseline["sources"]) if baseline else [],
+                "presence_based": self.presence_based(name),
                 "pending": sum(1 for entry in entries
                                if entry["surface"] == name and entry["status"] == "open"),
+                "narrowings_to_apply": len(recorded.get(name, {})),
                 "last_sources": ran.get("sources", {}),
                 "expected_unread": ran.get("expected_unread", []),
                 "awaiting_first_baseline": ran.get("unbaselined", []),
@@ -1313,6 +1491,16 @@ def main(argv: list[str] | None = None) -> int:
     close.add_argument("ids", nargs="+")
     close.add_argument("--note", default="")
     close.add_argument("--unverified", action="store_true", help="do not check that it no longer stands")
+    commands.add_parser("apply-narrowings",
+                        help="move the recorded narrowings into the baseline and the profile")
+    accepted = commands.add_parser("accepted", help="list a surface's accepted facts")
+    accepted.add_argument("--surface", required=True)
+    accepted.add_argument("--not-seen", action="store_true",
+                          help="only those the current reading lacks")
+    drop = commands.add_parser("drop", help="remove accepted reach facts from a surface's baseline")
+    drop.add_argument("ids", nargs="+")
+    drop.add_argument("--surface", required=True)
+    drop.add_argument("--note", default="")
     state = commands.add_parser("set-state", help="turn a surface off, silent or active")
     state.add_argument("surface")
     state.add_argument("state", choices=STATES)
@@ -1359,6 +1547,14 @@ def main(argv: list[str] | None = None) -> int:
                 show(watch.accept(args.ids, args.note))
         elif args.command == "close":
             show(watch.close(args.ids, args.note, verify=not args.unverified))
+        elif args.command == "apply-narrowings":
+            status, report = watch.apply_narrowings()
+            show(report)
+            return status
+        elif args.command == "accepted":
+            show(watch.accepted(args.surface, args.not_seen))
+        elif args.command == "drop":
+            show(watch.drop(args.surface, args.ids, args.note))
         elif args.command == "set-state":
             show(watch.set_state(args.surface, args.state, args.force))
         elif args.command == "status":

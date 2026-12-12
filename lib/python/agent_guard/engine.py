@@ -27,6 +27,8 @@ from .policies import (ahrefs, codex_wrap, destructive, dirty_tree, dispatcher, 
                        untrusted_execution, walk_list)
 from .shell_grammar import runs_several_commands
 
+# A Claude `Monitor` call has no row: core.Call.from_payload turns it into the
+# Bash call with the same command, so it runs the Bash chain.
 CHAINS = {
     CLAUDE: [
         ("Bash", (dispatcher, dirty_tree, launchagent, security_controls, time_machine, retired_secrets, search_root,

@@ -1,6 +1,6 @@
 ---
 name: build
-description: Spec-based build workflow. Use for /build, build from spec, interview me about the spec, turn this rough spec into a plan, or developing spec.md into an implementation-ready plan before implementation.
+description: Spec-based build workflow that develops spec.md into an implementation-ready plan before implementation. Use for /build, build from spec, interview me about the spec, or turn this rough spec into a plan.
 argument-hint: "[spec-file]"
 ---
 

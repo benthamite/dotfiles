@@ -256,6 +256,10 @@ managed =.system= content, pairing, and maintenance. The generated
 skills. Dynamic plugins, private skills, ignored runtime system skills, and
 skills in other repositories are outside its scope.
 
+A description states its trigger and its main exclusion in its first 200
+characters, because the paired Claude copy is cut at about that length in
+Claude Code's skill listing.
+
 The =emacs-freeze= skill moved from =emacs/.codex/skills/= to the global root on
 2026-10-10 for the same reason as its Claude counterpart; it reads
 =emacs/freeze-incidents.org= first.

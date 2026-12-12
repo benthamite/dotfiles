@@ -1,6 +1,6 @@
 ---
 name: triage-personal-todos
-description: "Triage a selected personal Org notes repository: assign missing 1–9 priorities when requested, preserve existing ones, assess actionability, and brief one task. Use for personal TODO prioritization or choosing what to do next; brief-only requests stay read-only. Not for Epoch tasks."
+description: Triage personal Org TODOs or choose what to do next in a selected personal notes repository; brief-only requests stay read-only. Not for Epoch tasks. Assign missing 1–9 priorities when requested, preserve existing ones, assess actionability, and brief one task.
 ---
 
 # Triage personal TODOs

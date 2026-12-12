@@ -1,6 +1,6 @@
 ---
 name: lint-elisp
-description: Fix byte-compile warnings, checkdoc notes, and other Elisp diagnostics in one or more files. Use when the user says "lint elisp", "fix warnings", "fix diagnostics", "elisp lint", "checkdoc", "byte-compile warnings", or wants to clean up Elisp compiler/linter output.
+description: Fix byte-compile warnings, checkdoc notes, and other Elisp diagnostics in one or more files. Use for "lint elisp", "fix warnings", "fix diagnostics", "checkdoc", or cleaning up Elisp compiler/linter output; also "elisp lint" and "byte-compile warnings".
 ---
 
 # Lint Elisp

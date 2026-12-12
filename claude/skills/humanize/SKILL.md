@@ -1,6 +1,6 @@
 ---
 name: humanize
-description: Rewrite English prose to remove formulaic AI-style wording while preserving meaning, voice, quotations, citations and markup. Use for /humanize, de-slop, removing AI tells, "sounds like ChatGPT/Claude/Gemini", or final cleanup of AI-assisted prose. For writing under Pablo's name, use personalize, which incorporates this catalogue.
+description: Rewrite English prose to remove formulaic AI-style wording, for /humanize, de-slop or removing AI tells. For writing under Pablo's name use personalize, which incorporates this catalogue. Also for "sounds like ChatGPT/Claude/Gemini" or final cleanup of AI-assisted prose. Preserve meaning, voice, quotations, citations and markup.
 ---
 
 # Humanize

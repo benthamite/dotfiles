@@ -1,6 +1,6 @@
 ---
 name: document-elisp-extras
-description: Audit, create, or refresh documentation for all Emacs extras packages in the dotfiles repo. Use when the user asks to document every extras package, fill missing extras docs, refresh outdated extras docs, check extras documentation coverage, or bring emacs/extras/doc up to date with emacs/extras sources.
+description: Audit, create, or refresh documentation for all Emacs extras packages in the dotfiles repo. Use to document every extras package, fill missing or refresh outdated extras docs, or check extras documentation coverage; also to bring emacs/extras/doc up to date with emacs/extras sources.
 ---
 
 # Project-local extras documentation entry

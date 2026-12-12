@@ -1,6 +1,6 @@
 ---
 name: second-opinion
-description: Get a critique from Grok, Gemini or both through one API call each (`ask-model`), then adjudicate it here. Use when Pablo asks for a second opinion, another model's view, or names Grok or Gemini; for a quick critique of a plan, draft, diagnosis or argument; to break a tie between Claude and Codex; or to search X. Not for a review that must read the repository (request-review), and never on your own initiative.
+description: Get a critique from Grok, Gemini or both (`ask-model`) when Pablo asks for a second opinion or names either model. Never on your own initiative; not for repository-reading reviews (request-review). Also for another model's view, a quick critique of a plan, draft, diagnosis or argument, a tie between Claude and Codex, or a search of X. One API call each; adjudicate the critique here.
 ---
 
 # Second opinion from Grok and Gemini

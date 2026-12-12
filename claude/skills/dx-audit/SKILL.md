@@ -1,6 +1,6 @@
 ---
 name: dx-audit
-description: Audit a codebase's AI developer experience, including project instructions, verification commands, automation, onboarding traps, and collaboration friction. Not for ordinary bug, security, architecture, readability, or PR reviews.
+description: Audit a codebase's AI developer experience; not for ordinary bug, security, architecture, readability, or PR reviews. Covers project instructions, verification commands, automation, onboarding traps, and collaboration friction.
 argument-hint: "[--accept] [dir]"
 argument-choices: "--accept"
 ---

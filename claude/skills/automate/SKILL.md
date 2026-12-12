@@ -1,6 +1,6 @@
 ---
 name: automate
-description: Design and build a reusable AI automation. Use for automate, create automation, turn this into a skill/command, new workflow, AI helper, or deciding whether a workflow should become a skill, directive, tool, or Emacs command.
+description: Design and build a reusable AI automation, or decide whether a workflow should become a skill, directive, tool, or Emacs command. Use for automate, create automation, turn this into a skill/command, new workflow, or AI helper.
 argument-hint: <description of what to automate>
 ---
 

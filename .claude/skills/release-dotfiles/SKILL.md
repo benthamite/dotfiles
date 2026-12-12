@@ -1,6 +1,6 @@
 ---
 name: release-dotfiles
-description: Deploy and release a new version of the dotfiles Emacs profile. Use when the user says `/release-dotfiles X.Y.Z`, asks to deploy profile X.Y.Z, cut/publish/prepare a dotfiles release, or bump the dotfiles version. The agent builds and tests the development profile first, hands it to the user, and releases the pinned version only after the user confirms. Do not use for standalone Emacs package releases; use release-package instead.
+description: Deploy and release a new version of the dotfiles Emacs profile, for `/release-dotfiles X.Y.Z` or a request to cut a dotfiles release; not for standalone Emacs package releases (use release-package). Also when the user asks to deploy profile X.Y.Z, publish or prepare a dotfiles release, or bump the dotfiles version. The agent builds and tests the development profile first, hands it to the user, and releases the pinned version only after the user confirms.
 ---
 
 # Dotfiles profile deployment and release

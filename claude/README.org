@@ -362,6 +362,10 @@ roots, and maintenance. The generated
 public skills only; runtime plugins, private skills, ignored system content,
 and skills owned by other repositories are outside its scope.
 
+Claude Code's skill listing cuts a long description at about 200 characters
+(seen 2026-12-12), so a description states its trigger and its main exclusion
+within that length; further detail may follow.
+
 The =emacs-freeze= skill moved from =emacs/.claude/skills/= to the global
 root on 2026-10-10: freezes are reported from sessions in any project, and a
 project-scoped skill is invisible to a session started at the repository root.

@@ -1,6 +1,6 @@
 ---
 name: profile-ai-cli-performance
-description: Benchmark or profile fresh Claude Code and Codex response latency, startup cost, and clean-versus-configured conditions. Use for configuration, hooks, MCP, skills, plugins or first-output comparisons; not to infer provider superiority or run paid requests while merely auditing this skill.
+description: Benchmark or profile fresh Claude Code and Codex response latency and startup cost; not to infer provider superiority. Use for clean-versus-configured, configuration, hooks, MCP, skills, plugins or first-output comparisons.
 user-invocable: true
 ---
 

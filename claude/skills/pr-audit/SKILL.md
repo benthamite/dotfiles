@@ -1,6 +1,6 @@
 ---
 name: pr-audit
-description: Audit a specified PR or PR-ready branch for submission or post-revision readiness. Bind the exact base/head, review commits and net changes, run safe project checks and inspect applicable CI. An audit alone does not authorize fixes, history changes or publication.
+description: Audit a specified PR or PR-ready branch for submission or post-revision readiness; an audit alone does not authorize fixes, history changes or publication. Bind the exact base/head, review commits and net changes, run safe project checks and inspect applicable CI.
 ---
 
 # PR verification

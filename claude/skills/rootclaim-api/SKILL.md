@@ -1,6 +1,6 @@
 ---
 name: rootclaim-api
-description: Run an automated Rootclaim-style probabilistic analysis of a contested factual question with the API program in ~/repos/rootclaim, on Forethought's Anthropic key (competing hypotheses, starting probabilities, web research, evidence weighed under each hypothesis) and publish the report as a Claude artifact. Use for /rootclaim-api or "what does the Rootclaim program say about …". A plain /rootclaim or "run a Rootclaim analysis" belongs to the Forethought plugin of that name, which runs inside the session with no key; use this one only when the API program is asked for. Not for forecasts, decisions, quick opinions, or changing the program itself.
+description: Run the Rootclaim API program only for /rootclaim-api or when the API program is asked for; a plain /rootclaim or "run a Rootclaim analysis" belongs to the Forethought plugin of that name, which runs inside the session with no key. The program (~/repos/rootclaim) analyses a contested factual question probabilistically on Forethought's Anthropic key (competing hypotheses, starting probabilities, web research, evidence weighed under each hypothesis) and publishes the report as a Claude artifact. Also for "what does the Rootclaim program say about …". Not for forecasts, decisions, quick opinions, or changing the program itself.
 ---
 
 # Rootclaim analysis

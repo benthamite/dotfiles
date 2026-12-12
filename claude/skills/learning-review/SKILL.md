@@ -1,6 +1,6 @@
 ---
 name: learning-review
-description: Review the clusters of session-learning proposals with Pablo and implement the ones he approves. Use when Pablo runs /learning-review, asks to process, review or act on agent learnings or the learning inbox, or answers the weekly "Agent learnings" email. Not for capturing lessons from the current session (session-learning-capture).
+description: Review the clusters of session-learning proposals with Pablo and implement the ones he approves. Not for capturing lessons from the current session (session-learning-capture). Use when Pablo runs /learning-review, asks to process, review or act on agent learnings or the learning inbox, or answers the weekly "Agent learnings" email.
 ---
 
 # Learning review

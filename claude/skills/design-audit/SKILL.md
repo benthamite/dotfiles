@@ -1,6 +1,6 @@
 ---
 name: design-audit
-description: Audit code architecture and maintainability for unnecessary complexity, premature or missing abstractions, duplication, unclear boundaries, and refactoring opportunities. Not for bug, security, or readability-only reviews.
+description: Audit code architecture and maintainability; not for bug, security, or readability-only reviews. Covers unnecessary complexity, premature or missing abstractions, duplication, unclear boundaries, and refactoring opportunities.
 argument-hint: "[--accept] [dir]"
 argument-choices: "--accept"
 ---

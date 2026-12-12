@@ -1,6 +1,6 @@
 ---
 name: orchestrate-review
-description: Use when coordinating two live Emacs agent sessions for a staged implementation that needs independent artifact review, fixed author/reviewer roles, unattended completion, or role reversal. Not for auditing this skill or merely explaining orchestration.
+description: Use when coordinating two live Emacs agent sessions for a staged implementation; not for merely explaining orchestration. Applies when the work needs independent artifact review, fixed author/reviewer roles, unattended completion, or role reversal.
 ---
 
 # orchestrate-review

@@ -1,6 +1,6 @@
 ---
 name: clean-citations
-description: Clean up source links and raw references in selected personal Org notes by resolving works, adding missing bibliography entries, and inserting verified Org citations. Use for clean up all citations or replace source links with citekeys; not a bibliography-wide audit or export.
+description: Replace source links and raw references in selected personal Org notes with verified Org citations; not a bibliography-wide audit or export. Use for clean up all citations or replace source links with citekeys. Resolves each work and adds missing bibliography entries.
 argument-hint: "[org-file-or-pattern]"
 ---
 

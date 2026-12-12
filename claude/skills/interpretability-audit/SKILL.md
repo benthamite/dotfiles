@@ -1,6 +1,6 @@
 ---
 name: interpretability-audit
-description: Audit code for intent transparency and reader comprehension. Use for understandable, readable, self-explanatory, naming, or future-maintainer clarity reviews; not for bug/security, architecture, DX, or lint-only reviews.
+description: Audit code for intent transparency and reader comprehension; not for bug/security, architecture, DX, or lint-only reviews. Use for understandable, readable, self-explanatory, naming, or future-maintainer clarity reviews.
 argument-hint: "[--accept] [dir]"
 argument-choices: "--accept"
 ---

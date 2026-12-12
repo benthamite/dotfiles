@@ -9,7 +9,6 @@ Pablo uses multiple human Google accounts plus a bot account, and accesses each 
 | `pablo@epoch.ai`                         | Epoch account (Pablo left Epoch) |
 | `pablo.stafforini@gmail.com`             | Personal account              |
 | `pablo@forethought.org`                  | Forethought work account      |
-| `email-triage@epoch.ai`                  | Email-triage bot account      |
 | `pablostafforini@baish.com.ar`           | BAISH/FIAS account            |
 
 ## Tooling by service
@@ -56,12 +55,6 @@ and never falls back to an independently cached grant. Renew the canonical grant
 with `update-gworkspace-refresh-token --account epoch` when it is revoked.
 
 The personal-account OAuth grants are against Pablo's personal GCP project `banded-arcana-514516-q0`, not Epoch's (see "Auth").
-
-For the **email-triage bot** account (`email-triage@epoch.ai`), use
-`gmail.py --account email-triage`. This account is only for email-triage
-automation maintenance, bot mailbox checks, and related debugging. Do not use it
-for Pablo's Epoch inbox, Pablo's personal inbox, Mercury receipts, or one-off
-human-account email work.
 
 For the **Forethought** account (`pablo@forethought.org`), use the dedicated
 Forethought Chrome profile (browser discovery label `forethought.org`) for
@@ -238,16 +231,13 @@ through the Google APIs via `gdoc`, never by assuming one command covers both.
 | `GOOGLE_WORKSPACE_REFRESH_TOKEN_BAISH` | baish | refresh token authenticated as `pablostafforini@baish.com.ar`, scopes `gmail.modify` and `spreadsheets`; `password` field of `google-workspace-refresh-token-baish` in the personal 1Password `Automation` vault (exception in `secrets.md`), used by `gmail.py` and `sheets.py` |
 | `GOOGLE_WORKSPACE_REFRESH_TOKEN_FORETHOUGHT` | forethought | refresh token authenticated as `pablo@forethought.org`, scope `https://mail.google.com/` only; `password` field of `google-workspace-refresh-token-forethought` in the Forethought 1Password `Automation` vault (`op-automations @forethought`), read only by `bin/gmail-maildir-sync --account forethought` |
 
-Pick the account with `--account epoch`, `--account personal`,
-`--account baish` or `--account email-triage` on `gmail.py`; `sheets.py` takes
-the first three. Both default to `personal`, as `gdoc` does. The wrapper exchanges the refresh token for an access token and
+Pick the account with `--account epoch`, `--account personal` or
+`--account baish` on `gmail.py` and `sheets.py`. Both default to `personal`, as `gdoc` does. The wrapper exchanges the refresh token for an access token and
 caches per-account at `/tmp/gworkspace-access-token-<account>.json`.
 `bin/gmail-maildir-sync --account <epoch|forethought>` (`--account` required) injects
 that account's address (`GMAIL_SYNC_EMAIL`) and refresh token before running the
 Python package used by mu4e; the package refuses (exit 4) when the credentials
-authenticate as a different address. Mail lands in `~/Mail/<account>/`. The email-triage
-bot account uses the existing local OAuth credential file at
-`~/.gmail-mcp-epoch/credentials/email-triage@epoch.ai.json`.
+authenticate as a different address. Mail lands in `~/Mail/<account>/`.
 
 `gdoc` keeps its own token per account under `~/.config/gdoc/accounts/<account>/token.json`; each token embeds the client it was minted with. `bin/gdoc` injects the personal client (`GDOC_CLIENT_ID`/`GDOC_CLIENT_SECRET`) for `gdoc auth`, so new grants for personal, Forethought and BAISH land on it (re-minted 2026-11-12). The `epoch` and `claude` gdoc tokens stay on Epoch's client; re-authorizing one of them needs Epoch's client, not the injected one. `~/.config/gdoc/credentials.json` still holds Epoch's client and is no longer read by `gdoc auth`.
 
@@ -324,52 +314,13 @@ After printing, update the corresponding backing store, then `rm /tmp/gworkspace
 
 Note: the OAuth flow's `port=8080` matches the redirect URI registered for `claude-code-gmail-490520`. `port=0` (random ephemeral) returns a Google 400 because the loopback redirect URI isn't auto-registered for this client.
 
-### email-triage bot account (email-triage@epoch.ai)
-
-The library's built-in OAuth flow is port-conflict-prone. Generate tokens manually using `InstalledAppFlow` on a different port and write to the credentials directory:
-
-```bash
-python3 -c "
-from google_auth_oauthlib.flow import InstalledAppFlow
-import json
-flow = InstalledAppFlow.from_client_secrets_file(
-    '$HOME/.gmail-mcp-epoch/gcp-oauth.keys.json',
-    scopes=[
-        'https://www.googleapis.com/auth/gmail.readonly',
-        'https://www.googleapis.com/auth/gmail.compose',
-        'https://www.googleapis.com/auth/gmail.modify',
-        'https://www.googleapis.com/auth/gmail.labels',
-        'https://www.googleapis.com/auth/gmail.settings.basic',
-        'https://www.googleapis.com/auth/gmail.send',
-        'https://www.googleapis.com/auth/userinfo.email',
-        'https://www.googleapis.com/auth/userinfo.profile',
-        'openid',
-    ]
-)
-creds = flow.run_local_server(port=9090, open_browser=True)
-token_data = {
-    'token': creds.token,
-    'refresh_token': creds.refresh_token,
-    'token_uri': creds.token_uri,
-    'client_id': creds.client_id,
-    'client_secret': creds.client_secret,
-    'scopes': list(creds.scopes),
-}
-with open('$HOME/.gmail-mcp-epoch/credentials/email-triage@epoch.ai.json', 'w') as f:
-    json.dump(token_data, f, indent=2)
-print('Credentials saved. Sign in as email-triage@epoch.ai in the browser.')
-"
-```
-
-After running, clear `/tmp/gworkspace-access-token-email-triage.json` so the CLI refreshes from the new credentials.
-
 ## Troubleshooting
 
 ### `invalid_grant` from gmail.py / sheets.py
 
 The cached access token expired or the refresh token was revoked. Try in order:
 
-1. `rm /tmp/gworkspace-access-token-<account>.json` (`<account>` is the account you ran with: `epoch`, `personal`, `baish` or `email-triage`) and re-run the command. If a stale cache was the only problem, this fixes it.
+1. `rm /tmp/gworkspace-access-token-<account>.json` (`<account>` is the account you ran with: `epoch`, `personal` or `baish`) and re-run the command. If a stale cache was the only problem, this fixes it.
 2. If still failing, regenerate the refresh token (see "Generating a new refresh token" above), update the matching backing store (`op://Automations/Google Workspace OAuth - Pablo Epoch/credential` for epoch, `google-workspace-refresh-token-personal` in the personal 1Password `Automation` vault for personal, the item in the table under "Auth" for BAISH), then clear `/tmp/gworkspace-access-token-<account>.json`.
 
 ### `invalid_grant` from `gdoc --account personal`
@@ -392,10 +343,6 @@ required a home page, privacy-policy link and authorized domain
 ### gmail.py reports "ERROR: missing env var"
 
 The wrapper could not resolve one of the backing stores. Check that `google-workspace-client-id` and `google-workspace-client-secret` in the personal 1Password `Automation` vault and the account-specific refresh-token item are readable, for example with `op-automations @personal item get google-workspace-client-id --vault Automation --format json | jq .id`.
-
-### `gmail.py --account email-triage` reports missing or expired credentials
-
-The credential file is missing or the refresh token is expired. Regenerate using the manual flow above, write to `~/.gmail-mcp-epoch/credentials/{email}.json`, and clear `/tmp/gworkspace-access-token-email-triage.json`.
 
 ### Other issues
 

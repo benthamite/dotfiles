@@ -66,13 +66,6 @@ REFRESH_TOKEN_OP = {
     "epoch": "op://Automations/Google Workspace OAuth - Pablo Epoch/credential",
 }
 
-TOKEN_FILE = {
-    "email-triage": os.path.expanduser(
-        "~/.gmail-mcp-epoch/credentials/email-triage@epoch.ai.json"
-    ),
-}
-
-
 def _personal_ref(title):
     return f"op://Automation/{title}/password"
 
@@ -110,13 +103,8 @@ def preflight(account):
     """Return the problems that would stop ACCOUNT's credentials from loading here.
 
     Reads no credential: it resolves the broker command `_read_env` would run
-    on this process's PATH, as a LaunchAgent would (launchd-env-check), or
-    checks that the account's token file exists.
+    on this process's PATH, as a LaunchAgent would (launchd-env-check).
     """
-    if account in TOKEN_FILE:
-        if not os.path.isfile(TOKEN_FILE[account]):
-            return [f"missing credential file {TOKEN_FILE[account]!r} (account={account})"]
-        return []
     if account not in REFRESH_TOKEN_ENV:
         return [f"unknown account {account!r}"]
     command = _broker_command(["@personal"], "read", _personal_ref(CLIENT_ID_ITEM))
@@ -142,33 +130,10 @@ def _cache_path(account):
 
 
 def _read_env(account):
-    if account in TOKEN_FILE:
-        try:
-            with open(TOKEN_FILE[account]) as f:
-                data = json.load(f)
-        except FileNotFoundError:
-            sys.stderr.write(
-                f"ERROR: missing credential file {TOKEN_FILE[account]!r} "
-                f"(account={account})\n"
-            )
-            sys.exit(1)
-        missing = [
-            key
-            for key in ("client_id", "client_secret", "refresh_token")
-            if not data.get(key)
-        ]
-        if missing:
-            sys.stderr.write(
-                f"ERROR: credential file {TOKEN_FILE[account]!r} is missing {missing} "
-                f"(account={account})\n"
-            )
-            sys.exit(1)
-        return data["client_id"], data["client_secret"], data["refresh_token"]
-
     if account not in REFRESH_TOKEN_ENV:
         sys.stderr.write(
             f"ERROR: unknown account {account!r}; "
-            f"valid: {sorted(set(REFRESH_TOKEN_ENV) | set(TOKEN_FILE))}\n"
+            f"valid: {sorted(REFRESH_TOKEN_ENV)}\n"
         )
         sys.exit(1)
     refresh_token = os.environ.get(REFRESH_TOKEN_ENV[account])
@@ -216,7 +181,7 @@ def _refresh_access_token(account):
         try:
             resp = _request_access_token(account)
         except urllib.error.HTTPError as e:
-            if e.code not in (400, 401) or account in TOKEN_FILE:
+            if e.code not in (400, 401):
                 raise
             # A rotated grant or client leaves the cached copies stale.
             forget_cached_credentials(account)

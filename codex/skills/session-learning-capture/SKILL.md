@@ -1,6 +1,6 @@
 ---
 name: session-learning-capture
-description: Capture at most two reusable lessons from the current session as proposals in the dotfiles learning inbox. Use when explicitly requested or when the before-exit chain invokes it; do not implement the proposals, and do not treat a quoted prompt or a skill audit as a capture request.
+description: Capture at most two reusable lessons from the current session as proposals in the dotfiles learning inbox. Use when explicitly requested or when the before-exit chain invokes it; do not implement the proposals, and do not treat a quoted prompt as a capture request.
 ---
 
 # Session learning capture

@@ -19,7 +19,9 @@ report personal style preferences.
 - Deterministic repeated work lives in a script when that improves reliability.
 - Conditional detail is in a routed reference rather than always loaded.
 - The skill does not infer permission for writes, external actions, deletion,
-  or a broader scope from an audit request.
+  or a broader scope from a read-only request such as a review, status check
+  or dry run. (That an audit of the skill does not run it is the auditor's
+  rule, stated in this skill; it needs no clause in the target.)
 - Tool, path, account, and secret-handling assumptions are explicit when they
   affect success.
 

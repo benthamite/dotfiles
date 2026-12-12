@@ -13,11 +13,6 @@ for a comprehensive environment audit. Explicit selectors are `--secrets`,
 the Claude-only portion of `--agents`. These are skill-request selectors, not
 flags for a bundled all-domain scanner.
 
-When reviewing or testing this skill itself, inspect its artifacts and use only
-synthetic fixtures. Do not run the domains against the real machine,
-credentials, histories, account state or live agent configuration. Inspect test
-entry points before running them; related repository suites include live checks.
-
 An optional directory scopes secrets and dependency checks to that directory.
 Without one, use the current directory plus configuration locations relevant
 only to the selected domains. Machine checks concern the current Mac (or a remote target, below) and, from
@@ -60,8 +55,7 @@ private report and TODOs name the target.
 
 ## Update check
 
-This is the first step of every run, before the profile and any check. Skip
-it only when reviewing or testing this skill itself. From this skill's
+This is the first step of every run, before the profile and any check. From this skill's
 directory, run:
 
 ```sh

@@ -8,7 +8,6 @@ description: Compare and reconcile explicitly selected BBDB, macOS Contacts and 
 Compare the selected populations and explain unresolved differences before
 changing records. A comparison, audit, dry run or request for status authorizes
 observation, not merging, deleting, creating contacts or changing sync settings.
-When auditing this skill, use synthetic files only, never personal stores.
 
 ## Establish the sources
 

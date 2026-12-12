@@ -10,8 +10,7 @@ Adapted from [HartreeWorks/skills](https://github.com/HartreeWorks/skills).
 Assess the exact selected app version without launching it. Static inspection
 can identify evidence and gaps; it cannot certify that an app is safe or predict
 all post-permission behavior. This is not live incident containment, mobile app
-review or enterprise assurance. Do not run the workflow while auditing this
-skill itself; use synthetic fixtures for that task.
+review or enterprise assurance.
 
 ## Bind the artifact and scope
 

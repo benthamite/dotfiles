@@ -5,7 +5,7 @@ description: Extract and record architectural, algorithmic, or design decisions 
 
 # Record decisions
 
-Create or update concise records of actual choices grounded in the current session or an explicit recording request. Loading this skill during an audit or a read-only review does not authorize writing records. Use it for an explicit recording request, authorized bookkeeping, or a significant chosen trade-off within an implementation task's scope.
+Create or update concise records of actual choices grounded in the current session or an explicit recording request. Loading this skill during a read-only review does not authorize writing records. Use it for an explicit recording request, authorized bookkeeping, or a significant chosen trade-off within an implementation task's scope.
 
 ## Prerequisite and evidence
 

@@ -220,6 +220,6 @@ metadata and can repair it from JSONL; changing only a database row is insuffici
 consistency evidence.
 
 Use `end-to-end` when claiming that the actual history/resume consumer now works.
-Do not start a live session as part of a dry run or an audit of this skill.
+Do not start a live session as part of a dry run.
 Report the session/project, material outcome and any partial-state, coverage or
 live-verification gap briefly.

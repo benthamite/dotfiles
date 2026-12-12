@@ -13,8 +13,7 @@ reviews the specification and plan once each. The helper enforces phase order,
 fixed roles, one initial whole-stage implementation handoff, and targeted
 whole-stage steering only after a genuine incomplete return.
 
-Reading or auditing this skill does not authorize live orchestration. Start or
-contact sessions only when the user requested that workflow. Persistence never
+Start or contact sessions only when the user requested that workflow. Persistence never
 expands the user's scope or overrides higher-priority instructions or guards.
 
 ## Role contract

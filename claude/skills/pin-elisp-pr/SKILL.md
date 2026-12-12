@@ -1,6 +1,6 @@
 ---
 name: pin-elisp-pr
-description: Pin an Emacs/Elpaca package in dotfiles to a user-requested fork, branch or PR. Preserve one effective installation owner per active profile, existing recipe settings and configuration behavior. Not for merely reviewing a PR or auditing this skill.
+description: Pin an Emacs/Elpaca package in dotfiles to a user-requested fork, branch or PR. Preserve one effective installation owner per active profile, existing recipe settings and configuration behavior. Not for merely reviewing a PR.
 user-invocable: true
 ---
 

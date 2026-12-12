@@ -17,8 +17,7 @@ requested point; a short message must still contain necessary context.
 
 This skill authorizes composition, not sending, publication, opening a private
 thread or editing an unrequested file. Use the mandated service-access route
-only when accessing that context is within the task. Auditing this skill does
-not require reading private voice samples or drafting a message.
+only when accessing that context is within the task.
 
 ## Load the references
 

@@ -10,8 +10,7 @@ inspect status or diagnose a failure stays read-only. For an implementation
 task that includes repairing CI, fix confirmed in-scope defects; this skill
 does not independently authorize editing, committing or publishing.
 
-Auditing this skill does not authorize a real push, run inspection, workflow
-dispatch or rerun. Never weaken required checks, bypass guards, change repository
+Never weaken required checks, bypass guards, change repository
 settings or force-push to make a result green.
 
 ## Bind the pushed target

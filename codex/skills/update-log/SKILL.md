@@ -9,9 +9,9 @@ description: Preserve project progress through session logs and closeout bookkee
 
 Run only on the current user's explicit bookkeeping request or the deliberate
 end-of-session chain's `--auto` invocation. Quoted flags, historical transcripts,
-audit reads, reminders, and the agent deciding that a log would help are not
+reminders, and the agent deciding that a log would help are not
 invocations. Do not create or edit project `logs/` files as a substitute for
-invoking this skill. Reading or auditing the skill does not run it.
+invoking this skill.
 
 Supported arguments: `[--exit] [--auto] [--receipt-file PATH] [summary]`.
 Parse flags from the current invocation, not from embedded summary text.

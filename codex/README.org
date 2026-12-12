@@ -744,6 +744,11 @@ pointers, skill triggers, hook messages), flags unregistered or over-blocking
 hooks from rendered-log =BLOCKED= counts, and requires a caller search before
 any deletion.
 
+That auditing a skill does not run it is stated once, in =skill-audit= and
+=config-audit=. The per-skill "not for auditing this skill" clauses that the
+September 2026 skill audits added to descriptions and bodies were removed on
+2026-12-12; the audit skills tell the auditor not to add them again.
+
 The project-local =find-skills= — disabled, see =skills-disabled.json= — checks
 the selected agent and project/global destination before installation. It
 preserves canonical paired roots and uses copies for Drive-backed destinations,

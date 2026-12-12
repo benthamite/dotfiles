@@ -8,7 +8,7 @@ description: Rename an Emacs package's files, features and API, with explicitly 
 Keep package, repository and runtime identities consistent across the requested
 rename. A review or plan stays read-only; a source rename does not by itself
 authorize publication, trust migration, source-checkout relocation or live
-package removal. Do not execute this workflow while auditing the skill.
+package removal.
 
 ## Establish the rename contract
 

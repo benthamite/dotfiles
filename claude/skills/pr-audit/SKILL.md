@@ -14,8 +14,7 @@ Do not invoke a branch-completion menu merely because another plugin exists.
 
 Parallelize independent checks when supported, after binding their common
 base/head and tested artifact. Subagents return evidence, not independent
-permission to mutate the branch. Reading or auditing this skill does not
-request a real PR audit or authorize account operations.
+permission to mutate the branch.
 
 Use `code-audit` for defect review not tied to PR readiness, `design-audit` for
 architecture, and `diagnose` for a specific tooling/workflow incident. A request

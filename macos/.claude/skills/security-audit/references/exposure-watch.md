@@ -143,7 +143,8 @@ no longer count as accepted; a protection is never dropped.
 
 ## Activating a surface
 
-Each surface is turned on by itself, after its predecessor has passed.
+Each surface is turned on by itself, through its own baseline review and its
+own silent week. Several surfaces may be in their silent week at once.
 
 1. Write its first output to a private scratch file (mode 0600, outside any
    repository and outside Drive): `python3 scripts/exposure-watch.py collect

@@ -86,3 +86,6 @@ docs/plans/2026-11-28-paper-acquisition-jobs.md
 # Vendor skills that Claude Code downloads, and its own trash.
 /claude/skills/synced/
 /claude/skills/.trash/
+
+# The exposure watch plan records machine-specific gaps; it lives in ~/repos/notes/mac-hardening/.
+/docs/plans/2026-12-12-exposure-watch.md

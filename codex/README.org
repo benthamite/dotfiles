@@ -1545,7 +1545,7 @@ only (its main checkout and linked worktrees, and commits made through
 =bin/commit-own=): a commit that adds, changes, moves or deletes an
 exposure-bearing path must say in its message, on a line of its own, what the
 change newly lets something reach (2026-12-12;
-=docs/plans/2026-12-12-exposure-watch.md=, "Net 2"):
+=~/repos/notes/mac-hardening/2026-12-12-exposure-watch.md= (private), "Net 2"):
 #+begin_example
 Exposure: none: <reason>
 Exposure: <what can now reach what>

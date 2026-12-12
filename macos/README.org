@@ -181,7 +181,7 @@ lists are not read; =lsof= without administrator rights shows only the user's
 own programs; a listener accepted once stays accepted after its program is
 uninstalled, until a review drops it. Not built yet: the daily job and its monitor, the commit-time
 =Exposure:= line, and the other surfaces of
-[[file:../docs/plans/2026-12-12-exposure-watch.md][the plan]]. Its tests,
+the plan (private, =~/repos/notes/mac-hardening/2026-12-12-exposure-watch.md=). Its tests,
 =tests/test_security_audit_exposure_watch.py=, use synthetic inputs only.
 
 The skill keeps a private standing profile of the owner's setup outside this

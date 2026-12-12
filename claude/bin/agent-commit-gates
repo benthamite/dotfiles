@@ -34,7 +34,7 @@ same record (an amend is judged against the amended commit's parent, as the
 documentation gate judges it), and commit-msg refuses a message with no such
 line or a malformed one.  The line is the committing agent's own statement:
 the gate checks that it is there and says something, never that it is true.
-Design: docs/plans/2026-12-12-exposure-watch.md, "Net 2".
+Design: ~/repos/notes/mac-hardening/2026-12-12-exposure-watch.md (private), "Net 2".
 """
 
 from __future__ import annotations

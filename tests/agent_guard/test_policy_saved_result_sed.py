@@ -183,7 +183,7 @@ class SavedResultSedTests(unittest.TestCase):
         self.assertIn("BLOCKED: `sed -n '/^a/,/^b/p'` reads a saved tool result", reason)
         self.assertIn("`tail -n +N FILE` prints from line N on. `sed -n 'N,Mp' FILE` stays allowed, with several ranges "
                       "joined by `;`.", reason)
-        self.assertTrue(reason.endswith(engine.NOTHING_RAN))
+        self.assertTrue(reason.endswith(engine.NOTHING_RAN + "\n\n" + engine.AFTER_DENIAL))
 
     def test_engine_stays_silent_on_a_line_print(self):
         """No decision at all: Claude Code's own checks still judge the command."""

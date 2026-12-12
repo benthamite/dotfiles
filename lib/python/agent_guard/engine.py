@@ -53,6 +53,9 @@ CHAINS = {
 
 FAILED = "Security hook failed; tool execution denied."
 NOTHING_RAN = "No part of this command ran; re-run the other steps on their own."
+# The last line of every denial, whichever policy made it: where the rules for
+# what to do next are written (do not rephrase the command to get past a guard).
+AFTER_DENIAL = 'Next: ~/repos/dotfiles/claude/context/gated-actions.md, "When a command is denied".'
 
 
 def policies_for(runtime: str, tool: str):
@@ -110,6 +113,7 @@ def decide(call: Call) -> Result:
         if _compound(call):
             # Agents took the other steps of a denied command for done (2026-12-06).
             reasons.append(NOTHING_RAN)
+        reasons.append(AFTER_DENIAL)
         return Result.deny("\n\n".join(reasons))
     if crash is not None:
         raise crash

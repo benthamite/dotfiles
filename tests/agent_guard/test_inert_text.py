@@ -141,6 +141,8 @@ class NothingRanTests(unittest.TestCase):
     """A denial of a compound command says that none of its parts ran."""
 
     NOTE = "No part of this command ran; re-run the other steps on their own."
+    # The line that ends every denial (engine.AFTER_DENIAL).
+    NEXT = 'Next: ~/repos/dotfiles/claude/context/gated-actions.md, "When a command is denied".'
 
     def reason(self, runtime, tool, tool_input):
         result = run_engine(runtime, {"tool_name": tool, "tool_input": tool_input, "cwd": str(ROOT)}, cwd=ROOT)
@@ -153,7 +155,7 @@ class NothingRanTests(unittest.TestCase):
                 with self.subTest(runtime=runtime, command=command):
                     reason = self.reason(runtime, tool, {"command": command})
                     self.assertEqual(reason.count(self.NOTE), 1)
-                    self.assertTrue(reason.endswith(self.NOTE))
+                    self.assertTrue(reason.endswith(self.NOTE + "\n\n" + self.NEXT))
 
     def test_one_note_for_several_denials(self):
         self.assertEqual(self.reason("claude", "Bash", {"command": "rm -rf x; cat .env"}).count(self.NOTE), 1)
@@ -165,6 +167,15 @@ class NothingRanTests(unittest.TestCase):
                 reason = self.reason("claude", "Bash", {"command": command})
                 self.assertIn("BLOCKED", reason)
                 self.assertNotIn(self.NOTE, reason)
+                self.assertTrue(reason.endswith("\n\n" + self.NEXT))
+                self.assertEqual(reason.count(self.NEXT), 1)
+
+    def test_every_tool_s_denial_ends_with_where_to_read_next(self):
+        for runtime, tool, tool_input in (("claude", "Read", {"file_path": "/x/.env"}),
+                                          ("claude", "Monitor", {"command": "cat /x/.env"}),
+                                          ("codex", "exec_command", {"cmd": "cat /x/.env"})):
+            with self.subTest(tool=tool):
+                self.assertTrue(self.reason(runtime, tool, tool_input).endswith("\n\n" + self.NEXT))
 
     def test_codex_programs(self):
         one = 'const r = await tools.exec_command({cmd: "cat /x/.env"}); text(r.output);'

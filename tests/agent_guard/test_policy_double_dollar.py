@@ -201,7 +201,7 @@ class DoubleDollarTests(unittest.TestCase):
         self.assertEqual(decision["permissionDecision"], "deny")
         self.assertIn("BLOCKED: the command text holds two dollar signs before `{` (line 2 of the command)",
                       decision["permissionDecisionReason"])
-        self.assertTrue(decision["permissionDecisionReason"].endswith(engine.NOTHING_RAN))
+        self.assertTrue(decision["permissionDecisionReason"].endswith(engine.NOTHING_RAN + "\n\n" + engine.AFTER_DENIAL))
 
     def test_engine_stays_silent_on_an_allowed_command(self):
         """No decision at all: Claude Code's own checks still judge the command."""

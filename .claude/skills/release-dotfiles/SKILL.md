@@ -553,7 +553,12 @@ they name differs from the one `.current-profile` names:
    land it (`bin/dotfiles-worktree finish`).
 3. Tell the user that Codex now skips those eight hooks until they are trusted
    again: Codex trusts a hook by its exact definition, so in a Codex session
-   they open `/hooks` and trust each changed entry.
+   they open `/hooks`, check each changed entry's command and trust it. That
+   trusts it in the current account's home only. Then, for every other Codex
+   home, copy the same trust with Codex's configuration API (`hooks/list`,
+   then `config/batchWrite` with `CODEX_HOME` set to that home; see
+   `codex/README.org` on hook trust), only for entries whose current hash
+   equals the one the user trusted.
 
 When the user has not moved to the new profile yet, say that this step is still
 due and why, so it is done after the move.

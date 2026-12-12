@@ -1182,6 +1182,48 @@ way back to the contents of one killed by accident."
             (should (equal (plist-get state :gc_cons_threshold) 800000))))
       (delete-directory dir t))))
 
+(ert-deftest simple-extras-test-server-state-records-heap ()
+  "Record the object counts a collection returned and the largest buffers."
+  (let ((simple-extras--server-state-heap nil))
+    (should-not (plist-member (simple-extras--server-state-heap) :conses))
+    (should (equal (simple-extras--server-state-note-heap
+                    '((conses 16 1200 30) (strings 32 400 5) (string-bytes 1 9000)
+                      (vector-slots 8 700 10) (intervals 56 50 2)))
+                   '((conses 16 1200 30) (strings 32 400 5) (string-bytes 1 9000)
+                     (vector-slots 8 700 10) (intervals 56 50 2))))
+    (with-temp-buffer
+      (rename-buffer "sx-heap-largest" t)
+      (insert (make-string (+ 1000 (apply #'max (mapcar #'buffer-size (buffer-list))))
+                           ?x))
+      (let* ((heap (simple-extras--server-state-heap))
+             (parsed (json-parse-string (json-serialize heap)
+                                        :object-type 'plist)))
+        (should (equal (plist-get heap :conses) 1200))
+        (should (equal (plist-get heap :string_bytes) 9000))
+        (should (eq (plist-get heap :symbols) :null))
+        (should (<= 0 (plist-get heap :counts_age) 2))
+        (should (equal (plist-get heap :buffers) (length (buffer-list))))
+        (should (equal (aref (plist-get heap :largest_buffers) 0)
+                       (vector (buffer-name) (buffer-size))))
+        (should (equal (plist-get parsed :vector_slots) 700))))))
+
+(ert-deftest simple-extras-test-server-state-mode-watches-collections ()
+  "The mode remembers what `garbage-collect' returns, only while it is on."
+  (let ((simple-extras--server-state-heap nil)
+        (simple-extras--server-state-timer nil)
+        (simple-extras-server-state-file
+         (expand-file-name "state.json" (make-temp-file "sx-state" t))))
+    (unwind-protect
+        (progn
+          (simple-extras-server-state-mode 1)
+          (funcall #'garbage-collect)
+          (should (assq 'conses (cdr simple-extras--server-state-heap))))
+      (simple-extras-server-state-mode -1)
+      (delete-directory (file-name-directory simple-extras-server-state-file) t))
+    (setq simple-extras--server-state-heap nil)
+    (funcall #'garbage-collect)
+    (should-not simple-extras--server-state-heap)))
+
 ;; `write-region' encodes a string with the current buffer's coding system,
 ;; and the timer runs in whatever buffer is current.
 (ert-deftest simple-extras-test-server-write-state-writes-utf-8-bytes ()

@@ -1285,6 +1285,10 @@ it can report why without a working server to ask.")
 (defvar simple-extras--server-state-timer nil
   "Timer of `simple-extras-server-state-mode'.")
 
+(defvar simple-extras--server-state-heap nil
+  "The latest object counts `garbage-collect' returned to Lisp, or nil.
+A cons (TIME . COUNTS), TIME as `float-time' returns it.")
+
 ;;;###autoload
 (define-minor-mode simple-extras-server-state-mode
   "Record the Emacs server's state in `simple-extras-server-state-file'.
@@ -1292,12 +1296,18 @@ Every `simple-extras-server-state-interval' seconds, write the time,
 this Emacs's process ID, the recursion and minibuffer depths, any
 active minibuffer prompt, the head of an active debugger backtrace and
 the garbage-collection counters `gcs-done' and `gc-elapsed' with
-`gc-cons-threshold'.  Timers run inside the debugger's and the minibuffer's recursive edits,
-which park server requests, so the file names what holds the server.  A
-file that stops being updated means Emacs is blocked in Lisp or a
-subprocess instead."
+`gc-cons-threshold', and the size of the heap: the live objects the
+latest collection requested from Lisp counted, and the buffers,
+processes and timers there are now.  Timers run inside the debugger's
+and the minibuffer's recursive edits, which park server requests, so
+the file names what holds the server.  A file that stops being updated
+means Emacs is blocked in Lisp or a subprocess instead."
   :global t
   :group 'simple-extras
+  (if simple-extras-server-state-mode
+      (advice-add 'garbage-collect :filter-return
+                  #'simple-extras--server-state-note-heap)
+    (advice-remove 'garbage-collect #'simple-extras--server-state-note-heap))
   (when simple-extras--server-state-timer
     (cancel-timer simple-extras--server-state-timer)
     (setq simple-extras--server-state-timer nil))
@@ -1339,7 +1349,53 @@ state exists to explain."
         :debugger (or (simple-extras--server-state-backtrace) :null)
         :gcs_done gcs-done
         :gc_elapsed gc-elapsed
-        :gc_cons_threshold gc-cons-threshold))
+        :gc_cons_threshold gc-cons-threshold
+        :heap (simple-extras--server-state-heap)))
+
+(defun simple-extras--server-state-note-heap (counts)
+  "Remember COUNTS, the value `garbage-collect' returned, and return it.
+Collections Emacs starts by itself return nothing to Lisp; the idle
+collections of `gcmh-mode' do, so the counts stay recent at no cost."
+  (when (consp counts)
+    (setq simple-extras--server-state-heap (cons (float-time) counts)))
+  counts)
+
+(defun simple-extras--server-state-heap ()
+  "Return the size of the heap as a plist for JSON serialization.
+The object counts are those of `simple-extras--server-state-heap', with
+their age in seconds as :counts_age; they are left out until a
+collection has reported them.  The rest is counted now."
+  (let ((sizes (mapcar (lambda (buffer) (cons (buffer-size buffer) buffer))
+                       (buffer-list))))
+    (append
+     (simple-extras--server-state-heap-counts)
+     (list :buffers (length sizes)
+           :buffer_bytes (apply #'+ (mapcar #'car sizes))
+           :largest_buffers (simple-extras--server-state-largest-buffers sizes)
+           :processes (length (process-list))
+           :timers (length timer-list)
+           :idle_timers (length timer-idle-list)))))
+
+(defun simple-extras--server-state-heap-counts ()
+  "Return the remembered object counts as a plist, or nil if there are none."
+  (when-let* ((heap simple-extras--server-state-heap))
+    (let ((used (lambda (type) (or (nth 2 (assq type (cdr heap))) :null))))
+      (list :counts_age (round (- (float-time) (car heap)))
+            :conses (funcall used 'conses)
+            :symbols (funcall used 'symbols)
+            :strings (funcall used 'strings)
+            :string_bytes (funcall used 'string-bytes)
+            :vector_slots (funcall used 'vector-slots)
+            :floats (funcall used 'floats)
+            :intervals (funcall used 'intervals)))))
+
+(defun simple-extras--server-state-largest-buffers (sizes)
+  "Return the three largest buffers in SIZES as a vector of [NAME SIZE].
+SIZES is a list of (SIZE . BUFFER)."
+  (vconcat
+   (mapcar (lambda (entry) (vector (buffer-name (cdr entry)) (car entry)))
+           (take 3 (sort (copy-sequence sizes)
+                         (lambda (a b) (> (car a) (car b))))))))
 
 (defun simple-extras--server-state-backtrace ()
   "Return the head of an active debugger backtrace, or nil.

@@ -401,6 +401,18 @@ class MainTest(unittest.TestCase):
         self.assertEqual(second["gc_count_delta"], 12)
         self.assertEqual(second["gc_seconds_delta"], 30.25)
 
+    def test_samples_carry_the_heap_the_state_file_reports(self):
+        heap = {"counts_age": 12, "conses": 14500000, "buffers": 905,
+                "buffer_bytes": 304897030,
+                "largest_buffers": [["*slack-event-log: X*", 97904845]]}
+        self.write_state(heap=heap)
+        self.run_with_answer(42)
+        self.write_state()
+        self.run_with_answer(42)
+        first, second = self.samples()
+        self.assertEqual(first["heap"], heap)
+        self.assertIsNone(second["heap"])
+
     def test_a_closed_emacs_still_records_the_machine(self):
         with mock.patch.object(watchdog, "emacs_running", lambda pid: False):
             self.run_with_answer(None)

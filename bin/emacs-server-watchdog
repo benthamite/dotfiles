@@ -138,7 +138,8 @@ def check_server(now: float) -> dict:
               "failure": outcome["failure"], "failure_detail": outcome["detail"],
               "socket": socket_status,
               "state_age_seconds": round(now - float(state.get("time", 0)), 1),
-              **gc_activity(state, watchdog.get("gc"))}
+              **gc_activity(state, watchdog.get("gc")),
+              "heap": state.get("heap")}
     if answered:
         result.update(sweep_report(sweep_timers(socket)))
     failures = 0 if answered else watchdog.get("failures", 0) + 1

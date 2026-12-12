@@ -234,7 +234,7 @@ through the Google APIs via `gdoc`, never by assuming one command covers both.
 Pick the account with `--account epoch`, `--account personal` or
 `--account baish` on `gmail.py` and `sheets.py`. Both default to `personal`, as `gdoc` does. The wrapper exchanges the refresh token for an access token and
 caches per-account at `/tmp/gworkspace-access-token-<account>.json`.
-`bin/gmail-maildir-sync --account <epoch|forethought>` (`--account` required) injects
+`bin/gmail-maildir-sync --account forethought` (`--account` required; the Epoch account was dropped on 2026-12-12) injects
 that account's address (`GMAIL_SYNC_EMAIL`) and refresh token before running the
 Python package used by mu4e; the package refuses (exit 4) when the credentials
 authenticate as a different address. Mail lands in `~/Mail/<account>/`.

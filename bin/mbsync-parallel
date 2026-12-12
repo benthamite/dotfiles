@@ -21,11 +21,11 @@ if [ "$1" == "include-gmail-all" ]; then
     include_gmail_all=true
 fi
 
-# Generate a list of mbsync channels, excluding epoch (handled by gmail-maildir-sync)
+# Generate a list of mbsync channels
 if [ "$include_gmail_all" = true ]; then
-    channels=$(grep '^Channel ' ~/.mbsyncrc | awk '{print $2}' | grep -v '^epoch-' | sort -u)
+    channels=$(grep '^Channel ' ~/.mbsyncrc | awk '{print $2}' | sort -u)
 else
-    channels=$(grep '^Channel ' ~/.mbsyncrc | awk '{print $2}' | grep -v '^epoch-' | grep -v -- '-all$' | sort -u)
+    channels=$(grep '^Channel ' ~/.mbsyncrc | awk '{print $2}' | grep -v -- '-all$' | sort -u)
 fi
 
 # Read the IMAP password once, from the personal 1Password Automation vault
@@ -40,19 +40,14 @@ trap 'rm -f "$MBSYNC_PASSFILE"' EXIT
 env -u MBSYNC_PASSFILE mbsync-passcmd > "$MBSYNC_PASSFILE"
 export MBSYNC_PASSFILE
 
-# Run gmail-maildir-sync for each Gmail-API account in background (no GPG
+# Run gmail-maildir-sync for the Gmail-API account in background (no GPG
 # needed), mbsync in foreground (mbsync needs GPG/pinentry which requires a TTY)
-gmail-maildir-sync --account epoch sync &
-EPOCH_PID=$!
 gmail-maildir-sync --account forethought sync &
 FORETHOUGHT_PID=$!
 
 echo "$channels" | parallel --will-cite sync_channel
 MBSYNC_STATUS=$?
 
-# Wait on each PID so every account's failure is seen, not just the last one.
-wait $EPOCH_PID
-EPOCH_STATUS=$?
 wait $FORETHOUGHT_PID
 FORETHOUGHT_STATUS=$?
 
@@ -73,12 +68,9 @@ report_synced() {
     fi
 }
 report_synced personal "$MBSYNC_STATUS"
-report_synced epoch "$EPOCH_STATUS"
 report_synced forethought "$FORETHOUGHT_STATUS"
 
-for status in "$EPOCH_STATUS" "$FORETHOUGHT_STATUS"; do
-    if [ "$status" -ne 0 ]; then
-        exit "$status"
-    fi
-done
+if [ "$FORETHOUGHT_STATUS" -ne 0 ]; then
+    exit "$FORETHOUGHT_STATUS"
+fi
 exit "$MBSYNC_STATUS"

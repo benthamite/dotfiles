@@ -27,13 +27,9 @@ forethought_automation() {
   op-automations @forethought cache read "op://Automation/$1/password" 2>/dev/null || true
 }
 
-op_read() {
-  op-automations cache read "$1" 2>/dev/null || true
-}
-
 # The account is the value of `--account`, which is required; it selects the
-# address and refresh token.  Each account has its own override variable, so an
-# ambient Epoch token can never be used under another account's selection.
+# address and refresh token.  The Epoch account was dropped on 2026-12-12, when
+# Pablo stopped syncing its mail.
 account=
 prev=
 for arg in "$@"; do
@@ -47,14 +43,6 @@ for arg in "$@"; do
 done
 
 case "$account" in
-  epoch)
-    # Epoch's Advanced Protection blocks outside apps, so this account keeps
-    # Epoch's own OAuth client (CLIENT_OP in claude/bin/_gworkspace_auth.py).
-    GOOGLE_WORKSPACE_CLIENT_ID="${GOOGLE_WORKSPACE_CLIENT_ID:-$(op_read 'op://Automations/Google Admin OAuth - Staff Data/client_id')}"
-    GOOGLE_WORKSPACE_CLIENT_SECRET="${GOOGLE_WORKSPACE_CLIENT_SECRET:-$(op_read 'op://Automations/Google Admin OAuth - Staff Data/client_secret')}"
-    GMAIL_SYNC_EMAIL="${EPOCH_EMAIL:-pablo@epoch.ai}"
-    GOOGLE_WORKSPACE_REFRESH_TOKEN="${GOOGLE_WORKSPACE_REFRESH_TOKEN:-$(op_read 'op://Automations/Google Workspace OAuth - Pablo Epoch/credential')}"
-    ;;
   forethought)
     # The OAuth client is Pablo's personal "Pablo Google tools" client, so it
     # stays in the personal vault; the refresh token is Forethought's.

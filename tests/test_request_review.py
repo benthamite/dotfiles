@@ -1103,6 +1103,141 @@ class CrossReviewRunTests(unittest.TestCase):
             self.cli("finish-review")
         self.assertEqual(self.state()["status"], "review-active")
 
+    # Shape of the real codex-cli 0.177.3 transcript of 2026-12-12: the
+    # instruction files changed while the review ran, so Codex wrote them
+    # again as a user-role message between two tool calls, labelled with its
+    # kind, and the turn carried on to its marked final answer.
+    def labelled(self, kinds, *texts):
+        self.append({"type": "response_item", "payload": {
+            "type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": text} for text in texts],
+            "internal_chat_message_metadata_passthrough": {
+                "turn_id": "fixture-turn", "content_item_kinds": list(kinds)}}})
+
+    def context_update(self):
+        self.labelled(["agents_md.instructions"], "# AGENTS.md instructions for /synthetic")
+        self.append({"type": "world_state", "payload": {
+            "full": False, "state": {"agents_md": {"text": "Synthetic instructions."}}}})
+
+    def tool_call(self, call):
+        self.append({"type": "response_item", "payload": {
+            "type": "custom_tool_call", "name": "exec", "call_id": call, "input": "fixture"}})
+        self.append({"type": "response_item", "payload": {
+            "type": "custom_tool_call_output", "call_id": call, "output": "fixture"}})
+        self.append({"type": "event_msg", "payload": {"type": "token_count", "info": None}})
+
+    def review_interrupted_by(self, interruption):
+        self.create_run()
+        self.cli("submit-review")
+        self.echo(self.prompt)
+        self.output("Reading the plan.", phase="commentary")
+        self.tool_call("call-1")
+        interruption()
+        self.tool_call("call-2")
+        self.output()
+        final = "One bounded finding.\n" + reviewer._review_marker(self.state())
+        self.append({"type": "event_msg", "payload": {
+            "type": "task_complete", "turn_id": "fixture-turn", "last_agent_message": final}})
+
+    def test_context_codex_writes_mid_turn_does_not_end_the_review_turn(self):
+        self.review_interrupted_by(self.context_update)
+        text = self.cli("finish-review")
+        self.assertIn("REVIEW OUTCOME: complete", text)
+        self.assertEqual(text.rstrip("\n").splitlines()[-1], reviewer._review_marker(self.state()))
+        self.assertEqual(self.state()["status"], "review-returned")
+        self.assertEqual(self.state()["return_evidence"]["kind"], "marker")
+        self.assertNotIn("via", self.state()["return_evidence"])
+        self.assertEqual(len(self.sent), 1)
+
+    def test_user_message_mid_turn_still_refuses_the_review_return(self):
+        context = "# AGENTS.md instructions for /synthetic"
+        variants = {
+            "later-prompt": lambda: self.labelled(["user.text"], "unrelated next task"),
+            "context-text-labelled-as-prompt": lambda: self.labelled(["user.text"], context),
+            "context-text-without-kinds": lambda: self.user(context),
+            "unrecognized-kind": lambda: self.labelled(["unknown.kind"], context),
+            "prompt-beside-context": lambda: self.labelled(
+                ["agents_md.instructions", "user.text"], context, "unrelated next task"),
+            "prompt-then-context": lambda: (self.labelled(["user.text"], "unrelated next task"),
+                                            self.context_update()),
+        }
+        for name, interruption in variants.items():
+            with self.subTest(variant=name):
+                self.setUp()
+                self.review_interrupted_by(interruption)
+                with self.assertRaisesRegex(SystemExit, "no terminal return"):
+                    self.cli("finish-review")
+                self.assertEqual(self.state()["status"], "review-active")
+
+    def test_continuation_tolerates_context_codex_writes_again(self):
+        # Before the limit, before "continue", and inside the resumed turn.
+        self.create_run()
+        self.cli("submit-review")
+        self.echo(self.prompt)
+        self.context_update()
+        self.usage_limited()
+        self.append({"type": "event_msg", "payload": {"type": "task_started", "turn_id": "fixture-resumed"}})
+        self.context_update()
+        self.resume()
+        self.context_update()
+        self.output("Commentary.", phase="commentary")
+        self.tool_call("call-1")
+        self.context_update()
+        self.output()
+        text = self.cli("finish-review")
+        self.assertIn("REVIEW OUTCOME: complete", text)
+        self.assertEqual(self.state()["return_evidence"]["via"], "usage-limit-continuation")
+
+    def test_continuation_still_refuses_user_text_between_the_turns(self):
+        context = "# AGENTS.md instructions for /synthetic"
+        variants = {
+            "labelled-prompt": lambda: self.labelled(["user.text"], "now do task X"),
+            "context-text-labelled-as-prompt": lambda: self.labelled(["user.text"], context),
+            "context-text-without-kinds": lambda: self.user(context),
+            "unrecognized-kind": lambda: self.labelled(["unknown.kind"], context),
+        }
+        for name, between in variants.items():
+            for place in ("before-the-limit", "before-continue", "after-the-return"):
+                with self.subTest(variant=name, place=place):
+                    self.setUp()
+                    self.create_run()
+                    self.cli("submit-review")
+                    self.echo(self.prompt)
+                    if place == "before-the-limit":
+                        between()
+                    self.usage_limited()
+                    if place == "before-continue":
+                        between()
+                    self.resume()
+                    self.output()
+                    if place == "after-the-return":
+                        between()
+                        self.output()
+                    with self.assertRaisesRegex(SystemExit, "no terminal return"):
+                        self.cli("finish-review")
+                    self.assertEqual(self.state()["status"], "review-active")
+
+    def test_only_labelled_context_is_user_role_bookkeeping(self):
+        def message(kinds, *texts):
+            payload = {"type": "message", "role": "user",
+                       "content": [{"type": "input_text", "text": text} for text in texts]}
+            if kinds is not None:
+                payload["internal_chat_message_metadata_passthrough"] = {"content_item_kinds": kinds}
+            return {"type": "response_item", "payload": payload}
+        for kinds in (["agents_md.instructions"], ["environments.environment_context"],
+                      ["agents_md.instructions", "environments.environment_context"]):
+            with self.subTest(kinds=kinds):
+                self.assertTrue(reviewer._turn_bookkeeping(message(kinds, *["Synthetic."] * len(kinds)), None))
+        for kinds in (None, [], ["user.text"], ["unknown.kind"], ["agents_md.instructions", "user.text"],
+                      ["agents_md.instructions", "agents_md.instructions"], [None]):
+            with self.subTest(kinds=kinds):
+                self.assertFalse(reviewer._turn_bookkeeping(message(kinds, "Synthetic."), None))
+        # The library's user-role kinds are the ones the startup preamble accepts.
+        self.assertEqual(reviewer.session.CODEX_USER_CONTEXT_KINDS,
+                         {"agents_md.instructions", "environments.environment_context"})
+        self.assertTrue(reviewer._codex_preamble(message(["agents_md.instructions"], "Synthetic."), self.actor))
+        self.assertFalse(reviewer._codex_preamble(message(["user.text"], "Synthetic."), self.actor))
+
     def test_claude_reviewer_has_no_continuation_path(self):
         self.actor["backend"] = "claude-code"
         self.create_run(**{"caller-backend": "codex"})

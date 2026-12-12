@@ -1123,7 +1123,13 @@ recognizer is taught it. As the one exception to the submitted-turn rule, a Code
 certified from that continuation turn and recorded as such; any later user turn
 still refuses. Between the two turns only bookkeeping may appear, including the
 harness's =configuration_update= (reasoning effort) and =additional_tools=
-records in their observed shapes.
+records in their observed shapes. The AGENTS.md and environment context that
+Codex writes again as a user-role message when it changes, at the start of a
+turn or inside one, is not a user turn (2026-12-12, after a review whose
+instruction files changed while it ran could not be certified): the session
+library recognizes it by the kinds Codex records for its parts, never by its
+text, so it neither ends the submitted turn nor breaks a continuation. Any
+other user-role message still does.
 Its watcher returns as soon as the reviewer awaits input and names the next command, because only =finish-review= or =reconcile-submission= advance the run. Closing the run-owned reviewer is a required numbered step
 before the report, through =agent-kill-session-buffer= in the reviewer's own
 buffer; cleanup protects active, reused and unowned sessions.

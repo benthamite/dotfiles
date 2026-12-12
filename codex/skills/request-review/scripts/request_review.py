@@ -625,19 +625,16 @@ def _codex_preamble(item, live):
     # codex-cli 0.167.0 adds the deferred tool namespace summary to the
     # startup developer message (core/src/context/world_state/tools.rs;
     # observed 2026-11-07). Harness-rendered names only: no user text.
-    allowed = {"user": {"agents_md.instructions", "environments.environment_context"},
+    # The user-role kinds, and the test of a message's recorded kinds, are the
+    # session library's: it applies the same recognition to context Codex
+    # writes after the prompt, so the two cannot drift apart.
+    allowed = {"user": session.CODEX_USER_CONTEXT_KINDS,
                "developer": {"model.base_instructions", "generic.developer_instructions", "host_skills.instructions",
                              "permissions.instructions", "collaboration_mode.instructions",
                              "tools.deferred_namespaces",
                              "multi_agent.role_instructions", "multi_agent.mode_instructions"}}
-    content = payload.get("content")
-    metadata = payload.get("internal_chat_message_metadata_passthrough")
-    kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
-    return (payload.get("role") in allowed and isinstance(content, list) and bool(content)
-            and isinstance(kinds, list) and len(kinds) == len(content)
-            and all(isinstance(part, dict) and part.get("type") == "input_text"
-                    and isinstance(part.get("text"), str) and isinstance(kind, str)
-                    and kind in allowed[payload["role"]] for part, kind in zip(content, kinds)))
+    role = payload.get("role")
+    return role in allowed and session.codex_context_message(payload, allowed[role])
 
 
 # Codex ends a turn refused for the account's usage limit with a task_complete
@@ -654,6 +651,12 @@ def _turn_bookkeeping(item, user_text):
 
     USER_TEXT is the turn's own user message: Codex echoes it as an
     item_completed UserMessage, and older versions as an event_msg user_message.
+    A user-role message is bookkeeping only when Codex recorded it as context
+    it wrote itself (its instruction files or environment description, which
+    it writes again when they change, at the start of a turn or inside one:
+    observed before the "continue" of a turn that followed a usage limit,
+    codex-cli 0.167.2, 2026-11-13); the session library recognizes it by its
+    recorded kinds, never by its text.
     """
     payload = item.get("payload")
     if not isinstance(payload, dict):
@@ -661,8 +664,11 @@ def _turn_bookkeeping(item, user_text):
     if item.get("type") in {"world_state", "turn_context"}:
         return True
     if item.get("type") == "response_item":
-        return (payload.get("type") == "message" and payload.get("role") == "developer"
-                or _tool_declarations(payload) or _configuration_update(payload))
+        if payload.get("type") == "message":
+            return (payload.get("role") == "developer"
+                    or (payload.get("role") == "user"
+                        and session.codex_context_message(payload, session.CODEX_USER_CONTEXT_KINDS)))
+        return _tool_declarations(payload) or _configuration_update(payload)
     if item.get("type") != "event_msg":
         return False
     kind = payload.get("type")

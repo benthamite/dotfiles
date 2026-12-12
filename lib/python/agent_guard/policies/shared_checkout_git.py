@@ -13,6 +13,10 @@ repository whose top level is under ~/repos and not under ~/repos/.worktrees
 counts: a linked worktree there belongs to one session, and scratch and
 temporary repositories are nobody else's.
 
+One form is refused in every repository: `git commit --no-verify` (`-n`),
+which skips the commit gates (claude/bin/agent-commit-gates, run by the global
+hooks in claude/git-hooks) and the repository's own hooks (2026-12-12).
+
 This is a guard against a habit, not against evasion. Scripts, git aliases, and
 a directory or a command that cannot be read are allowed.
 """
@@ -46,6 +50,10 @@ ADVICE = ("Other sessions may have uncommitted work in this checkout. Name what 
           "`git diff -- PATH > FILE` in your scratch folder\n"
           "`git add PATH...` and `git stash list|show` are allowed.")
 
+NO_VERIFY = ("BLOCKED: `git commit --no-verify` (`-n`) skips the commit gates and the repository's own hooks.\n\n"
+             "Commit without it and fix what the gate reports. If the gate itself is wrong, do not bypass it: stop and "
+             "report its output to Pablo.")
+
 
 def _short_options(word: str, values: str) -> tuple[str, bool]:
     """The letters of a short-option cluster up to one in VALUES, which takes
@@ -75,6 +83,49 @@ def _commit_all(arguments: list[str]) -> str:
                 i += 1
         i += 1
     return found
+
+
+def _commit_skips_hooks(arguments: list[str]) -> bool:
+    """Whether `git commit ARGUMENTS` asks git not to run the commit hooks.
+
+    Only an option counts: the value of -m (or of any option in
+    _COMMIT_VALUES) is skipped, so a message that mentions -n is not one, and
+    in a cluster the letters after m, F, C, c or t are that option's value
+    (`-nm x` skips the hooks; `-mn` is the message "n"). Git also accepts a
+    shortened long option (`--no-verif`); the last of --verify and
+    --no-verify wins.
+    """
+    found, i = False, 0
+    while i < len(arguments) and arguments[i] != "--":
+        word = arguments[i]
+        if word in ("--dry-run", "--help", "-h"):
+            return False
+        if word.startswith("--no-v") and "--no-verify".startswith(word):
+            found = True
+        elif word == "--verify":
+            found = False
+        elif word in _COMMIT_VALUES:
+            i += 1
+        elif word.startswith("-") and not word.startswith("--"):
+            letters, takes_next = _short_options(word, "mFCctSu")
+            if "n" in letters:
+                found = True
+            if takes_next and word[-1] not in "Su":
+                i += 1
+        i += 1
+    return found
+
+
+def _verb_index(words: list[str]) -> int:
+    """Where git's subcommand is in WORDS (the words after `git`), past git's
+    own options such as `-C DIR` and `-c NAME=VALUE`."""
+    i = 0
+    while i < len(words) and words[i].startswith("-"):
+        option, equals, _ = words[i].partition("=")
+        if option in _GIT_VALUES and not equals:
+            i += 1
+        i += 1
+    return i
 
 
 def _whole_tree(pathspec: str, directory: str, top: str) -> bool:
@@ -132,6 +183,7 @@ class _Walk:
     def __init__(self, env: dict, home: str):
         self.env, self.home = env, home
         self.found: list[tuple[str, str]] = []    # (command, top level)
+        self.skips_hooks = False                  # a `git commit --no-verify`, in any repository
 
     def run(self, command: str, directory: str | None, depth: int = 0) -> None:
         if not _PREFILTER.search(command) or depth > _HIDDEN_DEPTH:
@@ -171,8 +223,12 @@ class _Walk:
                     scopes[-1] = (scopes[-1][0], there)
                     if first == directory:
                         first = there
-                elif os.path.basename(words[0]) == "git" and here is not None:
-                    self.git(words[1:], here, assigned, scanner, raw)
+                elif os.path.basename(words[0]) == "git":
+                    verb = _verb_index(words[1:]) + 1
+                    if words[verb:verb + 1] == ["commit"] and _commit_skips_hooks(words[verb + 1:]):
+                        self.skips_hooks = True    # whatever the directory, even one that cannot be read
+                    if here is not None:
+                        self.git(words[1:], here, assigned, scanner, raw)
         # Hidden code runs where the command has gone by then; its first `cd`
         # is the best guess for `cd REPO && sh -c '…'`.
         for code in codes:
@@ -266,9 +322,14 @@ def decide(call: Call) -> Result:
         return Result.allow()
     home = _home(call)
     found: list[tuple[str, str]] = []
+    skips_hooks = False
     for command, workdir in _shell_contexts(call):
-        found += findings(command, resolve(workdir, None, home) if workdir else None, call.env, home)
-    if not found:
-        return Result.allow()
-    forms = "; ".join(f"`{form}` in {top}" for form, top in dict.fromkeys(found))
-    return Result.deny(f"BLOCKED: {forms} acts on every session's uncommitted changes.\n\n{ADVICE}")
+        walk = _Walk(call.env, home)
+        walk.run(command, resolve(workdir, None, home) if workdir else None)
+        found += walk.found
+        skips_hooks = skips_hooks or walk.skips_hooks
+    reasons = [NO_VERIFY] if skips_hooks else []
+    if found:
+        forms = "; ".join(f"`{form}` in {top}" for form, top in dict.fromkeys(found))
+        reasons.append(f"BLOCKED: {forms} acts on every session's uncommitted changes.\n\n{ADVICE}")
+    return Result.deny("\n\n".join(reasons)) if reasons else Result.allow()

@@ -70,5 +70,23 @@ class MonitorTests(AuditCase):
         self.assertEqual(decision(self, "claude", "Monitor", {"ws": {"url": "wss://example.com/x"}, "description": "d"}), {})
 
 
+class NoVerifyTests(AuditCase):
+    """`git commit --no-verify` skips the commit gates, in any repository."""
+
+    def test_commit_that_skips_the_hooks(self):
+        self.check(r"skips the commit gates", cwd="/",
+            allowed=["git commit -m x", "git commit -m 'explain -n and --no-verify'", 'git commit -m "x -n y" a.py',
+                     "git commit -m -n", "git commit -mn", "git commit --message --no-verify", "git commit -F -n",
+                     "git commit --no-verify --dry-run", "git commit --no-verify --verify -m x", "git commit -m x -- -n",
+                     # -n means something else to other subcommands, and other programs.
+                     "git log -n 5", "git log --grep commit -n 5", "git add -n a.py", "git show -n 1 commit",
+                     "git push --no-verify --dry-run", "echo git commit --no-verify", "grep -n 'git commit -n' notes.txt"],
+            denied=["git commit --no-verify -m x", "git commit -n -m x", "git commit -nm x", "git commit -m x -n",
+                    "git commit -qn -m x", "git commit --no-verif -m x", "git commit --amend --no-edit -n",
+                    "git -C /private/tmp commit -n -m x", "git -c user.name=x commit --no-verify -m x",
+                    "cd /private/tmp && git commit -m 'x' --no-verify", "true; git commit -n -m x 2>&1 | tail -3",
+                    "sh -c 'git commit -n -m x'"])
+
+
 if __name__ == "__main__":
     unittest.main()

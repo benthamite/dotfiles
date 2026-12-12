@@ -5,7 +5,6 @@ prefix_rule(pattern=["git", "commit", "-m"], decision="allow")
 prefix_rule(pattern=["emacs", "-Q", "--batch"], decision="allow")
 prefix_rule(pattern=["emacs", "--batch"], decision="allow")
 prefix_rule(pattern=["git", "push"], decision="allow")
-prefix_rule(pattern=["git", "restore", "--source=HEAD", "--worktree"], decision="allow")
 prefix_rule(pattern=["emacsclient", "--eval"], decision="allow")
 prefix_rule(pattern=["paper-fetch"], decision="allow")
 # Idea Swipe deploy (Pablo, 6 Nov 2026; one Worker since 2 Dec 2026); pairs the Claude allow rule in

@@ -170,8 +170,8 @@ _RULES = (
      "git reset --hard detected", "This discards uncommitted changes irreversibly, other sessions' included. " + _KEEP_WORK),
     (ere(r"\bgit\s+clean\s+.*-[a-zA-Z]*f"),
      "git clean -f detected", "This permanently deletes untracked files. Review 'git clean -n' first."),
-    (ere(r"\bgit\s+checkout\s+--\s+\."),
-     "git checkout -- . detected", "This discards all unstaged changes, other sessions' included. " + _KEEP_WORK),
+    # Label from _whole_tree_discard: `git checkout -- .`, `git restore .` and the like.
+    (None, None, "This discards all unstaged changes, other sessions' included. " + _KEEP_WORK),
     (ere(r"\bgit\s+branch\s+-D\b"),
      "git branch -D detected", "Force-deleting a branch can lose unmerged work. Use -d for safe delete."),
     (ere(r"\bgh\s+api\s+.*repos/.*visibility|gh\s+repo\s+edit\s+.*--visibility"),
@@ -205,6 +205,38 @@ def _unleased_force_push(scan: str) -> bool:
     return False
 
 
+# `git checkout` or `git restore`, after any `-C DIR` or `-c NAME=VALUE`, and
+# the rest of that invocation (up to the next |, ; or &).
+_DISCARD = re.compile(r"\bgit(?:\s+-[Cc]\s*\S+)*\s+(checkout|restore)\b([^|;&]*)")
+# Pathspecs that name every file: the current directory or the top of the tree.
+_WHOLE_TREE = (".", "./", ":/")
+
+
+def _whole_tree_discard(scan: str) -> str:
+    """The form, such as `git restore .`, of a checkout or restore in SCAN
+    that overwrites every changed file of the working tree; "" if none.
+
+    Only the whole-tree pathspecs count: `git restore PATH` and
+    `git checkout -- PATH` are path-specific and stay allowed. So does
+    `git restore --staged .` without --worktree, which only unstages.
+    """
+    for line in lines(scan, echo=True):
+        for match in _DISCARD.finditer(line):
+            verb = match.group(1)
+            words = [word.strip("()") for word in match.group(2).split()]    # `(git checkout .)`
+            target = next((word for word in words if word in _WHOLE_TREE), "")
+            if not target:
+                continue
+            if verb == "restore":
+                short = "".join(word[1:] for word in words if re.fullmatch(r"-[A-Za-z]+", word))
+                staged = "--staged" in words or "S" in short
+                worktree = "--worktree" in words or "W" in short
+                if staged and not worktree:
+                    continue
+            return f"git {verb} {'-- ' if '--' in words else ''}{target}"
+    return ""
+
+
 def _matches(index: int, pattern, scan: str) -> bool:
     if index == 1:
         return _unleased_force_push(scan)
@@ -221,7 +253,12 @@ def destructive_reason(command: str) -> str:
     # with `cat > FILE` stays: the same command may run it.
     scan = mask_quoted(mask_inert_text(command, "handoff")) or command
     for index, (pattern, label, suggestion) in enumerate(_RULES):
-        if _matches(index, pattern, scan):
+        if label is None:    # the whole-tree discard rule names the form it found
+            form = _whole_tree_discard(scan)
+            found, label = bool(form), f"{form} detected"
+        else:
+            found = _matches(index, pattern, scan)
+        if found:
             return (f"BLOCKED: {label}.\n\n{suggestion}\n\n"
                     "If you are certain this is the right action, ask the user to run it manually with `!`.")
     return ""

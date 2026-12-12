@@ -88,6 +88,23 @@ class NoVerifyTests(AuditCase):
                     "sh -c 'git commit -n -m x'"])
 
 
+class WholeTreeDiscardTests(AuditCase):
+    """`git restore .` and `git checkout .` discard every session's edits, as `git checkout -- .` does."""
+
+    def test_whole_tree_restore_and_checkout(self):
+        self.check(r"git (restore|checkout) (-- )?(\.|\./|:/) detected", cwd="/",
+            allowed=["git restore a.py", "git restore --source=HEAD --worktree -- a.py", "git restore --staged .",
+                     "git restore -S :/", "git restore ./a.py", "git restore .gitignore", "git checkout -- a.py",
+                     "git checkout -- .gitignore", "git checkout HEAD -- docs/a.md", "git checkout main",
+                     "git checkout -b fix", "git checkout ./a.py", "git diff -- .", "git status .",
+                     "git commit -m 'never run git restore .'"],
+            denied=["git restore .", "git restore :/", "git restore ./", "git restore --worktree .", "git restore -W .",
+                    "git restore --source=HEAD --worktree .", "git restore --source=HEAD --staged --worktree .",
+                    "git restore -SW .", "git restore -s HEAD~1 -- .", "git checkout .", "git checkout HEAD -- .",
+                    "git checkout -- .", "git checkout -f :/", "git -C /private/tmp restore .", "(git checkout .)",
+                    "git add a.py && git restore . 2>&1 | tail -2"])
+
+
 class NestedCodexCommandTests(AuditCase):
     """Found while testing the rule below: a Codex functions.exec program quotes
     its commands, so the destructive rules, which blank quoted text, saw none."""

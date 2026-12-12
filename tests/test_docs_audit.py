@@ -1630,10 +1630,13 @@ class DocsAuditInventoryTests(DocsAuditTestCase):
         )
         self.assertEqual(rendered, self.module.render_skill_inventory(list(reversed(rows))))
 
-    def test_inventory_omits_archived_skills_and_uses_first_person(self):
+    def test_inventory_omits_archived_skills_and_names_no_owner(self):
         row = self.module.SkillInventoryRow(
             name="personalize",
-            description="Draft text Pablo will publish as himself. Use his private voice samples and Pablo's notes.",
+            description=(
+                "Draft text Pablo will publish as himself. Use his private voice samples and Pablo's notes. "
+                "Pablo's reviews count when Pablo asks, with Pablo, while Pablo sleeps."
+            ),
             scope="Global", tools=("Codex",),
             paths=("codex/skills/personalize/SKILL.md",),
         )
@@ -1642,7 +1645,12 @@ class DocsAuditInventoryTests(DocsAuditTestCase):
             tools=("Codex",), paths=("archive/codex/skills/old/SKILL.md",),
         )
         rendered = self.module.render_skill_inventory([row, archived])
-        self.assertIn("Draft text I will publish as myself. Use my private voice samples and my notes.", rendered)
+        self.assertIn(
+            "Draft text the user will publish as himself. Use his private voice samples and the user's notes. "
+            "The user's reviews count when the user asks, with the user, while the user sleeps.",
+            rendered,
+        )
+        self.assertNotIn("Pablo", rendered)
         self.assertNotIn("Archived description.", rendered)
         self.assertNotIn("archive/", rendered)
         self.assertNotIn("\n* ", rendered)

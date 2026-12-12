@@ -620,6 +620,23 @@ def _org_code(value: str) -> str:
     return f"={value}=" if "=" not in value else value
 
 
+def _impersonal_description(description: str) -> str:
+    """Return DESCRIPTION with the owner's name replaced by "the user".
+
+    Skill descriptions address the agent and name the owner; the public
+    inventory does not. A noun phrase is substituted rather than a pronoun
+    because it needs no change to the verbs or pronouns around it: "I" for the
+    name once produced "when I asks" and "with I"."""
+    def replace(match: re.Match[str]) -> str:
+        start = match.start()
+        sentence_start = start == 0 or description[:start].rstrip().endswith(
+            (".", "!", "?")
+        )
+        return ("The user" if sentence_start else "the user") + (match.group(1) or "")
+
+    return re.sub(r"\bPablo('s)?", replace, description)
+
+
 def render_skill_inventory(
     rows: list[SkillInventoryRow],
     relative: str = "agents/skill-inventory.org",
@@ -664,10 +681,7 @@ def render_skill_inventory(
                 target = posixpath.relpath(path, posixpath.dirname(relative) or ".")
                 link_label = f"{label}: {path}" if len(paths) > 1 else label
                 links.append(f"[[file:{target}][{link_label}]]")
-        description = row.description.replace("Pablo's", "my")
-        if "Pablo" in description:
-            description = description.replace("Pablo", "I").replace("himself", "myself")
-            description = description.replace("his private voice samples", "my private voice samples")
+        description = _impersonal_description(row.description)
         lines.append(f"- {_org_code(row.name)} [{' | '.join(links)}]: {description}")
     if disabled_present:
         target = posixpath.relpath(

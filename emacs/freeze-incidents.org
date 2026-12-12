@@ -229,6 +229,24 @@ the "Already tried" list in place.
   =/Volumes/AgentScratch=, not AgentScratch's own contents or =~/.local=.
 - Host: load average 380-515, 73 processes under one agent session. Not
   the cause of the pauses (see Already tried).
+- After the restart at about 13:10 (pid 19788, running the binary on
+  disk): 0.28 s per collection over the first two; emacs-slack =b928d97=
+  passed its live check and is pushed. Still to see: locked nights
+  without a stall.
+- Backblaze exclusions settled in one list (Pablo, 12 Dec): the survey of
+  Backblaze's own file list found 9.8 M files; the approved rules
+  (=macos/backblaze-exclusions.txt=, installed by =bin/backblaze-exclusions
+  apply=, dotfiles =912e2203a=) leave out 7.1 M of them (844 of 5,477 GB):
+  Python and JavaScript dependencies, caches, build output, reinstallable
+  programs, and six bulk folders he chose to drop (=~/Trajectory/reasoning-tasks=,
+  =~/.local/state/tangodb-recovery=, TangoDB's corpus folders,
+  =~/.drive-nosync=, =~/source=, =~/.local/share/protean-replay=).
+  =/Volumes/AgentScratch= is not backed up: Backblaze knows the volume but
+  only =/= is selected. The hourly =mac-backup-health= job reports when the
+  installed rules are missing or differ (launchd =b293f42=). Not yet seen:
+  a Backblaze scan that honours the rules (compare the file count of the
+  next =*_root_filelist.dat=), the job's first run with the new check, and
+  whether =bzserv='s 29 GB falls. This replaces the 14 Dec re-measure.
 
 ** 2026-12-07 15:54 → 16:03: idle =ns_select= stopped servicing timers and the server with the screen locked and the display on (investigation, no change)
 
@@ -297,8 +315,7 @@ the "Already tried" list in place.
   reinstall reset the exclusions, so the owner re-added ~/repos/.worktrees
   (checked in bzinfo.xml). TangoDB source-search now answers from an index
   (no 1.8 GB scan per query). Global agent cap deferred by the owner.
-- TODO re-measure on 14 Dec: bzfileids.dat size, bztransmit footprint, swap;
-  record here whether the index stays small.
+- Re-measured 12 Dec instead (see that entry): bzfileids.dat 1.5 GB.
 
 ** 2026-12-06 08:19 → 08:21: LanguageTool responses nested to the Lisp depth limit; 19 timers stranded until 21:53 (fixed: flycheck-languagetool =11647fc=, agent =1ec29a1=; workaround: dotfiles =2df857ba8=)
 

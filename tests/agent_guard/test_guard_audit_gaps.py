@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -227,6 +228,36 @@ class GithubWriteTests(AuditCase):
             allowed=[heredoc(text), heredoc(text, "cd /private/tmp && ")],
             denied=[heredoc(text) + f"\ngit -C {self.foreign} push origin main",
                     f"bash <<'E'\ncd {self.foreign} && git push origin main 2>&1 | tail -4\nE"])
+
+
+class EmacsTreeTraversalTests(AuditCase):
+    """A `find` list is counted after its -iname and -mtime tests, as after -name."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = os.path.realpath(cls.tmp.name)
+        os.makedirs(f"{cls.root}/docs/x")
+        old = time.time() - 30 * 86400
+        for index in range(600):    # over the policy's limit of 500 names
+            for path in (f"{cls.root}/s{index}.jsonl", f"{cls.root}/docs/x/note{index}.md"):
+                Path(path).touch()
+                os.utime(path, (old, old))
+        for name in ("new1.jsonl", "new2.jsonl", "docs/x/Toolkit-a.md", "docs/x/my_TOOLKIT.md"):
+            Path(cls.root, name).touch()
+        cls.env = dict(os.environ, INSIDE_EMACS="1")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_find_narrowed_by_iname_or_mtime(self):
+        self.check(r"file names on command lines from a shell inside Emacs", cwd=self.root, env=self.env,
+            allowed=["find . -name '*.jsonl' -mtime -3 | xargs ls", "find docs/x -iname '*toolkit*' | xargs wc",
+                     "find . -iname '*.JSONL' -mtime -3 | xargs ls -la"],
+            denied=["find . -name '*.jsonl' | xargs ls", "find . -name '*.jsonl' -mtime +3 | xargs ls",
+                    "find . -name '*.jsonl' -mtime -60 | xargs ls", "find docs/x -iname '*NOTE*' | xargs wc",
+                    "find docs/x | xargs wc", "find . -iname '*toolkit*' -o -name '*.jsonl' | xargs wc"])
 
 
 if __name__ == "__main__":

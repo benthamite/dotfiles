@@ -21,8 +21,8 @@ list has more than MAX_FILES entries:
   `rg --files`;
 - `for VAR in $(PRODUCER)` with the same producers.
 Lists are counted at check time (a file's lines, `git ls-files`'s output, a
-directory walk that stops at MAX_FILES + 1), after one `find -name` and
-any `head -N`. A list the guard cannot resolve
+directory walk that stops at MAX_FILES + 1), after one `find -name` or
+`-iname`, a `-mtime -N` beside it, and any `head -N`. A list the guard cannot resolve
 statically is allowed: this catches accidents, not evasion. A single search
 process over a directory (`rg PATTERN DIR`) is left to search_root.
 """
@@ -33,6 +33,7 @@ import fnmatch
 import os
 import re
 import subprocess
+import time
 
 from ..codex_payload import _extract_substitutions, _split_segments, _tokenize
 from ..core import Call, Result
@@ -69,15 +70,36 @@ def _count_lines(path: str, cap: int) -> int:
     return count
 
 
-def _walk_count(root: str, cap: int, pattern: str | None = None) -> int:
-    """Files under ROOT, counted up to CAP + 1; with PATTERN, only names that
-    match it. A tree of more than MAX_VISITED files counts as over the cap."""
+def _modified_since(path: str, cutoff: float) -> bool:
+    try:
+        return os.lstat(path).st_mtime >= cutoff
+    except OSError:
+        return True    # unreadable: count it
+
+
+def _walk_count(root: str, cap: int, name_filter: tuple[str, bool, int | None] | None = None) -> int:
+    """Files under ROOT, counted up to CAP + 1; with NAME_FILTER (see
+    _name_filter), only the names `find` would print. A tree of more than
+    MAX_VISITED files counts as over the cap."""
     count = visited = 0
-    for _dirpath, dirnames, filenames in os.walk(root):
+    pattern, ignore_case, days = name_filter or (None, False, None)
+    # `find -mtime -N` rounds ages up to whole days; a day's margin keeps this
+    # count from ever being lower than find's.
+    cutoff = None if days is None else time.time() - (days + 1) * 86400
+    for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d != ".git"]
         visited += len(filenames)
-        names = filenames + dirnames if pattern else filenames
-        count += len(fnmatch.filter(names, pattern)) if pattern else len(filenames)
+        if pattern is None:
+            count += len(filenames)
+        else:
+            names = filenames + dirnames
+            if ignore_case:
+                matched = [name for name in names if fnmatch.fnmatchcase(name.lower(), pattern.lower())]
+            else:
+                matched = fnmatch.filter(names, pattern)
+            if cutoff is not None:
+                matched = [name for name in matched if _modified_since(os.path.join(dirpath, name), cutoff)]
+            count += len(matched)
         if count > cap:
             break
         if visited > MAX_VISITED:
@@ -96,15 +118,23 @@ def _plain_find(args: list[str]) -> bool:
     return all(a in _FIND_PLAIN or re.fullmatch(r"-[0-9]+[A-Za-z]?", a) or not a.startswith("-") for a in args)
 
 
-def _name_filter(args: list[str]) -> str | None:
-    """The pattern of a plain `find` with one `-name`, which no -print precedes."""
-    if (not _plain_find(args) or args.count("-name") != 1
-            or any(a in _FIND_LOGIC or a in _FIND_PLAIN - _FIND_TESTS for a in args)):
+def _name_filter(args: list[str]) -> tuple[str, bool, int | None] | None:
+    """(pattern, ignore case, days) for a plain `find` with one `-name` or
+    `-iname`, which no -print precedes. DAYS is N when the find also has one
+    `-mtime -N` (modified in the last N days), else None; any other -mtime
+    form is not read, so the count is then by name alone."""
+    names = [a for a in args if a in ("-name", "-iname")]
+    if (not _plain_find(args) or len(names) != 1
+            or any(a in _FIND_LOGIC or (a in _FIND_PLAIN - _FIND_TESTS and a != "-iname") for a in args)):
         return None
-    position = args.index("-name") + 1
+    position = args.index(names[0]) + 1
     if "-print" in args[:position] or position >= len(args) or "$" in args[position] or "__CODEX_SUB_" in args[position]:
         return None
-    return args[position]
+    days = None
+    if args.count("-mtime") == 1 and args[-1] != "-mtime":
+        value = args[args.index("-mtime") + 1]
+        days = int(value[1:]) if re.fullmatch(r"-[0-9]{1,4}", value) else None
+    return args[position], names[0] == "-iname", days
 
 
 def _head_limit(words: list[str]) -> int | None:
@@ -202,13 +232,13 @@ def _producer_count(words: list[str], cwd: str | None, home: str, narrow: bool =
             operands = [a for a in args if not a.startswith("-")]
             roots = operands[1:] if tool in ("fd", "fdfind") else operands    # fd PATTERN PATH...
         roots = roots or ["."]
-        pattern = _name_filter(args) if narrow and tool in ("find", "gfind", "bfs") else None
+        name_filter = _name_filter(args) if narrow and tool in ("find", "gfind", "bfs") else None
         total = 0
         for root in roots:
             path = resolve(root, cwd, home)
             if not path or not os.path.isdir(path):
                 return None
-            total += _walk_count(path, MAX_FILES, pattern)
+            total += _walk_count(path, MAX_FILES, name_filter)
         return total, f"`{tool}` over {', '.join(roots)}"
     return None
 

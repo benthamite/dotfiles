@@ -28,6 +28,13 @@ the "Already tried" list in place.
 
 * Already tried (do not re-propose without new evidence)
 
+- A cap on agent-launched parallel jobs: rejected by Pablo on 2026-12-12
+  (proposed 10-19, deferred 12-07). The machine exists to run many jobs
+  at once, so Emacs has to stay fast under that load; do not propose
+  limiting the jobs. On 12-12, at a load average of 450, Emacs still got
+  a full core (a Lisp loop took 2.66 s of wall time for 2.64 s of CPU)
+  and the collection pause was the same at low and high load.
+
 - Restarting Google Drive (2026-10-07): footprint fell from 23 GB to 0.4 GB,
   but was back at 15 GB within about an hour and at ~23 GB by 10-09. A restart
   is not a fix: the memory refills within ~20 min of every start (see the
@@ -104,11 +111,34 @@ the "Already tried" list in place.
   lever (1% of mirrored items).
 - Backblaze: start a new backup to drop the 5.5 GB index. Pablo's decision,
   pending since 2026-10-07.
-- No limit on agent-launched parallel jobs (2026-10-19): 10-17, 10-18 and
-  10-19 outages all coincided with agent sessions running 9+ worker pools
-  over full swap. Proposed: one global rule capping worker concurrency and
-  checking swap before starting a pool; pending Pablo's decision. Recurred
-  2026-10-28 with 72 =claude= processes over full swap.
+- Garbage-collection pauses grow with Emacs's own heap (2026-12-12 entry):
+  what grows over an uptime is not yet identified. The watchdog samples
+  now carry a =heap= object (=8e023fc98=); read it after a few days of
+  uptime before proposing a remedy. Its object counts depend on the idle
+  collections of =gcmh-mode= passing through the advice on
+  =garbage-collect=, which was not confirmed before Emacs stalled.
+- Emacs must be restarted to run build 31.1-427, which carries the fix
+  for the locked-screen stall (2026-12-12 entry), and to load the Slack
+  event-log cap (emacs-slack =b928d97=, not pushed; the live reload is
+  refused because a Slack class changed layout). The restart ends every
+  agent session Emacs hosts, so it is Pablo's to do. Then watch a few
+  locked nights for the =fd_handler + 228= signature.
+- Failed asynchronous connections are never reported to their request
+  (2026-12-12): 275 =api.github.com= processes from ghub's GraphQL calls
+  sat in status =failed= with their buffers after three days; their
+  sentinel (=url-http-async-sentinel=) ran only when the process was
+  deleted. The defect is below Lisp (the sentinel of a failed =:nowait=
+  TLS connection is not called); not reported upstream, no workaround
+  added.
+- org-linear allocated about 120 MB in one 60 s profile (state rewrites
+  of 1 and 2.5 MB files, =file-truename= on each scanned file), but its
+  syncs come in bursts, so its share of allocation over an hour is
+  unmeasured. Measure with a longer memory profile before changing it.
+- The incremental collector is not an option yet (2026-12-12): it exists
+  only on =feature/igc3=, an Emacs 32 development branch, with no
+  packaged macOS build; its maintainers were still debating its
+  readiness on 2026-12-12, and reported peak memory was 3-6 times
+  master's. Look again when it lands on master.
 - Other timers that may wait on the network on the main thread (2026-10-25):
   wikipedia-auto, mu4e, slack's =request= callbacks and the rest, to check
   against the =elisp-conventions= network rule. Deferred by Pablo until the
@@ -152,6 +182,53 @@ the "Already tried" list in place.
   rebasing onto each new release.
 
 * Incidents
+
+** 2026-12-12: slow Emacs: collection pauses of 0.7 s, and the locked-screen stall traced to a fixed Emacs bug (heap logging added: dotfiles =8e023fc98=; Slack log cap: emacs-slack =b928d97=; restart pending)
+- Report: "Emacs is slow yet again", with no operation named. Emacs
+  31.1, pid 6044, up three days, footprint 2.7 GB.
+- Measured stalls: a 50 ms timer over 80 s saw four gaps above 0.2 s,
+  each one collection of 0.71-0.73 s. Samples for this pid: seconds per
+  collection rise with footprint (0.19 at 0.5 GB, 0.34 at 1.5 GB, 0.7 at
+  2.5 GB) and are flat across load; 1,300-3,000 collections a day.
+- Heap: 14.5 M conses, 5.4 M strings (288 MB), 8.8 M vector slots, 1.3 M
+  intervals, 905 buffers. A bounded scan of global variables found
+  =elfeed-db=, =citar-cache--bibliographies= and =spofy-library--cache=
+  above 1 M objects each, =org-persist--index-hash= 0.8 M,
+  =ebib--databases= 0.7 M; globals hold under half the heap. Conses grew
+  by 34 k in 20 minutes.
+- Allocation: 406 MB in a 60 s profile, org-linear about 120 MB of it
+  (see Open).
+- Leaks found: 275 failed =api.github.com= connections (deleted; see
+  Open); four =*slack-event-log*= buffers of 250 MB with undo on, since
+  every websocket payload was appended and never trimmed (deleted;
+  capped at 1 M characters in emacs-slack =b928d97=, active after a
+  restart); =message-log-max= is t (=*Messages*= 8.8 MB);
+  =org-todo-keyword-alist-for-agenda= 46,250 entries; 114
+  =aggressive-indent= idle timers (238 on 11-18, never fixed).
+- Why the earlier memory work did not help: it dealt with the machine's
+  memory (Backblaze, Drive, swap) and with how often collections run
+  (=351180ef6=), never with the size of Emacs's heap, which sets the
+  length of each pause and grows again after every restart.
+- Locked-screen stall, 05:19 → 08:38 and again from 11:33 (screen locked
+  at about 11:25): main thread in =ns_select_1= → =mach_msg2_trap=,
+  =fd_handler= at =+228= (waiting on the self-pipe) in all 36 samples
+  and in both of 12-07. This is Emacs bug#72496: =ns_send_appdefined=
+  addressed its stop event to =[NSApp mainWindow]=; with no main window
+  the event is dropped and nothing ends the loop. Fixed upstream
+  (=ef448d2ca99=) and in emacs-plus as =fix-ns-appdefined-window.patch=;
+  cask build 31.1-427, installed 12-11 05:05, has it, but pid 6044
+  started 12-09 and still runs the replaced binary. The 11-05, 11-20,
+  11-22 and 12-07 idle stalls have the same stack, and the 11-09
+  appearance-switch stalls probably the same cause. An AppleScript
+  =activate= did not end the 11:33 stall. Not verified: that build 427
+  ends the stalls.
+- Backblaze, five days after the fresh install: =bzfileids.dat= 1.5 GB
+  (15.3 GB before); =bzserv= 29 GB, all compressed (=top -o mem=; the
+  watchdog cannot see root daemons' footprint); no swap in use, pressure
+  normal. Exclusions cover =~/repos/.worktrees= and the system folders of
+  =/Volumes/AgentScratch=, not AgentScratch's own contents or =~/.local=.
+- Host: load average 380-515, 73 processes under one agent session. Not
+  the cause of the pauses (see Already tried).
 
 ** 2026-12-07 15:54 → 16:03: idle =ns_select= stopped servicing timers and the server with the screen locked and the display on (investigation, no change)
 

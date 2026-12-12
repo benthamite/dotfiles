@@ -1,6 +1,6 @@
 ---
 name: move-session-log
-description: Use when the user asks to relocate or import a session log into the current project, or to make session history and resume follow a renamed project directory in the current tool; not for merely opening or inspecting the current session log.
+description: Use when the user asks to relocate or import a session log into the current project, to move the current live session to another directory ("move this session to X"), or to make session history and resume follow a renamed project directory in the current tool; not for merely opening or inspecting the current session log.
 ---
 
 # Relocate Codex session metadata
@@ -34,6 +34,16 @@ transcript-rewrite fallback when the helpers or preflight fail.
   store, not arbitrarily located profiles. Deduplicate resolved shared files.
   Report absent artifacts as unupdated; do not create a replacement index or
   claim complete coverage from this bounded discovery.
+
+## Move the current session
+
+When the user tells this live session to move itself to another directory,
+follow [move-this-session](references/move-this-session.md). This session
+finishes its work, starts a helper session in the destination and stops; the
+helper closes it, imports it with the commands below, reopens it in the
+destination with an instruction to continue, and then closes itself. The
+helper, not this session, is the one that invokes the import, so the rule that
+the invoking session must not be the one being moved still holds.
 
 ## Preview both modes
 

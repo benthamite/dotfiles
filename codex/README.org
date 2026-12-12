@@ -502,6 +502,10 @@ operations are not one transaction; a journal records partial failures. Metadata
 readback is distinct from observing the actual live resume consumer. Database
 updates cover thread =cwd=, not independent project associations; unsupported
 generations and schema side effects refuse before writes.
+A session told to move itself ("move this session to X") follows
+=references/move-this-session.md=, the same file in both skills: it finishes its
+work and starts a helper session in X, which waits for it to go idle, closes it,
+imports it, reopens it in X with an instruction to continue, and closes itself.
 The shared writer check reads =lsof='s =*NNN= form for descriptors above 999 as a
 plain descriptor, so a descriptor closed mid-scan no longer refuses the run.
 It also skips the =fp.= record =lsof= prints as "unknown file type: N" for a

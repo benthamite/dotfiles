@@ -1,7 +1,7 @@
 ---
 name: move-session-log
-description: Use when the user asks to relocate or import a session log into the current project, or to make session history and resume follow a renamed project directory in the current tool; not for merely opening or inspecting the current session log.
-argument-hint: "<session-id> | --rename <old-project-path> <new-project-path>"
+description: Use when the user asks to relocate or import a session log into the current project, to move the current live session to another directory ("move this session to X"), or to make session history and resume follow a renamed project directory in the current tool; not for merely opening or inspecting the current session log.
+argument-hint: "<session-id> | --rename <old-project-path> <new-project-path> | move this session to <directory>"
 ---
 
 # Move Claude session history
@@ -60,6 +60,16 @@ truncating JSON rewrites, or another account's store if the helpers fail.
 - `--rename-history OLD NEW` rewrites prompt-history entries whose project is
   exactly OLD, with or without a `sessionId`, once no OLD bucket remains.
   It covers history left behind by transcripts that no longer exist.
+
+## Move the current session
+
+When the user tells this live session to move itself to another directory,
+follow [move-this-session](references/move-this-session.md). This session
+finishes its work, starts a helper session in the destination and stops; the
+helper closes it, imports it with the commands below, reopens it in the
+destination with an instruction to continue, and then closes itself. The
+helper, not this session, is the one that invokes the import, so the rule that
+the invoking session must not be the one being moved still holds.
 
 ## Preview both modes
 

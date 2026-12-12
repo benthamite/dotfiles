@@ -39,7 +39,7 @@ the exception: in those folders they refuse until `--account` is given.
 means the account cannot see the document: the error names the account tried
 and the others to retry with.
 
-For the **Epoch** account (`pablo@epoch.ai`): Pablo no longer works at Epoch, so nothing defaults to it by intent; its tools stay documented here while the account and its grants exist. Docs/Drive: `gdoc SUBCOMMAND --account epoch`; Gmail and Sheets: `gmail.py --account epoch`, `sheets.py --account epoch`; Calendar: `gcalcli-epoch`.
+For the **Epoch** account (`pablo@epoch.ai`): Pablo no longer works at Epoch; its tools stay documented here while the account and its grants exist. Docs/Drive: `gdoc SUBCOMMAND --account epoch`; Gmail and Sheets: `gmail.py --account epoch`, `sheets.py --account epoch`; Calendar: `gcalcli-epoch`.
 
 For the **personal** account (`pablo.stafforini@gmail.com`):
 - Docs/Drive: `gdoc SUBCOMMAND --account personal` (own OAuth token under `~/.config/gdoc/accounts/personal/`).

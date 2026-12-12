@@ -64,7 +64,7 @@ Claude Code also runs safety checks of its own, a layer beside the guards and th
 | Step | Source |
 |---|---|
 | Credentials, 2FA codes and biometrics only he holds; access with no agent path; policy-required confirmation; spending money; deleting or other hard-to-reverse acts. | `claude/CLAUDE.md`, "Operating rules" |
-| PRs, issues, Slack, email, comments, Asana tasks and other externally visible actions: his explicit confirmation each time. Cloning a repository he did not name. Signals to a live Emacs. | `claude/CLAUDE.md`, "Safety" |
+| PRs, issues, Slack, email, comments, Asana tasks and other externally visible actions: his explicit confirmation; an approved decision list that names the action counts. Cloning a repository he did not name. Signals to a live Emacs. | `claude/CLAUDE.md`, "Safety" |
 | Sign-in, 2FA or a permission prompt in a browser tab; card numbers, passport numbers and passwords in any form field (his permission does not change this). | `chrome-use` skill; `claude/auto-mode.json` |
 | Touch ID for every desktop-gated 1Password operation (any write, any read outside an account's automation vault: `Automation`, or `Automations` for Epoch); warn him before the prompt. | `secrets.md`, "Minimizing 1Password biometric prompts" |
 | Google OAuth grants and re-grants: the browser consent screen for each account. | `google-services.md` |

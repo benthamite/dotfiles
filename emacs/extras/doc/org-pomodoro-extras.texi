@@ -64,7 +64,7 @@ The default modeline format does not show how many pomodoros have been completed
 When a pomodoro is killed prematurely@comma{} the original notification includes a humorous but distracting message. A patch silences this in favor of a clean@comma{} empty notification body (@ref{Silencing the killed notification, , Silencing the killed notification}).
 @end itemize
 
-It also adds a break lock@comma{} which covers the screen when a pomodoro finishes until an NFC tag elsewhere in the house is tapped with the phone (@ref{Break lock, , Break lock}). A few minutes after the tap@comma{} the next pomodoro starts by itself (@ref{Automatic start, , Automatic start}).
+It also adds a break lock@comma{} which covers the screen when a pomodoro finishes until an NFC tag elsewhere in the house is tapped with the phone (@ref{Break lock, , Break lock}). The tap starts the break@comma{} and the next pomodoro starts by itself when the break finishes@comma{} if you agree to it on the phone (@ref{Automatic start, , Automatic start}).
 
 The package depends on @samp{el-patch} for modifying built-in behavior.
 
@@ -118,25 +118,34 @@ The user option @code{org-pomodoro-extras-break-lock-command} is the command to 
 @node Automatic start
 @section Automatic start
 
-While @code{org-pomodoro-extras-break-lock-mode} is on@comma{} the next pomodoro starts without a command@comma{} in two steps:
+While @code{org-pomodoro-extras-break-lock-mode} is on@comma{} the next pomodoro starts without a command@comma{} in three steps:
 
 @enumerate
 @item
-When the break lock ends@comma{} a break of @code{org-pomodoro-extras-auto-start-delay} minutes starts@comma{} and the mode line counts it down. A running break with more time left is kept instead. Every way the lock can end counts: a tap@comma{} the emergency passage@comma{} a Home Assistant outage or a failure.
+When the break lock ends@comma{} a break starts@comma{} and the mode line counts it down. It has the length @code{org-pomodoro} gives its breaks and replaces the break that started when the pomodoro finished@comma{} so the break is counted from the tap. Every way the lock can end counts: a tap@comma{} the emergency passage@comma{} a Home Assistant outage or a failure.
 @item
-When that break finishes@comma{} a pomodoro starts on the task clocked last. It starts as though @code{org-pomodoro} had been called on the task's heading@comma{} so @code{org-pomodoro-started-hook} runs there. A notification names the task.
+At the same moment a notification on the phone asks whether another pomodoro should start after the break@comma{} with a Yes and a No button.
+@item
+When the break finishes@comma{} a pomodoro starts on the task clocked last@comma{} provided you pressed Yes. It starts as though @code{org-pomodoro} had been called on the task's heading@comma{} so @code{org-pomodoro-started-hook} runs there. A notification names the task.
 @end enumerate
 
-The pomodoro starts only when you are at the computer. If the computer has not been used in the last minute when the break finishes@comma{} the pomodoro waits and starts within five seconds of the next key press or mouse movement.
+Nothing starts without a Yes. After a No@comma{} the break runs to its end and nothing follows. If the break finishes before you answer@comma{} Emacs says that the pomodoro waits for the answer@comma{} and it starts when you press Yes. If the phone could not be asked@comma{} Emacs says so and nothing starts; call @code{org-pomodoro} yourself. The question is removed from the phone when you start or stop a pomodoro yourself@comma{} and when @code{org-pomodoro-extras-auto-start-limit} is reached.
+
+If the task clocked last is done@comma{} or if no task was clocked before@comma{} Emacs asks in the minibuffer which task to work on@comma{} and offers none as the default. The candidates are the refile targets. If you quit the prompt@comma{} no pomodoro starts.
+
+The pomodoro starts only when you are at the computer. If the computer has not been used in the last minute when the break finishes@comma{} the pomodoro waits and starts within five seconds of the next key press or mouse movement. It also waits while the minibuffer is in use.
 
 The sequence only continues a recent pomodoro. Nothing starts when the lock ends@comma{} or you come back@comma{} more than @code{org-pomodoro-extras-auto-start-limit} minutes after the last pomodoro finished@comma{} or when no pomodoro has finished since Emacs started. This is logged in @samp{*Messages*}.
 
-No pomodoro starts@comma{} and a notification says why@comma{} when the task clocked last is done or when no task was clocked before. A break that finishes while the lock is still up starts nothing either@comma{} because the lock's end starts a new break.
+A break that finishes while the lock is still up starts nothing@comma{} because the lock's end starts a new break.
 
-To stop the sequence@comma{} stop the break with @code{org-pomodoro} before it finishes@comma{} or stop the new pomodoro once it has started@comma{} which also removes its clock entry.
+To stop the sequence@comma{} press No on the phone@comma{} stop the break with @code{org-pomodoro} before it finishes@comma{} or stop the new pomodoro once it has started@comma{} which also removes its clock entry.
 
-@vindex org-pomodoro-extras-auto-start-delay
-The user option @code{org-pomodoro-extras-auto-start-delay} is the number of minutes between the end of the lock and the next pomodoro. The default is 4. Set it to nil to start no pomodoro automatically.
+@vindex org-pomodoro-extras-auto-start
+The user option @code{org-pomodoro-extras-auto-start} says whether the break and the next pomodoro start by themselves. The default is t. Set it to nil to have neither.
+
+@vindex org-pomodoro-extras-ask-command
+The user option @code{org-pomodoro-extras-ask-command} is the command that asks the question@comma{} as a list of the program and its arguments. The default is @samp{bin/pomodoro-ask-next} in the dotfiles repository@comma{} which sends the question to the phone through Home Assistant; its @samp{--service} argument names the phone's notify service. Set the option to nil to start the next pomodoro without asking.
 
 @vindex org-pomodoro-extras-auto-start-limit
 The user option @code{org-pomodoro-extras-auto-start-limit} is the number of minutes after a pomodoro finishes within which the next one may start. The default is 120. Set it to nil for no limit.

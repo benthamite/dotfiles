@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Ask on the phone whether the next Pomodoro should start, and print the answer.
+
+Emacs starts this when the break lock ends (`org-pomodoro-extras-break-lock-mode').
+It sends a Home Assistant notification with a Yes and a No button to the phone
+and waits for one of them to be pressed.
+
+The last line of standard output is the outcome:
+
+- yes or no: the button that was pressed;
+- unanswered: --timeout seconds passed (the notification is then removed);
+- cancelled: this program was told to stop (the notification is then removed).
+
+If Home Assistant cannot be asked, the reason goes to standard error and the
+exit status is 1.
+
+Usage: pomodoro-ask-next [--service mobile_app_samsung_galaxy_fold_5]
+                         [--timeout SECONDS]
+"""
+
+import argparse
+import asyncio
+import json
+import secrets
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+URL = "ws://homeassistant.local:8123/api/websocket"
+TOKEN_REF = "op://Automation/home-assistant-token/credential"
+BROKER = Path(__file__).resolve().parent / "op-automations"
+SERVICE = "mobile_app_samsung_galaxy_fold_5"
+QUESTION = "Start another pomodoro after the break?"
+TAG = "pomodoro-next"
+REPLY_TIMEOUT = 10
+REQUEST_TIMEOUT = 10
+
+
+class Unusable(Exception):
+    """Home Assistant could not be asked."""
+
+
+class BadToken(Unusable):
+    """Home Assistant rejected the token."""
+
+
+def broker(action, run=subprocess.run):
+    """Run the token broker's cache ACTION (read or forget) and return its output."""
+    try:
+        return run(
+            [str(BROKER), "@personal", "cache", action, TOKEN_REF],
+            check=True, capture_output=True, text=True, timeout=30,
+        ).stdout
+    except (subprocess.SubprocessError, OSError) as error:
+        # Keep the broker's output out of the message: it may hold the token.
+        raise Unusable(f"could not {action} the token") from error
+
+
+class Conversation:
+    """One Home Assistant websocket session that asks the question."""
+
+    def __init__(self, socket, service, nonce):
+        self.socket = socket
+        self.service = service
+        self.yes = f"POMODORO_NEXT_YES_{nonce}"
+        self.no = f"POMODORO_NEXT_NO_{nonce}"
+        self.next_id = 0
+        self.asked = False
+
+    async def sign_in(self, token):
+        await self._receive()
+        await self._send({"type": "auth", "access_token": token})
+        reply = await self._receive()
+        if reply.get("type") == "auth_invalid":
+            raise BadToken("Home Assistant rejected the token")
+        if reply.get("type") != "auth_ok":
+            raise Unusable(f"unexpected sign-in reply: {reply.get('type')!r}")
+
+    async def ask(self):
+        """Listen for button presses, then send the question."""
+        self.events = await self._command(
+            {"type": "subscribe_events", "event_type": "mobile_app_notification_action"}
+        )
+        await self._notify({
+            "title": "Pomodoro",
+            "message": QUESTION,
+            "data": {
+                "tag": TAG,
+                "ttl": 0,
+                "priority": "high",
+                "actions": [
+                    {"action": self.yes, "title": "Yes"},
+                    {"action": self.no, "title": "No"},
+                ],
+            },
+        })
+        self.asked = True
+
+    async def answer(self):
+        """Wait for a button press and return yes or no."""
+        while True:
+            message = await self._receive(timeout=None)
+            if message.get("type") != "event" or message.get("id") != self.events:
+                continue
+            action = message.get("event", {}).get("data", {}).get("action")
+            if action == self.yes:
+                return "yes"
+            if action == self.no:
+                return "no"
+
+    async def withdraw(self):
+        """Remove the question from the phone, if it was sent."""
+        if self.asked:
+            await self._notify({"message": "clear_notification", "data": {"tag": TAG}})
+
+    async def _notify(self, service_data):
+        await self._command({
+            "type": "call_service",
+            "domain": "notify",
+            "service": self.service,
+            "service_data": service_data,
+        })
+
+    async def _command(self, command):
+        """Send COMMAND and return its id once Home Assistant accepts it."""
+        self.next_id += 1
+        sent = self.next_id
+        await self._send({"id": sent, **command})
+        while True:
+            reply = await self._receive()
+            if reply.get("type") == "result" and reply.get("id") == sent:
+                if not reply.get("success"):
+                    problem = (reply.get("error") or {}).get("message", "no reason given")
+                    raise Unusable(f"Home Assistant refused {command['type']}: {problem}")
+                return sent
+
+    async def _send(self, message):
+        await self.socket.send(json.dumps(message))
+
+    async def _receive(self, timeout=REPLY_TIMEOUT):
+        try:
+            return json.loads(await asyncio.wait_for(self.socket.recv(), timeout))
+        except asyncio.TimeoutError as error:
+            raise Unusable("Home Assistant did not reply") from error
+
+
+async def converse(socket, token, service, timeout, nonce):
+    """Ask over SOCKET and return yes, no, unanswered or cancelled."""
+    conversation = Conversation(socket, service, nonce)
+    await conversation.sign_in(token)
+    try:
+        await conversation.ask()
+        return await asyncio.wait_for(conversation.answer(), timeout)
+    except asyncio.TimeoutError:
+        await conversation.withdraw()
+        return "unanswered"
+    except asyncio.CancelledError:
+        await conversation.withdraw()
+        return "cancelled"
+
+
+async def session(url, token, service, timeout):
+    import websockets
+
+    try:
+        async with websockets.connect(url, open_timeout=REQUEST_TIMEOUT) as socket:
+            return await converse(socket, token, service, timeout, secrets.token_hex(4))
+    except (OSError, websockets.WebSocketException, ValueError) as error:
+        raise Unusable(str(error) or type(error).__name__) from error
+
+
+async def ask(options):
+    """Ask, reading a new token once if Home Assistant rejects the cached one."""
+    task = asyncio.current_task()
+    loop = asyncio.get_running_loop()
+    for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        loop.add_signal_handler(number, task.cancel)
+    try:
+        return await session(
+            options.url, broker("read").strip(), options.service, options.timeout
+        )
+    except BadToken:
+        broker("forget")
+        return await session(
+            options.url, broker("read").strip(), options.service, options.timeout
+        )
+
+
+def parse_arguments(arguments):
+    parser = argparse.ArgumentParser(
+        description="Ask on the phone whether the next Pomodoro should start."
+    )
+    parser.add_argument("--service", default=SERVICE, help="Home Assistant notify service")
+    parser.add_argument("--timeout", type=float, default=None, help="seconds to wait for an answer")
+    parser.add_argument("--url", default=URL, help="Home Assistant websocket address")
+    return parser.parse_args(arguments)
+
+
+def main(arguments=None):
+    options = parse_arguments(arguments)
+    try:
+        print(asyncio.run(ask(options)), flush=True)
+    except Unusable as error:
+        print(f"pomodoro-ask-next: {error}", file=sys.stderr)
+        return 1
+    except asyncio.CancelledError:
+        print("cancelled", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

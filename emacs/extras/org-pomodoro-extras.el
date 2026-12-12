@@ -26,13 +26,14 @@
 
 ;; Extensions for `org-pomodoro', including a lock that covers the screen when
 ;; a pomodoro finishes until an NFC tag elsewhere in the house is tapped, and
-;; the start of the next pomodoro a few minutes after the tap.
+;; the start of the next pomodoro after the break that the tap begins.
 
 ;;; Code:
 
 (require 'el-patch)
 (require 'org-clock)
 (require 'org-pomodoro)
+(require 'org-refile)
 
 ;;;; Options
 
@@ -47,13 +48,22 @@ A list of the program and its arguments."
   :type '(repeat string)
   :group 'org-pomodoro-extras)
 
-(defcustom org-pomodoro-extras-auto-start-delay 4
-  "Minutes between the end of the break lock and the next pomodoro.
-When the lock ends, a break of this length starts, unless the running break
-has longer left.  When that break finishes, a pomodoro starts on the task
-clocked last.  If nil, no pomodoro is started automatically."
-  :type '(choice (number :tag "Minutes")
-		 (const :tag "Do not start the next pomodoro" nil))
+(defcustom org-pomodoro-extras-auto-start t
+  "Whether the next pomodoro starts by itself after the break lock ends.
+If non-nil, a break starts when the lock ends, and a pomodoro starts when that
+break finishes, provided you agree to it as `org-pomodoro-extras-ask-command'
+describes."
+  :type 'boolean
+  :group 'org-pomodoro-extras)
+
+(defcustom org-pomodoro-extras-ask-command
+  (list (expand-file-name "~/repos/dotfiles/bin/pomodoro-ask-next"))
+  "Command that asks on the phone whether the next pomodoro should start.
+A list of the program and its arguments.  It runs when the break lock ends, and
+the next pomodoro starts only if the last line it prints is \"yes\".  If nil,
+nothing is asked and the next pomodoro always starts."
+  :type '(choice (repeat :tag "Command" string)
+		 (const :tag "Do not ask" nil))
   :group 'org-pomodoro-extras)
 
 (defcustom org-pomodoro-extras-auto-start-limit 120
@@ -69,6 +79,13 @@ limit."
 
 (defvar org-pomodoro-extras--break-lock-process nil
   "Process of the latest break lock, or nil if none was started.")
+
+(defvar org-pomodoro-extras--ask-process nil
+  "Process that is asking whether the next pomodoro should start, or nil.")
+
+(defvar org-pomodoro-extras--answer nil
+  "Answer to whether the next pomodoro should start.
+One of the symbols `yes', `no' and `failed', or nil while there is no answer.")
 
 (defvar org-pomodoro-extras--auto-start-timer nil
   "Timer that starts the next pomodoro once you are at the computer.")
@@ -97,20 +114,24 @@ updated."
 ;;;###autoload
 (define-minor-mode org-pomodoro-extras-break-lock-mode
   "Lock the screen after each pomodoro until the break tag is tapped.
-The next pomodoro then starts by itself, as
-`org-pomodoro-extras-auto-start-delay' describes.  Turning the mode off does
-not remove a lock that has already started."
+A break then starts, and the next pomodoro after it, as
+`org-pomodoro-extras-auto-start' describes.  Turning the mode off does not
+remove a lock that has already started."
   :global t
   :group 'org-pomodoro-extras
   (cond
    (org-pomodoro-extras-break-lock-mode
     (add-hook 'org-pomodoro-finished-hook #'org-pomodoro-extras-start-break-lock)
     (add-hook 'org-pomodoro-finished-hook #'org-pomodoro-extras--note-finished)
-    (add-hook 'org-pomodoro-break-finished-hook #'org-pomodoro-extras--await-return))
+    (add-hook 'org-pomodoro-break-finished-hook #'org-pomodoro-extras--await-return)
+    (add-hook 'org-pomodoro-started-hook #'org-pomodoro-extras--cancel-auto-start)
+    (add-hook 'org-pomodoro-killed-hook #'org-pomodoro-extras--cancel-auto-start))
    (t
     (remove-hook 'org-pomodoro-finished-hook #'org-pomodoro-extras-start-break-lock)
     (remove-hook 'org-pomodoro-finished-hook #'org-pomodoro-extras--note-finished)
     (remove-hook 'org-pomodoro-break-finished-hook #'org-pomodoro-extras--await-return)
+    (remove-hook 'org-pomodoro-started-hook #'org-pomodoro-extras--cancel-auto-start)
+    (remove-hook 'org-pomodoro-killed-hook #'org-pomodoro-extras--cancel-auto-start)
     (org-pomodoro-extras--cancel-auto-start))))
 
 (defun org-pomodoro-extras-start-break-lock ()
@@ -151,26 +172,80 @@ Then start the break that the next pomodoro follows."
   (setq org-pomodoro-extras--last-finished (current-time)))
 
 (defun org-pomodoro-extras--start-rest ()
-  "Start the break that the next pomodoro follows.
-Leave a running pomodoro alone, and a running break that has more time left
-than `org-pomodoro-extras-auto-start-delay'.  Start none when no pomodoro
-finished recently."
+  "Start the break that the next pomodoro follows, and ask about that pomodoro.
+The break has the length `org-pomodoro' gives its breaks and replaces a running
+one.  Do nothing while a pomodoro runs or when no pomodoro finished recently."
   (when (and org-pomodoro-extras-break-lock-mode
-	     org-pomodoro-extras-auto-start-delay
-	     (not (memq org-pomodoro-state '(:pomodoro :overtime)))
-	     (not (org-pomodoro-extras--break-outlasts-delay-p)))
+	     org-pomodoro-extras-auto-start
+	     (not (memq org-pomodoro-state '(:pomodoro :overtime))))
     (if (not (org-pomodoro-extras--finished-recently-p))
 	(org-pomodoro-extras--log-too-late)
-      (let ((org-pomodoro-short-break-length org-pomodoro-extras-auto-start-delay)
-	    (org-pomodoro-long-break-length org-pomodoro-extras-auto-start-delay))
-	(org-pomodoro-start
-	 (if (eq org-pomodoro-state :long-break) :long-break :short-break))))))
+      (org-pomodoro-extras--cancel-auto-start)
+      (org-pomodoro-start
+       (if (eq org-pomodoro-state :long-break) :long-break :short-break))
+      (org-pomodoro-extras--ask))))
 
-(defun org-pomodoro-extras--break-outlasts-delay-p ()
-  "Return non-nil if a break is running that ends after the delay would."
-  (and (memq org-pomodoro-state '(:short-break :long-break))
-       (>= (org-pomodoro-remaining-seconds)
-	   (* 60 org-pomodoro-extras-auto-start-delay))))
+(defun org-pomodoro-extras--ask ()
+  "Ask on the phone whether the next pomodoro should start.
+If `org-pomodoro-extras-ask-command' is nil, take the answer to be yes."
+  (if (null org-pomodoro-extras-ask-command)
+      (setq org-pomodoro-extras--answer 'yes)
+    (let ((default-directory (expand-file-name "~/")))
+      (setq org-pomodoro-extras--ask-process
+	    (make-process
+	     :name "pomodoro-ask-next"
+	     :buffer (generate-new-buffer " *pomodoro-ask-next*")
+	     :command (append org-pomodoro-extras-ask-command
+			      (org-pomodoro-extras--ask-timeout-arguments))
+	     :connection-type 'pipe
+	     :noquery t
+	     :sentinel #'org-pomodoro-extras--ask-sentinel)))))
+
+(defun org-pomodoro-extras--ask-timeout-arguments ()
+  "Return the arguments that make the question end when the limit is reached.
+`org-pomodoro-extras-auto-start-limit' is that limit."
+  (when org-pomodoro-extras-auto-start-limit
+    (let ((end (time-add org-pomodoro-extras--last-finished
+			 (* 60 org-pomodoro-extras-auto-start-limit))))
+      (list "--timeout"
+	    (number-to-string (max 1 (ceiling (float-time (time-subtract end nil)))))))))
+
+(defun org-pomodoro-extras--ask-sentinel (process _event)
+  "Record the answer that PROCESS printed and kill its buffer.
+Ignore a PROCESS whose question has been withdrawn."
+  (unless (process-live-p process)
+    (let* ((buffer (process-buffer process))
+	   (output (if (buffer-live-p buffer)
+		       (with-current-buffer buffer (string-trim (buffer-string)))
+		     "")))
+      (when (buffer-live-p buffer)
+	(kill-buffer buffer))
+      (when (eq process org-pomodoro-extras--ask-process)
+	(setq org-pomodoro-extras--ask-process nil)
+	(org-pomodoro-extras--note-answer output)))))
+
+(defun org-pomodoro-extras--note-answer (output)
+  "Act on OUTPUT, what the program that asked about the next pomodoro printed.
+Its last line is the answer.  Anything but yes, no and unanswered is a failure
+to ask, which is reported."
+  (pcase (car (last (split-string output "\n" t)))
+    ("yes"
+     (setq org-pomodoro-extras--answer 'yes)
+     (org-pomodoro-extras--log-answer "accepted")
+     (unless (org-pomodoro-active-p)
+       (org-pomodoro-extras--await-return)))
+    ((or "no" "unanswered")
+     (setq org-pomodoro-extras--answer 'no)
+     (org-pomodoro-extras--log-answer "declined or left unanswered"))
+    (_
+     (setq org-pomodoro-extras--answer 'failed)
+     (org-pomodoro-extras--report-not-started
+      (format "your phone could not be asked (%s)" output)))))
+
+(defun org-pomodoro-extras--log-answer (answer)
+  "Log ANSWER, a phrase that says how the question was answered."
+  (let ((inhibit-message t))
+    (message "Next pomodoro %s on the phone" answer)))
 
 (defun org-pomodoro-extras--finished-recently-p ()
   "Return non-nil if a pomodoro finished recently enough to start the next.
@@ -186,52 +261,100 @@ finished recently."
     (message "Pomodoro not started: no pomodoro finished recently")))
 
 (defun org-pomodoro-extras--await-return ()
-  "Start the next pomodoro as soon as you are at the computer.
+  "Start the next pomodoro as soon as you are at the computer, if you agreed.
 Run when a break finishes.  Do nothing while the break lock is running, because
-its end starts a new break."
-  (org-pomodoro-extras--cancel-auto-start)
-  (when (and org-pomodoro-extras-auto-start-delay
+its end starts a new break.  If the question is still open, say so: the
+pomodoro then waits for the answer."
+  (org-pomodoro-extras--cancel-wait)
+  (when (and org-pomodoro-extras-auto-start
 	     (not (process-live-p org-pomodoro-extras--break-lock-process)))
-    (setq org-pomodoro-extras--auto-start-timer
-	  (run-at-time 0 org-pomodoro-extras--auto-start-poll-seconds
-		       #'org-pomodoro-extras--start-if-present))))
+    (cond
+     ((eq org-pomodoro-extras--answer 'yes)
+      (setq org-pomodoro-extras--auto-start-timer
+	    (run-at-time 0 org-pomodoro-extras--auto-start-poll-seconds
+			 #'org-pomodoro-extras--start-if-present)))
+     ((process-live-p org-pomodoro-extras--ask-process)
+      (org-pomodoro-extras--remind-to-answer)))))
+
+(defun org-pomodoro-extras--remind-to-answer ()
+  "Tell the user that the next pomodoro waits for an answer on the phone."
+  (message "The next pomodoro starts when you answer on your phone")
+  (org-pomodoro-notify "Break finished"
+		       "The next pomodoro starts when you answer on your phone."))
 
 (defun org-pomodoro-extras--start-if-present ()
   "Start the next pomodoro if you are at the computer, or stop waiting.
 Stop waiting when a pomodoro, a break or the break lock has started meanwhile,
-and when the last pomodoro finished too long ago."
+and when the last pomodoro finished too long ago.  Keep waiting while the
+minibuffer is in use, because starting may have to ask for a task."
   (cond
    ((or (org-pomodoro-active-p)
 	(process-live-p org-pomodoro-extras--break-lock-process))
-    (org-pomodoro-extras--cancel-auto-start))
+    (org-pomodoro-extras--cancel-wait))
    ((not (org-pomodoro-extras--finished-recently-p))
-    (org-pomodoro-extras--cancel-auto-start)
+    (org-pomodoro-extras--cancel-wait)
     (org-pomodoro-extras--log-too-late))
+   ((active-minibuffer-window))
    ((< (org-user-idle-seconds) org-pomodoro-extras--away-seconds)
-    (org-pomodoro-extras--cancel-auto-start)
+    (org-pomodoro-extras--cancel-wait)
     (org-pomodoro-extras--start-next))))
 
-(defun org-pomodoro-extras--cancel-auto-start ()
-  "Stop waiting to start the next pomodoro."
+(defun org-pomodoro-extras--cancel-wait ()
+  "Stop waiting for you to be at the computer."
   (when (timerp org-pomodoro-extras--auto-start-timer)
     (cancel-timer org-pomodoro-extras--auto-start-timer))
   (setq org-pomodoro-extras--auto-start-timer nil))
 
+(defun org-pomodoro-extras--cancel-auto-start ()
+  "Give up starting the next pomodoro, and withdraw the question about it.
+Run when a pomodoro starts or is killed, so that an answer given later starts
+nothing."
+  (org-pomodoro-extras--cancel-wait)
+  (setq org-pomodoro-extras--answer nil)
+  (when (process-live-p org-pomodoro-extras--ask-process)
+    (interrupt-process org-pomodoro-extras--ask-process))
+  (setq org-pomodoro-extras--ask-process nil))
+
 (defun org-pomodoro-extras--start-next ()
-  "Start a pomodoro on the task clocked last, without asking anything.
-Start none when there is no such task or when it is done."
-  (let ((task (car org-clock-history)))
-    (cond
-     ((not (and (markerp task) (marker-buffer task)))
-      (org-pomodoro-extras--report-not-started "there is no task to clock in"))
-     ((org-with-point-at task (org-entry-is-done-p))
-      (org-pomodoro-extras--report-not-started "the task clocked last is done"))
-     (t
-      (org-pomodoro-extras--clock-in-last)
+  "Start a pomodoro on the task clocked last.
+If that task is done, or if there is none, ask which task to work on instead."
+  (setq org-pomodoro-extras--answer nil)
+  (let ((task (or (org-pomodoro-extras--unfinished-last-task)
+		  (org-pomodoro-extras--read-task))))
+    (if (not task)
+	(org-pomodoro-extras--report-not-started "no task was chosen")
+      (org-pomodoro-extras--clock-in task)
       (setq org-pomodoro-last-clock-in (current-time))
       (org-pomodoro-extras--start-at-clocked-task)
       (org-pomodoro-notify "Pomodoro started"
-			   (substring-no-properties org-clock-heading))))))
+			   (substring-no-properties org-clock-heading)))))
+
+(defun org-pomodoro-extras--unfinished-last-task ()
+  "Return a marker at the task clocked last, or nil if it is done or gone."
+  (let ((task (car org-clock-history)))
+    (and (markerp task)
+	 (marker-buffer task)
+	 (not (org-with-point-at task (org-entry-is-done-p)))
+	 task)))
+
+(defun org-pomodoro-extras--read-task ()
+  "Ask for the task of the next pomodoro and return a marker at its heading.
+The candidates are the refile targets, and none is offered as the default.
+Return nil if the prompt is quit or fails.  A timer runs this with quitting
+inhibited, so allow it again for the prompt."
+  (let ((org-refile-history nil))
+    (condition-case err
+	(pcase-let ((`(,_ ,file ,_ ,position)
+		     (let ((inhibit-quit nil))
+		       (with-temp-buffer
+			 (org-refile-get-location "Task for the next pomodoro")))))
+	  (and position
+	       (with-current-buffer (find-file-noselect file)
+		 (copy-marker position))))
+      (quit nil)
+      (error
+       (message "Could not ask for a task: %s" (error-message-string err))
+       nil))))
 
 (defun org-pomodoro-extras--report-not-started (reason)
   "Tell the user that the next pomodoro was not started, and the REASON.
@@ -241,12 +364,13 @@ REASON is a clause that starts in lower case and has no final period."
    "Pomodoro not started"
    (concat (upcase (substring reason 0 1)) (substring reason 1) ".")))
 
-(defun org-pomodoro-extras--clock-in-last ()
-  "Clock in the task clocked last, quietly and without resolving idle clocks.
-Resolving them asks questions, which code run by a timer must not do."
+(defun org-pomodoro-extras--clock-in (task)
+  "Clock in TASK, a marker at a heading, quietly and without resolving clocks.
+Resolving idle clocks asks questions unrelated to the pomodoro."
   (let ((org-clock-auto-clock-resolution nil)
 	(inhibit-message t))
-    (org-clock-in-last)))
+    (org-with-point-at task
+      (org-clock-in))))
 
 (defun org-pomodoro-extras--start-at-clocked-task ()
   "Start a pomodoro with point on the heading of the clocked task.

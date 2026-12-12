@@ -57,18 +57,26 @@
     reported))
 
 (ert-deftest org-pomodoro-extras-test-break-lock-mode-toggles-hooks ()
-  "The mode adds its functions to both hooks and removes them again."
+  "The mode adds its functions to the hooks and removes them again."
   (let ((org-pomodoro-finished-hook nil)
         (org-pomodoro-break-finished-hook nil)
+        (org-pomodoro-started-hook nil)
+        (org-pomodoro-killed-hook nil)
+        (org-pomodoro-extras--ask-process nil)
+        (org-pomodoro-extras--answer nil)
         (org-pomodoro-extras--auto-start-timer nil)
         (org-pomodoro-extras-break-lock-mode nil))
     (org-pomodoro-extras-break-lock-mode 1)
     (should (memq 'org-pomodoro-extras-start-break-lock org-pomodoro-finished-hook))
     (should (memq 'org-pomodoro-extras--note-finished org-pomodoro-finished-hook))
     (should (memq 'org-pomodoro-extras--await-return org-pomodoro-break-finished-hook))
+    (should (memq 'org-pomodoro-extras--cancel-auto-start org-pomodoro-started-hook))
+    (should (memq 'org-pomodoro-extras--cancel-auto-start org-pomodoro-killed-hook))
     (org-pomodoro-extras-break-lock-mode -1)
     (should-not org-pomodoro-finished-hook)
-    (should-not org-pomodoro-break-finished-hook)))
+    (should-not org-pomodoro-break-finished-hook)
+    (should-not org-pomodoro-started-hook)
+    (should-not org-pomodoro-killed-hook)))
 
 (ert-deftest org-pomodoro-extras-test-break-lock-logs-outcome-quietly ()
   "A lock that ends normally is logged without using the echo area."
@@ -96,18 +104,24 @@
 ;;;; automatic start
 
 (defmacro org-pomodoro-extras-test--with-auto-start (&rest body)
-  "Run BODY with the mode on and the default options.
+  "Run BODY with the mode on, the default options and no question asked.
 No pomodoro is running, and the last one has just finished."
   (declare (indent 0) (debug t))
   `(let ((org-pomodoro-finished-hook nil)
          (org-pomodoro-break-finished-hook nil)
          (org-pomodoro-started-hook nil)
+         (org-pomodoro-killed-hook nil)
          (org-pomodoro-extras-break-lock-mode nil)
          (org-pomodoro-extras--break-lock-process nil)
+         (org-pomodoro-extras--ask-process nil)
+         (org-pomodoro-extras--answer nil)
          (org-pomodoro-extras--auto-start-timer nil)
-         (org-pomodoro-extras-auto-start-delay 4)
+         (org-pomodoro-extras-auto-start t)
+         (org-pomodoro-extras-ask-command nil)
          (org-pomodoro-extras-auto-start-limit 120)
          (org-pomodoro-extras--last-finished (current-time))
+         (org-pomodoro-short-break-length 5)
+         (org-pomodoro-long-break-length 20)
          (org-pomodoro-state :none)
          (org-pomodoro-end-time nil)
          (org-pomodoro-timer nil)
@@ -118,16 +132,23 @@ No pomodoro is running, and the last one has just finished."
      (unwind-protect
          (progn ,@body)
        (org-pomodoro-reset)
+       (org-pomodoro-extras-test--discard org-pomodoro-extras--ask-process)
        (org-pomodoro-extras-break-lock-mode -1))))
 
+(defun org-pomodoro-extras-test--discard (process)
+  "Kill PROCESS and its buffer without running its sentinel."
+  (when (processp process)
+    (set-process-sentinel process #'ignore)
+    (when (buffer-live-p (process-buffer process))
+      (kill-buffer (process-buffer process)))
+    (when (process-live-p process)
+      (delete-process process))))
+
 (defun org-pomodoro-extras-test--rest-started ()
-  "Return the break that ending the lock starts, as (STATE SHORT LONG).
-SHORT and LONG are the break lengths in force.  Return nil if none starts."
+  "Return the state of the break that ending the lock starts, or nil."
   (let (started)
     (cl-letf (((symbol-function 'org-pomodoro-start)
-               (lambda (state)
-                 (setq started (list state org-pomodoro-short-break-length
-                                     org-pomodoro-long-break-length)))))
+               (lambda (state) (setq started state))))
       (org-pomodoro-extras--start-rest))
     started))
 
@@ -136,29 +157,37 @@ SHORT and LONG are the break lengths in force.  Return nil if none starts."
   (setq org-pomodoro-state state
         org-pomodoro-end-time (time-add nil seconds)))
 
-(ert-deftest org-pomodoro-extras-test-lock-end-starts-rest ()
-  "The end of the lock starts a break as long as the delay."
-  (org-pomodoro-extras-test--with-auto-start
-    (let (started)
-      (cl-letf (((symbol-function 'org-pomodoro-start)
-                 (lambda (state)
-                   (setq started (list state org-pomodoro-short-break-length)))))
-        (org-pomodoro-extras-test--run-lock "echo tapped"))
-      (should (equal started '(:short-break 4))))))
+(defun org-pomodoro-extras-test--ask (script)
+  "Run SCRIPT as the question and return the echo once it has ended."
+  (let ((org-pomodoro-extras-ask-command (list "/bin/sh" "-c" script))
+        echo)
+    (cl-letf (((symbol-function 'org-pomodoro-notify) #'ignore)
+              ((symbol-function 'message)
+               (lambda (format &rest args)
+                 (unless inhibit-message
+                   (setq echo (apply #'format format args))))))
+      (org-pomodoro-extras--ask)
+      (with-timeout (10 (ert-fail "The question did not end"))
+        (while org-pomodoro-extras--ask-process
+          (accept-process-output nil 0.05))))
+    echo))
 
-(ert-deftest org-pomodoro-extras-test-rest-replaces-shorter-break ()
-  "A running break with less time left than the delay is replaced."
+(ert-deftest org-pomodoro-extras-test-lock-end-starts-break ()
+  "The end of the lock starts a break of the usual length from the beginning."
+  (org-pomodoro-extras-test--with-auto-start
+    (cl-letf (((symbol-function 'org-pomodoro-notify) #'ignore))
+      (org-pomodoro-extras-test--run-lock "echo tapped"))
+    (should (eq org-pomodoro-state :short-break))
+    (should (< 290 (org-pomodoro-remaining-seconds) 301))
+    (should (eq org-pomodoro-extras--answer 'yes))))
+
+(ert-deftest org-pomodoro-extras-test-rest-replaces-running-break ()
+  "A running break is replaced, whatever time it has left."
   (org-pomodoro-extras-test--with-auto-start
     (org-pomodoro-extras-test--run-break :short-break 60)
-    (should (equal (org-pomodoro-extras-test--rest-started) '(:short-break 4 4)))
-    (org-pomodoro-extras-test--run-break :long-break 60)
-    (should (equal (org-pomodoro-extras-test--rest-started) '(:long-break 4 4)))))
-
-(ert-deftest org-pomodoro-extras-test-rest-keeps-longer-break ()
-  "A running break with more time left than the delay is left alone."
-  (org-pomodoro-extras-test--with-auto-start
+    (should (eq (org-pomodoro-extras-test--rest-started) :short-break))
     (org-pomodoro-extras-test--run-break :long-break 900)
-    (should-not (org-pomodoro-extras-test--rest-started))))
+    (should (eq (org-pomodoro-extras-test--rest-started) :long-break))))
 
 (ert-deftest org-pomodoro-extras-test-rest-keeps-running-pomodoro ()
   "A pomodoro that is already running is not interrupted by a break."
@@ -166,10 +195,10 @@ SHORT and LONG are the break lengths in force.  Return nil if none starts."
     (org-pomodoro-extras-test--run-break :pomodoro 900)
     (should-not (org-pomodoro-extras-test--rest-started))))
 
-(ert-deftest org-pomodoro-extras-test-no-rest-without-delay-or-mode ()
-  "No break starts when the delay is nil or the mode is off."
+(ert-deftest org-pomodoro-extras-test-no-rest-when-off ()
+  "No break starts when the option or the mode is off."
   (org-pomodoro-extras-test--with-auto-start
-    (let ((org-pomodoro-extras-auto-start-delay nil))
+    (let ((org-pomodoro-extras-auto-start nil))
       (should-not (org-pomodoro-extras-test--rest-started)))
     (org-pomodoro-extras-break-lock-mode -1)
     (should-not (org-pomodoro-extras-test--rest-started))))
@@ -193,41 +222,130 @@ SHORT and LONG are the break lengths in force.  Return nil if none starts."
       (run-hooks 'org-pomodoro-finished-hook))
     (should (< (float-time (time-since org-pomodoro-extras--last-finished)) 5))))
 
-(ert-deftest org-pomodoro-extras-test-break-end-waits-for-you ()
-  "A finished break starts the wait for your return."
+(ert-deftest org-pomodoro-extras-test-question-records-answer ()
+  "The last line the question prints becomes the answer, quietly."
   (org-pomodoro-extras-test--with-auto-start
+    (org-pomodoro-extras-test--run-break :short-break 60)
+    (should-not (org-pomodoro-extras-test--ask "echo yes"))
+    (should (eq org-pomodoro-extras--answer 'yes))
+    (should-not (org-pomodoro-extras-test--ask "echo no"))
+    (should (eq org-pomodoro-extras--answer 'no))
+    (should-not (org-pomodoro-extras-test--ask "echo unanswered"))
+    (should (eq org-pomodoro-extras--answer 'no))))
+
+(ert-deftest org-pomodoro-extras-test-question-failure-is-reported ()
+  "A question that could not be asked starts nothing, and the user is told."
+  (org-pomodoro-extras-test--with-auto-start
+    (should (equal (org-pomodoro-extras-test--ask "echo no phone; exit 1")
+                   (concat "Pomodoro not started: "
+                           "your phone could not be asked (no phone)")))
+    (should (eq org-pomodoro-extras--answer 'failed))
+    (run-hooks 'org-pomodoro-break-finished-hook)
+    (should-not org-pomodoro-extras--auto-start-timer)))
+
+(ert-deftest org-pomodoro-extras-test-question-ends-at-the-limit ()
+  "The question is given the time left until the limit, if there is a limit."
+  (org-pomodoro-extras-test--with-auto-start
+    (should (equal (org-pomodoro-extras--ask-timeout-arguments)
+                   '("--timeout" "7200")))
+    (let ((org-pomodoro-extras-auto-start-limit nil))
+      (should-not (org-pomodoro-extras--ask-timeout-arguments)))))
+
+(ert-deftest org-pomodoro-extras-test-break-end-waits-for-you ()
+  "A finished break starts the wait for your return once you said yes."
+  (org-pomodoro-extras-test--with-auto-start
+    (setq org-pomodoro-extras--answer 'yes)
     (run-hooks 'org-pomodoro-break-finished-hook)
     (should (eq (timer--function org-pomodoro-extras--auto-start-timer)
                 'org-pomodoro-extras--start-if-present))
     (org-pomodoro-extras--cancel-auto-start)
     (should-not org-pomodoro-extras--auto-start-timer)))
 
+(ert-deftest org-pomodoro-extras-test-break-end-needs-yes ()
+  "A finished break starts no wait after a no, or when nothing was asked."
+  (org-pomodoro-extras-test--with-auto-start
+    (dolist (answer '(no nil))
+      (setq org-pomodoro-extras--answer answer)
+      (run-hooks 'org-pomodoro-break-finished-hook)
+      (should-not org-pomodoro-extras--auto-start-timer))))
+
+(ert-deftest org-pomodoro-extras-test-break-end-reminds-of-open-question ()
+  "A break that finishes before the answer says that the answer is awaited."
+  (org-pomodoro-extras-test--with-auto-start
+    (let ((org-pomodoro-extras-ask-command '("/bin/sleep" "30"))
+          echo)
+      (cl-letf (((symbol-function 'org-pomodoro-notify) #'ignore)
+                ((symbol-function 'message)
+                 (lambda (format &rest args)
+                   (setq echo (apply #'format format args)))))
+        (org-pomodoro-extras--ask)
+        (run-hooks 'org-pomodoro-break-finished-hook))
+      (should-not org-pomodoro-extras--auto-start-timer)
+      (should (equal echo
+                     "The next pomodoro starts when you answer on your phone")))))
+
+(ert-deftest org-pomodoro-extras-test-late-yes-starts-wait ()
+  "A yes that comes after the break starts the wait; one during it does not."
+  (org-pomodoro-extras-test--with-auto-start
+    (org-pomodoro-extras-test--run-break :short-break 60)
+    (org-pomodoro-extras--note-answer "yes")
+    (should-not org-pomodoro-extras--auto-start-timer)
+    (setq org-pomodoro-state :none)
+    (org-pomodoro-extras--note-answer "yes")
+    (should org-pomodoro-extras--auto-start-timer)
+    (org-pomodoro-extras--cancel-auto-start)))
+
 (ert-deftest org-pomodoro-extras-test-break-end-ignored-while-locked ()
   "A break that finishes while the lock is running starts no wait."
   (org-pomodoro-extras-test--with-auto-start
     (let ((org-pomodoro-extras-break-lock-command '("/bin/sleep" "30")))
+      (setq org-pomodoro-extras--answer 'yes)
       (org-pomodoro-extras-start-break-lock)
       (unwind-protect
           (progn
             (run-hooks 'org-pomodoro-break-finished-hook)
             (should-not org-pomodoro-extras--auto-start-timer))
-        (set-process-sentinel org-pomodoro-extras--break-lock-process #'ignore)
-        (kill-buffer (process-buffer org-pomodoro-extras--break-lock-process))))))
+        (org-pomodoro-extras-test--discard
+         org-pomodoro-extras--break-lock-process)))))
 
-(ert-deftest org-pomodoro-extras-test-break-end-ignored-without-delay ()
-  "A finished break starts no wait when the delay is nil."
+(ert-deftest org-pomodoro-extras-test-break-end-ignored-when-off ()
+  "A finished break starts no wait when the option is off."
   (org-pomodoro-extras-test--with-auto-start
-    (let ((org-pomodoro-extras-auto-start-delay nil))
+    (let ((org-pomodoro-extras-auto-start nil))
+      (setq org-pomodoro-extras--answer 'yes)
       (run-hooks 'org-pomodoro-break-finished-hook)
       (should-not org-pomodoro-extras--auto-start-timer))))
 
-(defun org-pomodoro-extras-test--check-presence (idle)
+(ert-deftest org-pomodoro-extras-test-own-pomodoro-withdraws-question ()
+  "Starting or killing a pomodoro yourself ends the question and the wait.
+An answer that the withdrawn question prints afterwards is ignored."
+  (org-pomodoro-extras-test--with-auto-start
+    (dolist (hook '(org-pomodoro-started-hook org-pomodoro-killed-hook))
+      (let ((org-pomodoro-extras-ask-command
+             '("/bin/sh" "-c" "trap 'echo yes; exit 0' INT; sleep 30 & wait")))
+        (org-pomodoro-extras--ask))
+      (let ((process org-pomodoro-extras--ask-process))
+        (accept-process-output nil 0.3)
+        (setq org-pomodoro-extras--auto-start-timer
+              (run-at-time 3600 nil #'ignore))
+        (run-hooks hook)
+        (should-not org-pomodoro-extras--ask-process)
+        (should-not org-pomodoro-extras--auto-start-timer)
+        (with-timeout (10 (ert-fail "The question was not interrupted"))
+          (while (process-live-p process)
+            (accept-process-output nil 0.05)))
+        (should-not org-pomodoro-extras--answer)))))
+
+(defun org-pomodoro-extras-test--check-presence (idle &optional minibuffer)
   "Run one presence check and return what it did.
-IDLE is the number of seconds without input.  Return a cons of whether a
-pomodoro was started and whether the wait goes on."
+IDLE is the number of seconds without input.  If MINIBUFFER is non-nil, the
+minibuffer is in use.  Return a cons of whether a pomodoro was started and
+whether the wait goes on."
   (let (started)
     (setq org-pomodoro-extras--auto-start-timer (run-at-time 3600 nil #'ignore))
     (cl-letf (((symbol-function 'org-user-idle-seconds) (lambda () idle))
+              ((symbol-function 'active-minibuffer-window)
+               (lambda () minibuffer))
               ((symbol-function 'org-pomodoro-extras--start-next)
                (lambda () (setq started t)))
               ((symbol-function 'message) #'ignore))
@@ -244,6 +362,11 @@ pomodoro was started and whether the wait goes on."
   "The pomodoro does not start while you are away, and the wait goes on."
   (org-pomodoro-extras-test--with-auto-start
     (should (equal (org-pomodoro-extras-test--check-presence 600) '(nil . t)))))
+
+(ert-deftest org-pomodoro-extras-test-minibuffer-keeps-waiting ()
+  "The pomodoro does not start while the minibuffer is in use."
+  (org-pomodoro-extras-test--with-auto-start
+    (should (equal (org-pomodoro-extras-test--check-presence 3 t) '(nil . t)))))
 
 (ert-deftest org-pomodoro-extras-test-limit-ends-wait ()
   "Past the limit the wait ends without a pomodoro, even if you are here."
@@ -280,24 +403,28 @@ and point is there."
           (let ((inhibit-message t))
             (org-clock-cancel)))))))
 
-(defun org-pomodoro-extras-test--start-next ()
+(defun org-pomodoro-extras-test--start-next (&optional chosen)
   "Start the next pomodoro from another buffer and return what happened.
-Return a plist: :started is (STATE BUFFER HEADING) as the pomodoro started,
-:notice is the notification's title and body, and :message is the echo."
-  (let (started notice echo)
+CHOSEN is what the prompt for a task returns: a marker, or nil for a prompt
+that is quit.  Return a plist: :started is (STATE BUFFER HEADING) as the
+pomodoro started, :notice is the notification's title and body, :message is
+the echo, and :asked is whether there was a prompt for a task."
+  (let (started notice echo asked)
     (cl-letf (((symbol-function 'org-pomodoro-start)
                (lambda (state)
                  (setq started
                        (list state (current-buffer) (org-get-heading t t t t)))))
               ((symbol-function 'org-pomodoro-notify)
                (lambda (title body) (setq notice (list title body))))
+              ((symbol-function 'org-pomodoro-extras--read-task)
+               (lambda () (setq asked t) chosen))
               ((symbol-function 'message)
                (lambda (format &rest args)
                  (unless inhibit-message
                    (setq echo (apply #'format format args))))))
       (with-temp-buffer
         (org-pomodoro-extras--start-next)))
-    (list :started started :notice notice :message echo)))
+    (list :started started :notice notice :message echo :asked asked)))
 
 (ert-deftest org-pomodoro-extras-test-start-next-resumes-last-task ()
   "The next pomodoro clocks in the last task and starts on its heading."
@@ -307,6 +434,7 @@ Return a plist: :started is (STATE BUFFER HEADING) as the pomodoro started,
      (lambda ()
        (let ((buffer (current-buffer))
              (result (org-pomodoro-extras-test--start-next)))
+         (should-not (plist-get result :asked))
          (should (equal (plist-get result :started)
                         (list :pomodoro buffer "Task")))
          (should (equal (plist-get result :notice) '("Pomodoro started" "Task")))
@@ -315,44 +443,90 @@ Return a plist: :started is (STATE BUFFER HEADING) as the pomodoro started,
          (should (equal org-clock-heading "Task"))
          (should org-pomodoro-last-clock-in))))))
 
-(ert-deftest org-pomodoro-extras-test-start-next-skips-done-task ()
-  "No pomodoro starts on a task that is done, and the user is told."
+(ert-deftest org-pomodoro-extras-test-start-next-asks-when-task-is-done ()
+  "When the last task is done, the pomodoro starts on the task you choose."
+  (org-pomodoro-extras-test--with-auto-start
+    (org-pomodoro-extras-test--call-with-task
+     "DONE"
+     (lambda ()
+       (let* ((buffer (current-buffer))
+              (result (org-pomodoro-extras-test--start-next
+                       (copy-marker (point-min)))))
+         (should (plist-get result :asked))
+         (should (equal (plist-get result :started)
+                        (list :pomodoro buffer "Other")))
+         (should (equal org-clock-heading "Other")))))))
+
+(ert-deftest org-pomodoro-extras-test-start-next-needs-a-chosen-task ()
+  "When the prompt for a task is quit, nothing starts and the user is told."
   (org-pomodoro-extras-test--with-auto-start
     (org-pomodoro-extras-test--call-with-task
      "DONE"
      (lambda ()
        (let ((result (org-pomodoro-extras-test--start-next)))
+         (should (plist-get result :asked))
          (should-not (plist-get result :started))
          (should-not (org-clocking-p))
          (should (equal (plist-get result :message)
-                        "Pomodoro not started: the task clocked last is done"))
+                        "Pomodoro not started: no task was chosen"))
          (should (equal (plist-get result :notice)
-                        '("Pomodoro not started"
-                          "The task clocked last is done."))))))))
+                        '("Pomodoro not started" "No task was chosen."))))))))
 
-(ert-deftest org-pomodoro-extras-test-start-next-needs-a-task ()
-  "No pomodoro starts when no task was clocked before, and the user is told."
+(ert-deftest org-pomodoro-extras-test-start-next-asks-without-history ()
+  "When no task was clocked before, there is a prompt for one."
   (org-pomodoro-extras-test--with-auto-start
     (let* ((org-clock-history nil)
            (result (org-pomodoro-extras-test--start-next)))
-      (should-not (plist-get result :started))
-      (should (equal (plist-get result :message)
-                     "Pomodoro not started: there is no task to clock in")))))
+      (should (plist-get result :asked))
+      (should-not (plist-get result :started)))))
+
+(ert-deftest org-pomodoro-extras-test-read-task-returns-chosen-heading ()
+  "The prompt offers no default and returns a marker at the chosen heading."
+  (let ((file (make-temp-file "org-pomodoro-extras-test" nil ".org"
+                              "* TODO One\n* TODO Two\n"))
+        (org-refile-history '("Stale"))
+        default)
+    (unwind-protect
+        (cl-letf (((symbol-function 'org-refile-get-location)
+                   (lambda (&rest _)
+                     (setq default (car org-refile-history))
+                     (list "Two" file nil 12))))
+          (let ((task (org-pomodoro-extras--read-task)))
+            (should-not default)
+            (should (equal (org-with-point-at task (org-get-heading t t t t))
+                           "Two"))
+            (kill-buffer (marker-buffer task))))
+      (delete-file file))))
+
+(ert-deftest org-pomodoro-extras-test-read-task-quit-returns-nil ()
+  "A prompt that is quit, or that fails, returns nil."
+  (cl-letf (((symbol-function 'org-refile-get-location)
+             (lambda (&rest _) (signal 'quit nil))))
+    (should-not (org-pomodoro-extras--read-task)))
+  (cl-letf (((symbol-function 'org-refile-get-location)
+             (lambda (&rest _) (user-error "No refile targets")))
+            ((symbol-function 'message) #'ignore))
+    (should-not (org-pomodoro-extras--read-task))))
 
 (ert-deftest org-pomodoro-extras-test-chain-starts-next-pomodoro ()
-  "A finished pomodoro, a tap and the rest lead to a pomodoro on the same task.
+  "A finished pomodoro, a tap, a yes and a break lead to the next pomodoro.
 Nothing in `org-pomodoro' is replaced except its notifications, so the timers,
-the hooks and the clock are the real ones.  The lock outlasts the first break."
+the hooks and the clock are the real ones.  The lock outlasts the first break,
+and the break after the tap has the usual length."
   (org-pomodoro-extras-test--with-auto-start
     (let ((org-pomodoro-length 0.01)
-          (org-pomodoro-short-break-length 0.01)
-          (org-pomodoro-long-break-length 0.01)
-          (org-pomodoro-extras-auto-start-delay 0.01)
+          (org-pomodoro-short-break-length 0.02)
+          (org-pomodoro-long-break-length 0.02)
+          (org-pomodoro-extras-ask-command '("/bin/sh" "-c" "echo yes"))
           (org-pomodoro-extras-break-lock-command
            '("/bin/sh" "-c" "sleep 2; echo tapped"))
-          (starts 0))
+          (starts 0)
+          tapped)
       (setq org-pomodoro-extras--last-finished nil)
-      (add-hook 'org-pomodoro-started-hook (lambda () (setq starts (1+ starts))))
+      (add-hook 'org-pomodoro-started-hook (lambda () (setq starts (1+ starts))) t)
+      (advice-add 'org-pomodoro-extras--start-rest :before
+                  (lambda () (setq tapped (current-time)))
+                  '((name . org-pomodoro-extras-test)))
       (cl-letf (((symbol-function 'org-pomodoro-notify) #'ignore)
                 ((symbol-function 'org-user-idle-seconds) (lambda () 0)))
         (org-pomodoro-extras-test--call-with-task
@@ -371,15 +545,14 @@ the hooks and the clock are the real ones.  The lock outlasts the first break."
                      (while (< starts 2)
                        (accept-process-output nil 0.05)))
                    (should (eq org-pomodoro-state :pomodoro))
+                   (should (>= (float-time (time-since tapped)) 1))
                    (should (eq (marker-buffer org-clock-marker) buffer))
                    (should (equal org-clock-heading "Task")))
+               (advice-remove 'org-pomodoro-extras--start-rest
+                              'org-pomodoro-extras-test)
                (org-pomodoro-reset)
                (org-pomodoro-extras--cancel-auto-start)
-               (when (process-live-p org-pomodoro-extras--break-lock-process)
-                 (set-process-sentinel org-pomodoro-extras--break-lock-process
-                                       #'ignore)
-                 (kill-buffer
-                  (process-buffer org-pomodoro-extras--break-lock-process)))))))))))
+               (org-pomodoro-extras-test--discard
+                org-pomodoro-extras--break-lock-process)))))))))
 
 (provide 'org-pomodoro-extras-test)
-;;; org-pomodoro-extras-test.el ends here

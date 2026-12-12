@@ -29,10 +29,11 @@ Claude Code reads `.claude.json` from `$CLAUDE_CONFIG_DIR`, not `$HOME`, when th
 
 Claude Code expands `${VAR}` references but does not resolve `op://` secrets
 natively. Use an explicit resolver or an approved parent-process environment
-injection path. For Epoch Automations credentials, the stdio server can run
-through `bin/op-automations run --env-file FILE -- SERVER ...`; follow
-`secrets.md` for the owning account and never route personal/Tlön secrets
-through the Epoch service account. HTTP header expansion needs the resolved
+injection path. For credentials in an account's automation vault, the stdio
+server can run through
+`bin/op-automations @ACCOUNT run --env-file FILE -- SERVER ...`; follow
+`secrets.md` for the owning account and never route one account's secrets
+through another account's service account. HTTP header expansion needs the resolved
 value in Claude's parent environment.
 
 For account-specific credentials, keep references in each account's MCP `env`
@@ -42,7 +43,7 @@ per server, preserving per-account `env` entries. To add an account-specific
 reference:
 
 1. Add the reference to the appropriate per-account `.claude.json`, such as
-   `~/.claude-tlon/.claude.json` or `~/.claude-epoch/.claude.json`, and verify
+   `~/.claude-tlon/.claude.json` or `~/.claude-forethought/.claude.json`, and verify
    that account's launcher can resolve it without displaying the value.
 2. Leave the canonical `~/.claude.json` with an empty `env` for that server.
 
@@ -55,7 +56,7 @@ hook described under "Hooks".
 ## Current inventory
 
 - User-level: empty.
-- Project-local: `$EPOCH_WORKSPACE/.mcp.json` (normally `~/repos/epoch/ai-enablement/.mcp.json`) and the private root's `~/repos/epoch-notes/.mcp.json` hold `asana`, both launching the workspace's `scripts/run-asana-mcp.sh`; `~/source/ForumMagnum/.mcp.json` holds `playwright`; `~/repos/forethought/.mcp.json` (untracked; the folder is not a repo) holds `notion`, Notion's hosted OAuth server (`https://mcp.notion.com/mcp`, no local secret), for Forethought's Notion workspace (the Autumn Sprint tasks moved to Linear on 2 Nov 2026). These are exceptions, not the default service-access path. The Epoch Asana MCP is the canonical Asana interface for reads and writes, and its token must resolve to `pablo@epoch.ai`; verify with `$EPOCH_WORKSPACE/scripts/check-asana-mcp-identity.sh` after any Asana token change, then restart the agent session so the running MCP server picks up the new environment. Airtable is no longer loaded as a broad Epoch MCP server; use project scripts, the Airtable REST API, or hosted connectors for explicit Airtable tasks. The email-triage bot Gmail account is accessed through `claude/bin/gmail.py --account email-triage`, not an MCP server. The global shared-systems rule still requires explicit user confirmation before creating or updating tasks.
+- Project-local: `~/source/ForumMagnum/.mcp.json` holds `playwright`; `~/repos/forethought/.mcp.json` (untracked; the folder is not a repo) holds `notion`, Notion's hosted OAuth server (`https://mcp.notion.com/mcp`, no local secret), for Forethought's Notion workspace (the Autumn Sprint tasks moved to Linear on 2 Nov 2026). These are exceptions, not the default service-access path. The global shared-systems rule still requires explicit user confirmation before creating or updating tasks.
 - claude.ai connectors: disabled globally in Claude Code with
   `disableClaudeAiConnectors: true` in the shared user settings. Hosted
   connectors may remain connected for claude.ai surfaces, but Claude Code does

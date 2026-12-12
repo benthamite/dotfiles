@@ -15,6 +15,7 @@
 | =repair.md= | A task adds, moves, changes or retires a scheduled or always-on job, or touches a watchdog that diagnoses and fixes failed automations (the launchd responder, the ph-ps watchdog, Epoch's alert-responder); the principle is that every job is covered by a repair watchdog meeting one standard, or carries a dated opt-out. |
 | =scheduling.md= | A task adds, changes or diagnoses when an automation runs (cron, GitHub =schedule=, launchd timers, retries); the principle is a second trigger from =launchd-heartbeat='s supervisor for jobs that must run on time, and runs that plan from fresh state. |
 | =secrets.md= | Before reading, storing, sharing, moving, or otherwise handling credentials and secret-bearing configuration. |
+| =secrets-vaults.md= | A task needs the name, field, readers or copies of an item in the Forethought or BAISH 1Password vaults, or rotates one; it is the item inventory that =secrets.md= points to, encrypted with git-crypt. |
 | =service-access.md= | A task needs any external service or the Forethought Chrome profile; its first table lists the services and each one's local tool, and it holds the procedures for using them and the principle that an automation needing Pablo's message history reads Protean's store under Protean's visibility rule. Browser rules live in the =chrome-use= skill. |
 | =time-machine.md= | Time Machine backups to the NAS fail or stall, the Mac freezes with unkillable processes, or anything touches the backup volume or =/etc/nsmb.conf=. |
 | =xprotect-kills.md= | Emacs or an agent session vanishes with no crash report, macOS shows "Malicious Script Blocked", or a command would put many file names (or a name that is also a host name) on a command line. |
@@ -28,7 +29,10 @@ not reproduce or run credential-bearing recipes merely to document them.
 [[file:mcp-servers.md][mcp-servers.md]] is safe to read for server topology and placement, but resolved
 per-account environment values remain secrets. [[file:secrets.md][secrets.md]] is handling policy rather
 than a credential file, and its rule remains the same: never print or quote a
-resolved secret.
+resolved secret. [[file:secrets-vaults.md][secrets-vaults.md]] holds item names and locations, no secret
+values; it is encrypted because this repository is public, so read it when a
+task needs it and never copy its contents into a tracked plaintext file, a
+commit message or a log.
 
 The index deliberately contains only the tracked reference documents in this
 directory. Add a row when a new reference becomes part of the supported

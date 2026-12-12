@@ -1679,21 +1679,27 @@ def manifest_skill_removed(base: dict, candidate: dict, skill: str) -> bool:
     )
 
 
-def global_skill_dir_exists(skill: str) -> bool:
+def global_skill_dir_exists(skill: str, root: Path | None = None) -> bool:
     """Whether SKILL names a skill directory rather than a file beside them.
 
     Files that live directly under ``skills/`` -- the README index, for one --
     are not skills, but splitting the path on ``/`` yields their filename, and
     treating that as a skill name blocks every commit that touches them.
+
+    ROOT is the tree being committed, a linked worktree included: read from
+    the main checkout, a skill removed in a worktree still looked present and
+    its removal was refused as drift.
     """
-    return (ROOT / "claude" / "skills" / skill).is_dir() or (
-        ROOT / "codex" / "skills" / skill
+    root = ROOT if root is None else root
+    return (root / "claude" / "skills" / skill).is_dir() or (
+        root / "codex" / "skills" / skill
     ).is_dir()
 
 
-def global_skill_files_absent(skill: str) -> bool:
-    return not (ROOT / "claude" / "skills" / skill / "SKILL.md").exists() and not (
-        ROOT / "codex" / "skills" / skill / "SKILL.md"
+def global_skill_files_absent(skill: str, root: Path | None = None) -> bool:
+    root = ROOT if root is None else root
+    return not (root / "claude" / "skills" / skill / "SKILL.md").exists() and not (
+        root / "codex" / "skills" / skill / "SKILL.md"
     ).exists()
 
 
@@ -2516,12 +2522,12 @@ def guard_changed_paths(
                 )
         elif include_global and path.startswith("claude/skills/"):
             skill = path.removeprefix("claude/skills/").split("/", 1)[0]
-            if not global_skill_dir_exists(skill):
+            if not global_skill_dir_exists(skill, repo_root):
                 continue
             if skill in processed_global_skills:
                 continue
             processed_global_skills.add(skill)
-            if manifest_skill_removed(base_manifest, candidate_manifest, skill) and global_skill_files_absent(skill):
+            if manifest_skill_removed(base_manifest, candidate_manifest, skill) and global_skill_files_absent(skill, repo_root):
                 continue
             drift = skill_sync_problems(skill, repo_root)
             if not drift:
@@ -2544,12 +2550,12 @@ def guard_changed_paths(
                 )
         elif include_global and path.startswith("codex/skills/"):
             skill = path.removeprefix("codex/skills/").split("/", 1)[0]
-            if not global_skill_dir_exists(skill):
+            if not global_skill_dir_exists(skill, repo_root):
                 continue
             if skill in processed_global_skills:
                 continue
             processed_global_skills.add(skill)
-            if manifest_skill_removed(base_manifest, candidate_manifest, skill) and global_skill_files_absent(skill):
+            if manifest_skill_removed(base_manifest, candidate_manifest, skill) and global_skill_files_absent(skill, repo_root):
                 continue
             drift = skill_sync_problems(skill, repo_root)
             if not drift:

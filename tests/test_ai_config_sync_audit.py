@@ -3728,6 +3728,17 @@ class DotfilesWorktreeTests(unittest.TestCase):
         self.assertEqual([], self.module.skill_sync_problems("demo", self.main))
         self.assertTrue(self.module.skill_sync_problems("demo", self.worktree))
 
+    def test_a_skill_removed_in_a_worktree_is_absent_from_the_tree_being_committed(self):
+        for root in (self.main, self.worktree):
+            self.write(root, "claude/skills/demo/SKILL.md", "---\nname: demo\n---\nBody.\n")
+            self.write(root, "codex/skills/demo/SKILL.md", "---\nname: demo\n---\nBody.\n")
+        shutil.rmtree(self.worktree / "claude/skills/demo")
+        shutil.rmtree(self.worktree / "codex/skills/demo")
+        self.assertTrue(self.module.global_skill_dir_exists("demo"))
+        self.assertFalse(self.module.global_skill_files_absent("demo"))
+        self.assertFalse(self.module.global_skill_dir_exists("demo", self.worktree))
+        self.assertTrue(self.module.global_skill_files_absent("demo", self.worktree))
+
 
 if __name__ == "__main__":
     unittest.main()

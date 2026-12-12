@@ -718,7 +718,8 @@ def _deny_op_secret_output(tool: str, reason: str) -> Result:
     return Result.deny(
         "BLOCKED: " + tool + " would print a 1Password secret into agent output: " + reason + ".\n\nInvoking "
         "`op-automations` or `op-desktop` is fine; printing what they return is not. Allowed shapes: `op-automations "
-        "run --env-file F -- <program>` (masked; not a shell or environment dumper); `X=$(op-automations read REF)` "
+        "@ACCOUNT run --env-file F -- <program>` (masked; not a shell or environment dumper); "
+        "`X=$(op-automations @ACCOUNT read REF)` "
         "used by a non-printing command; `read REF > file`, or piped to `pbcopy`, `gh secret set`, `wrangler secret "
         "put`; `item get ID --format=json | jq` selecting only metadata keys; `document get`/`inject` with "
         "`--out-file`; writes without `--format`. Anything else is denied.")

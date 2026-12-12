@@ -111,18 +111,18 @@ class ShimRoutingTest(unittest.TestCase):
         self.assertTrue(out.startswith("op-desktop "), out)
 
     def test_automations_reference_uses_the_service_account(self):
-        out = self.route("read", "op://Automations/Ahrefs API/credential")
-        self.assertTrue(out.startswith("op-automations "), out)
+        out = self.route("read", "op://Automations/Some Item/credential")
+        self.assertTrue(out.startswith("op-automations @epoch "), out)
 
     def test_explicit_automations_vault_flag_uses_the_service_account(self):
         self.assertTrue(
             self.route("item", "get", "Foo", "--vault", "Automations").startswith(
-                "op-automations "
+                "op-automations @epoch "
             )
         )
         self.assertTrue(
             self.route("item", "get", "Foo", "--vault=Automations").startswith(
-                "op-automations "
+                "op-automations @epoch "
             )
         )
 
@@ -184,7 +184,7 @@ class ShimRoutingTest(unittest.TestCase):
             )
             env_file.flush()
             out = self.route("run", f"--env-file={env_file.name}", "--", "env")
-        self.assertTrue(out.startswith("op-automations "), out)
+        self.assertTrue(out.startswith("op-automations @epoch "), out)
 
     def test_mixed_vault_env_file_run_uses_the_broker(self):
         """A mixed env file cannot use the Automations-only service account."""

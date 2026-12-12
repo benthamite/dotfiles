@@ -36,7 +36,7 @@ class CalendarAuthTests(unittest.TestCase):
     def test_broker_read_never_invokes_raw_op(self):
         with mock.patch.object(calendar.auth.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "grant\n")) as run:
             self.assertEqual(calendar.auth._op_read("op://Automations/item/credential"), "grant")
-            self.assertEqual(run.call_args.args[0], [calendar.auth.BROKER,"cache", "read", "op://Automations/item/credential"])
+            self.assertEqual(run.call_args.args[0], [calendar.auth.BROKER, "@epoch", "cache", "read", "op://Automations/item/credential"])
             self.assertEqual(run.call_args.kwargs["timeout"], 45)
 
     def test_broker_is_addressed_by_path_not_by_name(self):
@@ -56,9 +56,9 @@ class CalendarAuthTests(unittest.TestCase):
         self.assertEqual(
             [call.args[0] for call in run.call_args_list],
             [
-                [calendar.auth.BROKER,"cache", "forget", calendar.auth.CLIENT_OP["epoch"][0]],
-                [calendar.auth.BROKER,"cache", "forget", calendar.auth.CLIENT_OP["epoch"][1]],
-                [calendar.auth.BROKER,"cache", "forget", calendar.auth.REFRESH_TOKEN_OP["epoch"]],
+                [calendar.auth.BROKER, "@epoch", "cache", "forget", calendar.auth.CLIENT_OP["epoch"][0]],
+                [calendar.auth.BROKER, "@epoch", "cache", "forget", calendar.auth.CLIENT_OP["epoch"][1]],
+                [calendar.auth.BROKER, "@epoch", "cache", "forget", calendar.auth.REFRESH_TOKEN_OP["epoch"]],
             ],
         )
 

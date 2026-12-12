@@ -302,7 +302,7 @@ def _op_read(path, cached=False):
     verb = ["cache", "read"] if cached else ["read"]
     try:
         out = subprocess.run(
-            ["op-automations", *verb, path], check=False, capture_output=True,
+            ["op-automations", "@epoch", *verb, path], check=False, capture_output=True,
             text=True, timeout=REQUEST_TIMEOUT,
         )
     except subprocess.TimeoutExpired:
@@ -428,7 +428,7 @@ def _forget_tokens():
 def _cached_refs(ws):
     """Return the account selector and references of WS's cached credentials."""
     if ws["source"] == "op":
-        return [], [f"{ws['op_path']}/xoxc_token", f"{ws['op_path']}/xoxd_token"]
+        return ["@epoch"], [f"{ws['op_path']}/xoxc_token", f"{ws['op_path']}/xoxd_token"]
     if ws["source"] == "automation" and ws.get("cached", True):
         return [f"@{ws.get('account', 'personal')}"], [_automation_ref(ws["item"], ws["token_field"]),
                                _automation_ref(ws["item"], ws["cookie_field"])]

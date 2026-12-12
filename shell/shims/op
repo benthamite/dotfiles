@@ -13,7 +13,7 @@
 #
 # This shim makes the routing automatic instead of remembered:
 #
-#   Automations vault -> op-automations (read-only service account, no prompt)
+#   Automations vault -> op-automations @epoch (read-only service account, no prompt)
 #   everything else   -> op-desktop     (one prompt per 10-minute window)
 #
 # Reached two ways, because neither alone covers every context:
@@ -131,7 +131,8 @@ if [ -n "$automations" ] && [ -z "$other_vault" ]; then
 	if [ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]; then
 		exec "$REAL" "$@"
 	fi
-	exec op-automations "$@"
+	# Automations (plural) is Epoch's vault; the broker needs its account named.
+	exec op-automations @epoch "$@"
 fi
 
 # Everything else is desktop-gated: personal vaults, writes, share links. Note

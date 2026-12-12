@@ -133,7 +133,7 @@ def read_personal_automation(title):
 def read_op(ref):
     """Return the value at the Epoch 1Password reference REF."""
     result = subprocess.run(
-        ["op-automations", "read", ref],
+        ["op-automations", "@epoch", "read", ref],
         capture_output=True,
         check=False,
         text=True,
@@ -191,7 +191,7 @@ def authorized_email(access_token):
 
 def forget_cached_token(spec):
     """Drop op-automations' cached copy of the old token so timers read the new one."""
-    selector = [] if spec["vault"] == "Automations" else [spec.get("selector", "@personal")]
+    selector = ["@epoch"] if spec["vault"] == "Automations" else [spec.get("selector", "@personal")]
     ref = f"op://{spec['vault']}/{spec['item']}/{spec['field']}"
     subprocess.run(
         ["op-automations", *selector, "cache", "forget", ref],

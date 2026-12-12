@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
 # Run 1Password CLI commands with a read-only service account.
 #
-# Usage: op-automations [@ACCOUNT] OP-ARGS...
+# Usage: op-automations @ACCOUNT OP-ARGS...
 #
-# Without @ACCOUNT the service account is Epoch's Automations one; @personal,
-# @tlon and @forethought select the read-only service accounts of those
-# 1Password accounts' "Automation" vaults.  Every token lives in the login
-# Keychain as a generic password named op-service-account/ACCOUNT-automation.
-# Epoch reads reuse an inherited OP_SERVICE_ACCOUNT_TOKEN, which Epoch tools
-# set; the other accounts ignore it, so that another account's token is never
-# used by mistake.
+# @personal, @tlon and @forethought select the read-only service accounts of
+# those 1Password accounts' "Automation" vaults; @epoch selects Epoch's
+# "Automations" one, kept until Pablo deletes his Epoch credentials.  Every
+# token lives in the login Keychain as a generic password named
+# op-service-account/ACCOUNT-automation.  Epoch reads reuse an inherited
+# OP_SERVICE_ACCOUNT_TOKEN, which Epoch tools set; the other accounts ignore
+# it, so that another account's token is never used by mistake.
+#
+# The account is required.  Until 2026-12-12 a call without one went to Epoch's
+# service account; Pablo has left Epoch, so a bare call now refuses rather than
+# guess an account.
 
 set -euo pipefail
 
-account=epoch
+accounts='@personal|@tlon|@forethought|@epoch'
+account=""
 if [[ "${1:-}" == @* ]]; then
   account=${1#@}
   shift
@@ -21,16 +26,20 @@ fi
 
 case "$account" in
   epoch | personal | tlon | forethought) ;;
+  "")
+    printf 'op-automations: name the account first: op-automations %s OP-ARGS...\n' "$accounts" >&2
+    exit 2
+    ;;
   *)
-    printf 'op-automations: unknown account @%s\n' "$account" >&2
+    printf 'op-automations: unknown account @%s (expected %s)\n' "$account" "$accounts" >&2
     exit 2
     ;;
 esac
 
 # Cached reads for programs on timers:
 #
-#   op-automations [@ACCOUNT] cache read [--ttl DURATION] op://REF
-#   op-automations [@ACCOUNT] cache forget op://REF
+#   op-automations @ACCOUNT cache read [--ttl DURATION] op://REF
+#   op-automations @ACCOUNT cache forget op://REF
 #
 # The personal account allows about 1,000 service-account requests a day, and
 # a job that reads its credential every minute exhausts that on its own; failed
@@ -45,8 +54,8 @@ esac
 cache_backoff_seconds=600
 
 cache_usage() {
-  printf 'usage: op-automations [@ACCOUNT] cache read [--ttl DURATION] op://REF\n' >&2
-  printf '       op-automations [@ACCOUNT] cache forget op://REF\n' >&2
+  printf 'usage: op-automations @ACCOUNT cache read [--ttl DURATION] op://REF\n' >&2
+  printf '       op-automations @ACCOUNT cache forget op://REF\n' >&2
   exit 2
 }
 

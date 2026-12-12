@@ -69,7 +69,7 @@ class OpAutomationsTest(unittest.TestCase):
             return result, calls
 
     def test_loads_epoch_token_from_keychain_once_and_passes_arguments(self):
-        result, calls = self.run_wrapper()
+        result, calls = self.run_wrapper(prefix=("@epoch",))
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls.count("keychain:"), 1)
@@ -78,14 +78,14 @@ class OpAutomationsTest(unittest.TestCase):
         self.assertIn("op-args:item list --vault Automations", calls)
 
     def test_reuses_inherited_service_account_without_reading_keychain(self):
-        result, calls = self.run_wrapper(inherited_token="already-loaded")
+        result, calls = self.run_wrapper(prefix=("@epoch",), inherited_token="already-loaded")
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("keychain:", calls)
         self.assertIn("op-token:already-loaded", calls)
 
     def test_refuses_to_run_op_when_epoch_keychain_token_is_missing(self):
-        result, calls = self.run_wrapper(keychain_output="", keychain_status=44)
+        result, calls = self.run_wrapper(prefix=("@epoch",), keychain_output="", keychain_status=44)
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("op-service-account/epoch-automation", result.stderr)
@@ -112,6 +112,14 @@ class OpAutomationsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("-s op-service-account/forethought-automation -w", calls)
         self.assertIn("op-token:keychain-token", calls)
+
+    def test_a_call_without_an_account_is_refused_with_the_accounts_named(self):
+        # Until 2026-12-12 a bare call used Epoch's service account.
+        result, calls = self.run_wrapper(inherited_token="epoch-token")
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("@personal|@tlon|@forethought|@epoch", result.stderr)
+        self.assertEqual(calls, "")
 
     def test_unknown_account_selector_is_rejected(self):
         result, calls = self.run_wrapper(prefix=("@nosuch",))
@@ -190,35 +198,35 @@ class OpAutomationsCacheTest(unittest.TestCase):
         self.assertIn("tmutil:addexclusion", self.log_path.read_text())
 
     def test_expired_entry_is_replaced_by_one_fresh_read(self):
-        self.broker("cache", "read", self.REF)
+        self.broker("@personal", "cache", "read", self.REF)
         [entry] = self.entries()
         old = entry.stat().st_mtime - 7200
         os.utime(entry, (old, old))
 
-        result = self.broker("cache", "read", "--ttl", "1h", self.REF)
+        result = self.broker("@personal", "cache", "read", "--ttl", "1h", self.REF)
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.op_calls()), 2)
         self.assertGreater(entry.stat().st_mtime, old)
 
     def test_ttl_is_honoured_for_younger_entries(self):
-        self.broker("cache", "read", self.REF)
+        self.broker("@personal", "cache", "read", self.REF)
         [entry] = self.entries()
         old = entry.stat().st_mtime - 1800
         os.utime(entry, (old, old))
 
-        self.broker("cache", "read", "--ttl=1h", self.REF)
+        self.broker("@personal", "cache", "read", "--ttl=1h", self.REF)
 
         self.assertEqual(len(self.op_calls()), 1)
 
     def test_forget_forces_exactly_one_fresh_read(self):
-        self.broker("cache", "read", self.REF)
-        forget = self.broker("cache", "forget", self.REF)
+        self.broker("@personal", "cache", "read", self.REF)
+        forget = self.broker("@personal", "cache", "forget", self.REF)
         self.assertEqual((forget.returncode, forget.stdout), (0, ""))
         self.assertEqual(self.entries(), [])
 
-        self.broker("cache", "read", self.REF)
-        self.broker("cache", "read", self.REF)
+        self.broker("@personal", "cache", "read", self.REF)
+        self.broker("@personal", "cache", "read", self.REF)
 
         self.assertEqual(len(self.op_calls()), 2)
 
@@ -243,13 +251,13 @@ class OpAutomationsCacheTest(unittest.TestCase):
 
     def test_backoff_expires(self):
         self.status_path.write_text("1")
-        self.broker("cache", "read", self.REF)
+        self.broker("@personal", "cache", "read", self.REF)
         [marker] = self.cache_dir().glob("*.failed")
         old = marker.stat().st_mtime - 601
         os.utime(marker, (old, old))
         self.status_path.write_text("0")
 
-        result = self.broker("cache", "read", self.REF)
+        result = self.broker("@personal", "cache", "read", self.REF)
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(list(self.cache_dir().glob("*.failed")), [])
@@ -278,7 +286,7 @@ class OpAutomationsCacheTest(unittest.TestCase):
                 self.status_path.write_text("hang")
                 self.op_pid_path.unlink(missing_ok=True)
                 broker = subprocess.Popen(
-                    [str(WRAPPER), "cache", "read", self.REF],
+                    [str(WRAPPER), "@personal", "cache", "read", self.REF],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self.env,
                 )
                 self.assertTrue(self.wait_for(
@@ -302,7 +310,7 @@ class OpAutomationsCacheTest(unittest.TestCase):
         fresh = self.cache_dir() / ".read.def456"
         fresh.write_text("in-flight")
 
-        result = self.broker("cache", "read", self.REF)
+        result = self.broker("@personal", "cache", "read", self.REF)
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(stale.exists())
@@ -318,12 +326,13 @@ class OpAutomationsCacheTest(unittest.TestCase):
 
     def test_malformed_requests_are_rejected_without_op(self):
         for args in (
-            ("cache", "read", "Automation/item/credential"),
-            ("cache", "read", "--ttl", "soon", self.REF),
-            ("cache", "read", self.REF, "extra"),
-            ("cache", "forget", "--ttl", "1h", self.REF),
-            ("cache", "purge", self.REF),
-            ("cache",),
+            ("@personal", "cache", "read", "Automation/item/credential"),
+            ("@personal", "cache", "read", "--ttl", "soon", self.REF),
+            ("@personal", "cache", "read", self.REF, "extra"),
+            ("@personal", "cache", "forget", "--ttl", "1h", self.REF),
+            ("@personal", "cache", "purge", self.REF),
+            ("@personal", "cache"),
+            ("cache", "read", self.REF),
         ):
             with self.subTest(args=args):
                 result = self.broker(*args)

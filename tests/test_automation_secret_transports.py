@@ -91,7 +91,7 @@ class SlackTests(OfflineCase):
 
     def test_epoch_uses_only_broker(self):
         def broker(argv, **kw):
-            self.assertEqual(argv[:3], ["op-automations", "cache", "read"])
+            self.assertEqual(argv[:4], ["op-automations", "@epoch", "cache", "read"])
             self.assertEqual(kw["timeout"], 30)
             return subprocess.CompletedProcess(argv, 0, MARKER, "")
         with mock.patch.object(SLACK.subprocess, "run", side_effect=broker) as run:
@@ -253,7 +253,7 @@ class NotifierTests(OfflineCase):
         with mock.patch.dict(SLACK.os.environ, {"SLACK_BOT_TOKEN": "ambient", "SLACK_WORKSPACE": "trajectory"}), mock.patch.object(SLACK, "_tokens", side_effect=tripwire), mock.patch.object(SLACK.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, MARKER, "")) as broker, mock.patch.object(SLACK.urllib.request, "build_opener", return_value=opener) as build:
             out = SLACK.call_notifier("chat.postMessage", channel="U123", text="Exact\ntext", mrkdwn=False, parse="none", link_names=False)
         self.assertEqual(out, body)
-        broker.assert_called_once_with(["op-automations", "read", "op://Automations/Slack - Epoch Notifier/credential"], check=False, capture_output=True, text=True, timeout=30)
+        broker.assert_called_once_with(["op-automations", "@epoch", "read", "op://Automations/Slack - Epoch Notifier/credential"], check=False, capture_output=True, text=True, timeout=30)
         request = opener.open.call_args.args[0]
         self.assertEqual(request.get_header("Authorization"), f"Bearer {MARKER}")
         self.assertIsNone(request.get_header("Cookie"))

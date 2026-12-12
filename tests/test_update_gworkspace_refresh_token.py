@@ -169,7 +169,7 @@ class UpdateTokenTests(unittest.TestCase):
             [
                 ["op-automations", "@personal", "cache", "forget",
                  "op://Automation/google-workspace-refresh-token-personal/password"],
-                ["op-automations", "cache", "forget",
+                ["op-automations", "@epoch", "cache", "forget",
                  "op://Automations/Google Workspace OAuth - Pablo Epoch/credential"],
             ],
         )

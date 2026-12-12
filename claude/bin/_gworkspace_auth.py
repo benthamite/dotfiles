@@ -93,7 +93,8 @@ def _personal_automation(title):
 
 
 def _op_read(ref):
-    result = _broker_cache([], "read", ref)
+    """Return REF from Epoch's Automations vault (the only `op_read` source)."""
+    result = _broker_cache(["@epoch"], "read", ref)
     if result.returncode == 0:
         return result.stdout.strip()
     return ""
@@ -120,9 +121,9 @@ def forget_cached_credentials(account):
         if title:
             _broker_cache(["@personal"], "forget", _personal_ref(title))
     for ref in CLIENT_OP.get(account, ()):
-        _broker_cache([], "forget", ref)
+        _broker_cache(["@epoch"], "forget", ref)
     if account in REFRESH_TOKEN_OP:
-        _broker_cache([], "forget", REFRESH_TOKEN_OP[account])
+        _broker_cache(["@epoch"], "forget", REFRESH_TOKEN_OP[account])
 
 
 def _cache_path(account):

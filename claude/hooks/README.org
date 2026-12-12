@@ -585,7 +585,7 @@ Claude's wrapping of introspection output through =redact-secrets.sh=.
 | =anger-lock.sh= | At =UserPromptSubmit=, runs =lib/python/anger_lock.py=: a Haiku call judges whether Pablo's own words show swearing, anger or abuse; if so the prompt is blocked with a break message and a fresh suggestion, and every Claude and Codex session is locked for =LOCK_SECONDS= (shared lock file =~/.local/state/anger-lock/locked-until=, which the guard's =security_controls= rule 9 keeps agents from changing). A classifier failure lets the prompt through with a visible warning. Tests: =tests/test_anger_lock.py=. |
 | =session-search-cleanup.sh= | At =SessionStart= and =SessionEnd=, terminates the search processes an ended session left running, matched by =CLAUDE_CODE_SESSION_ID=, process ancestry or a gone =CLAUDE_PID= owner, never by name alone (=lib/python/session_search_cleanup.py=); the =SessionStart= run catches sessions a signal ended, which skip =SessionEnd=. |
 | =sync-reasoning-tasks-worktree.sh= | Repairs and updates an eligible reasoning-task worktree at SessionStart without pushing it. |
-| =track-elisp-skill.sh= | Records that the Elisp conventions skill was loaded in the current session. |
+| =track-elisp-skill.sh= | Records that the Elisp conventions skill was loaded in the current session (=/tmp/claude-elisp-skill-<session id>=, which =elisp_skill= checks). Markers last a week; until 2026-12-12 each load deleted every marker older than two hours, re-blocking long sessions. |
 
 The documentation audit requires every tracked direct child to appear exactly
 once in this table. After changing a registered hook, verify its mutable global

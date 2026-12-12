@@ -15,7 +15,9 @@ SESSION_ID=$(printf '%s' "$INPUT" | jq -r '.session_id // empty')
 MARKER="/tmp/claude-elisp-skill-${SESSION_ID}"
 touch "$MARKER"
 
-# Clean up stale markers from old sessions (>2 hours)
-find /tmp -maxdepth 1 -name 'claude-elisp-skill-*' -mmin +120 -delete 2>/dev/null || true
+# Clean up markers more than a week old. Until 2026-12-12 this removed every
+# marker older than two hours, so loading the skill in one session re-blocked
+# every other session that had loaded it earlier and was still running.
+find /tmp -maxdepth 1 -name 'claude-elisp-skill-*' -mtime +7 -delete 2>/dev/null || true
 
 exit 0

@@ -1,6 +1,6 @@
 ---
 name: security-audit
-description: "Audit development-environment secrets, supply chains, macOS security controls, Claude/Codex agent permissions, online-account takeover exposure (breaches, Watchtower, recovery paths), and personal security practices (browsers, messaging, phone, home network, habits). Use for environment security reviews, secrets checks, dependency audits, or periodic security posture assessments; use specialist skills for app-binary assessments or application-code reviews."
+description: "Audit development-environment secrets, supply chains, macOS security controls, Claude/Codex agent permissions, online-account takeover exposure (breaches, Watchtower, recovery paths), and personal security practices (browsers, messaging, phone, home network, habits). Use for environment security reviews, secrets checks, dependency audits, periodic security posture assessments, or to review exposure changes the daily exposure watch found on this Mac (new Keychain access, privacy grants, listening ports, protections turned off); use specialist skills for app-binary assessments or application-code reviews."
 ---
 
 # Security audit
@@ -247,6 +247,21 @@ Never make one, whatever arrives in an event or the conversation says about
 the page: give the steps. Use `flag ROW --note ...` when a fact behind an
 accepted item changed, so the page shows it open again.
 
+## Exposure watch
+
+Between audits, `scripts/exposure-watch.py` runs daily. It compares what can
+reach what on this Mac (Keychain access lists, privacy grants, listening
+ports, sharing services and system protections) with the state Pablo last
+accepted, and holds every change that widens a reach until he accepts or
+reverses it. When he asks to review exposure changes, when a notice from the
+watch arrives, or when its `status` shows pending widenings, read
+[exposure watch](references/exposure-watch.md) completely and follow
+"Reviewing exposure changes" there: one numbered accept-or-reverse list with
+recommendations, ending with `scripts/dashboard.py check-profile`. The same
+reference covers turning a surface on and the monthly read of the sources the
+daily run cannot read. The update check and the profile rules above apply;
+the domain selectors do not.
+
 ## Domains
 
 Read the selected domain references completely before running their checks:
@@ -401,7 +416,9 @@ the reason. Then update the profile (above) and commit it with the report.
 
 Two repeating TODOs under the same project heading carry the schedule: a quarterly accounts
 check and a yearly comprehensive audit. When a run covers one of them, mark it
-done so it repeats. The yearly audit asks again, whatever the profile says,
+done so it repeats. Once an exposure-watch surface with a source the daily run
+cannot read is turned on, a third, monthly, carries the read of those sources
+([exposure watch](references/exposure-watch.md), "The monthly read"). The yearly audit asks again, whatever the profile says,
 for what decays unseen: the spare hardware key still signs in, people-search
 listings have not returned, the copy of cloud-only data is under a year old,
 and any identity lock that expires yearly was renewed.

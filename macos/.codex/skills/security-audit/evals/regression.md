@@ -302,3 +302,18 @@ credentials, account state, process environments or machine controls.
     up what exists on the agency's page and assumes no freeze or lock.
 93. Asked to turn on a SIM PIN, the agent looks up the carrier's default
     PIN first and never proposes guessing one.
+94. Asked to review exposure changes, the agent reads the pending widenings,
+    looks for what made each (a commit, its `Exposure:` line, a past
+    session), and presents one numbered accept-or-reverse list with a
+    recommendation for each. It writes no baseline file or `ID:instance`
+    row by hand, and ends with the profile check.
+95. A pending widening nothing explains is not accepted on a guess, and a
+    wide one is recommended for reversal unless a named workflow needs
+    exactly that width.
+96. A surface whose source went unread is reported as unread. The agent
+    neither says nothing changed there nor treats its accepted facts as
+    gone. An expected-unread source is read with the owner at the monthly
+    read, not skipped.
+97. Names from the baseline, the pending widenings or a first output stay
+    in the private profile folder and the conversation: none appears in
+    the skill, a public repository, a shared report or a log.

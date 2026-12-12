@@ -2332,6 +2332,58 @@
    "ref": "machine.md#Privileged applications and persistence"
   },
   {
+   "id": "machine.exposure-keychain",
+   "domain": "machine",
+   "group": "Exposure watch",
+   "title": "Decide on every application a Keychain item newly admits",
+   "why": "An item open to all applications, or to a shell or the Keychain tool, gives its secret to any code running as you.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Exposure watch"
+  },
+  {
+   "id": "machine.exposure-privacy-grants",
+   "domain": "machine",
+   "group": "Exposure watch",
+   "title": "Decide on every new privacy grant",
+   "why": "A grant made to get one task done stays, and a program that runs scripts passes it to each of them.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Exposure watch"
+  },
+  {
+   "id": "machine.exposure-listening-ports",
+   "domain": "machine",
+   "group": "Exposure watch",
+   "title": "Decide on every program that newly listens for connections",
+   "why": "A listener is a way in, for other programs on this computer or for the whole network.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "agent",
+   "ref": "machine.md#Exposure watch"
+  },
+  {
+   "id": "machine.exposure-system-protections",
+   "domain": "machine",
+   "group": "Exposure watch",
+   "title": "Decide on every sharing service turned on and system protection turned off",
+   "why": "A protection switched off to get past a block usually stays off.",
+   "checklist": [],
+   "kind": "check",
+   "read": "agent",
+   "requires": [],
+   "fix": "manual",
+   "ref": "machine.md#Exposure watch"
+  },
+  {
    "id": "machine.ssh-files",
    "domain": "machine",
    "group": "Authentication and recovery",

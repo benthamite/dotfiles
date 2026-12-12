@@ -256,6 +256,24 @@ findings. Do not change a setting or relaunch a browser during the audit.
   origin, and continued need. Publisher size is supporting context only.
   Keep extension permissions, agent site grants, and OAuth grants distinct.
 
+## Exposure watch
+
+Four catalog rows are kept by `scripts/exposure-watch.py`, which runs daily
+between audits, and not by the reads above: which applications each
+login-Keychain item admits (`machine.exposure-keychain`), standing privacy
+grants (`machine.exposure-privacy-grants`), programs listening for connections
+(`machine.exposure-listening-ports`), and sharing services and system
+protections (`machine.exposure-system-protections`). The watch compares each
+with the facts Pablo last accepted and holds every widening for his decision.
+
+In an audit of this domain, run `scripts/exposure-watch.py status` (it names
+no fact). Report as findings a surface that is off, a last run that was not
+complete, widenings still pending, and sources awaiting a first baseline;
+decide the pending ones as [exposure watch](exposure-watch.md) says. A row
+`ID:instance` under one of these IDs records one accepted exposure, and the
+watch marks it gone when the exposure is. Never write or remove such a row by
+hand.
+
 ## Authentication and recovery
 
 - Recognize Apple Passwords, browser managers, and CLI workflows, as

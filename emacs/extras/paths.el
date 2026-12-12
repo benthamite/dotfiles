@@ -244,26 +244,6 @@
   :type 'directory
   :group 'paths)
 
-(defcustom paths-dir-epoch
-  (file-name-concat (expand-file-name "~") "repos/epoch-notes/")
-  "Path to my personal Epoch notes directory.
-It holds the inbox, root session logs and meeting notes."
-  :type 'directory
-  :group 'paths)
-
-(defcustom paths-dir-epoch-workspace
-  (let ((workspace (getenv "EPOCH_WORKSPACE")))
-    (if (and workspace (not (equal workspace "")))
-        (file-name-as-directory (expand-file-name workspace))
-      (file-name-as-directory (expand-file-name "~/repos/epoch/ai-enablement"))))
-  "Path to the shared Epoch workspace directory.
-It is the checkout of epoch-research/ai-enablement and holds the projects
-and their registry; `paths-dir-epoch' keeps only the private notes.  The
-default is the value of the environment variable EPOCH_WORKSPACE, or the
-standard checkout location when Emacs starts without that variable."
-  :type 'directory
-  :group 'paths)
-
 (defcustom paths-dir-ledger
   (file-name-concat (expand-file-name "~") "repos/ledger/")
   "Path to the ledger directory."
@@ -580,12 +560,6 @@ This should be the path you set `org-roam-directory' to."
 (defcustom paths-file-inbox-mobile
   (file-name-concat paths-dir-android "inbox-mobile.org")
   "Path to the mobile inbox file."
-  :type 'file
-  :group 'paths)
-
-(defcustom paths-file-epoch-inbox
-  (file-name-concat paths-dir-epoch "inbox.org")
-  "Path to the Epoch inbox file."
   :type 'file
   :group 'paths)
 

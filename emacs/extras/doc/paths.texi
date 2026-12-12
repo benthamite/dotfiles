@@ -154,8 +154,6 @@ The following variables define the top-level directories from which most other p
 @vindex paths-dir-websites
 @vindex paths-dir-personal-bibliography
 @vindex paths-dir-PW
-@vindex paths-dir-epoch
-@vindex paths-dir-epoch-workspace
 These directories are children of @code{paths-dir-google-drive} and contain personal data:
 
 @itemize
@@ -189,10 +187,6 @@ These directories are children of @code{paths-dir-google-drive} and contain pers
 @code{paths-dir-personal-bibliography}: Bib@TeX{} bibliography files and related resources.
 @item
 @code{paths-dir-PW}: the PW project directory.
-@item
-@code{paths-dir-epoch}: my personal Epoch notes@comma{} holding the inbox@comma{} root session logs and meeting notes (default: @samp{repos/epoch-notes/}).
-@item
-@code{paths-dir-epoch-workspace}: the shared Epoch workspace@comma{} holding the projects and their registry. It is the checkout of @samp{epoch-research/ai-enablement}. Its default is the value of the @samp{EPOCH_WORKSPACE} environment variable@comma{} or @samp{~/repos/epoch/ai-enablement/} when Emacs starts without that variable.
 @end itemize
 
 @node Emacs configuration directories

@@ -82,8 +82,6 @@ The following variables define the top-level directories from which most other p
 #+vindex: paths-dir-websites
 #+vindex: paths-dir-personal-bibliography
 #+vindex: paths-dir-PW
-#+vindex: paths-dir-epoch
-#+vindex: paths-dir-epoch-workspace
 These directories are children of ~paths-dir-google-drive~ and contain personal data:
 
 - ~paths-dir-dotfiles~: the dotfiles repository (default: =repos/dotfiles/=).
@@ -101,8 +99,6 @@ These directories are children of ~paths-dir-google-drive~ and contain personal 
 - ~paths-dir-websites~: website source files.
 - ~paths-dir-personal-bibliography~: BibTeX bibliography files and related resources.
 - ~paths-dir-PW~: the PW project directory.
-- ~paths-dir-epoch~: my personal Epoch notes, holding the inbox, root session logs and meeting notes (default: =repos/epoch-notes/=).
-- ~paths-dir-epoch-workspace~: the shared Epoch workspace, holding the projects and their registry. It is the checkout of =epoch-research/ai-enablement=. Its default is the value of the =EPOCH_WORKSPACE= environment variable, or =~/repos/epoch/ai-enablement/= when Emacs starts without that variable.
 
 *** Emacs configuration directories
 :PROPERTIES:

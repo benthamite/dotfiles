@@ -2937,6 +2937,7 @@ def guard_commit() -> None:
 
     problems: list[str] = []
     full_audit_required = False
+    full_audit_manifest: dict | None = None
     documentation_candidate: CommitCandidateTree | None = None
     for repo_root in sorted(commit_repos, key=str):
         changed = dirty_paths(repo_root)
@@ -2983,6 +2984,7 @@ def guard_commit() -> None:
                 candidate_private_manifest,
             ) = guard_manifests(command_paths, staged, problems, candidate_tree)
             local_candidate_manifest = candidate_manifest
+            full_audit_manifest = candidate_manifest or None
         else:
             base_manifest, candidate_manifest = {}, {}
             base_private_manifest, candidate_private_manifest = {}, {}
@@ -3017,7 +3019,15 @@ def guard_commit() -> None:
             )
 
     if full_audit_required:
-        drift = audit_problems(include_documentation=False)
+        # Inside git's pre-commit hook the git calls below read the index of
+        # the commit being made (git passes it in the environment), a linked
+        # worktree's included, so the deletions they report are this commit's.
+        # Judge them by this commit's manifest: read from the main checkout,
+        # a hook retired in a worktree was refused as an unpaired deletion
+        # although the same commit declared it one-sided.
+        drift = audit_problems(
+            include_documentation=False, deletion_manifest=full_audit_manifest
+        )
         if drift:
             add_nested_problems(
                 problems,
@@ -4645,7 +4655,9 @@ def candidate_documentation_audit_problems(
         return [CANDIDATE_DOCS_MATERIALIZATION_ERROR]
 
 
-def audit_problems(*, include_documentation: bool = True) -> list[str]:
+def audit_problems(
+    *, include_documentation: bool = True, deletion_manifest: dict | None = None
+) -> list[str]:
     problems: list[str] = (
         documentation_audit_problems(ROOT) if include_documentation else []
     )
@@ -4654,7 +4666,7 @@ def audit_problems(*, include_documentation: bool = True) -> list[str]:
 
     manifest = load_manifest()
     private_manifest = load_private_manifest()
-    audit_tracked_pair_deletions(problems, manifest=manifest)
+    audit_tracked_pair_deletions(problems, manifest=deletion_manifest or manifest)
     audit_topology(problems)
     audit_subfolder_skill_pairs(problems)
     audit_known_project_instruction_pairs(problems)

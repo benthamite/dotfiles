@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Install and check the files Backblaze must not back up.
+
+The approved list is `macos/backblaze-exclusions.txt`. Backblaze reads its
+exclusions from `bzexcluderules_editable.xml`, a file it documents as
+editable and resets on a reinstall. `apply` writes the list there as one
+marked block of rules, leaving Backblaze's own rules alone. `check` exits 1
+and says why when the installed block is missing or differs from the list,
+so a reset cannot go unnoticed. `render` prints the block.
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import shutil
+import sys
+import time
+from xml.sax.saxutils import quoteattr
+
+DOTFILES = Path(__file__).resolve().parents[1]
+RULES_FILE = DOTFILES / "macos/backblaze-exclusions.txt"
+INSTALLED_FILE = Path("/Library/Backblaze.bzpkg/bzdata/bzexcluderules_editable.xml")
+BACKUP_DIR = Path.home() / ".local/state/backblaze-exclusions"
+BEGIN = "<!-- BEGIN dotfiles backblaze-exclusions (bin/backblaze-exclusions apply) -->"
+END = "<!-- END dotfiles backblaze-exclusions -->"
+CLOSING_TAG = "</bzexclusions>"
+ANY_HOME = "users/"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("action", choices=["apply", "check", "render"])
+    action = parser.parse_args().action
+    block = render(RULES_FILE.read_text(), Path.home())
+    if action == "render":
+        print(block)
+        return 0
+    if action == "check":
+        problem = difference(block, read_installed())
+        if problem:
+            print(problem)
+            return 1
+        print(f"Backblaze has the {block.count('<excludefname_rule')} approved rules.")
+        return 0
+    return apply(block)
+
+
+def render(rules: str, home: Path) -> str:
+    """Return the marked block of Backblaze rules for the list RULES."""
+    lines = [BEGIN]
+    for number, raw in enumerate(rules.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        lines.append(rule(line, home, number))
+    lines.append(END)
+    return "\n".join(lines)
+
+
+def rule(line: str, home: Path, number: int) -> str:
+    """Return the Backblaze rule for one LINE of the list."""
+    kind, _, rest = line.partition(" ")
+    rest = rest.strip()
+    if kind == "folder" and rest.startswith("~/") and " " not in rest:
+        prefix = f"{str(home).lstrip('/')}/{rest[2:].strip('/')}/".lower()
+        return element(prefix, "*", "*")
+    if kind == "anywhere":
+        fragment, _, unless = rest.partition(" except ")
+        fragment, unless = fragment.strip(), unless.strip() or "*"
+        if fragment.startswith("/") and fragment.endswith("/") and len(fragment) > 2:
+            return element(ANY_HOME, fragment.lower(), unless.lower())
+    raise ValueError(f"line {number} of {RULES_FILE.name} is not a rule: {line}")
+
+
+def element(starts_with: str, contains: str, unless: str) -> str:
+    """Return one `excludefname_rule` element."""
+    return ('<excludefname_rule plat="mac" osVers="*" ruleIsOptional="t" '
+            f"skipFirstCharThenStartsWith={quoteattr(starts_with)} "
+            f"contains_1={quoteattr(contains)} contains_2=\"*\" "
+            f"doesNotContain={quoteattr(unless)} endsWith=\"*\" hasFileExtension=\"*\" />")
+
+
+def read_installed() -> str | None:
+    """Return the text of Backblaze's rules file, or None if it is missing."""
+    try:
+        return INSTALLED_FILE.read_text()
+    except FileNotFoundError:
+        return None
+
+
+def installed_block(text: str) -> str | None:
+    """Return the marked block inside TEXT, or None if it has none."""
+    start, end = text.find(BEGIN), text.find(END)
+    if start < 0 or end < start:
+        return None
+    return text[start:end + len(END)]
+
+
+def difference(block: str, installed: str | None) -> str | None:
+    """Say how INSTALLED differs from BLOCK, or return None if it does not."""
+    fix = f"Run {DOTFILES}/bin/backblaze-exclusions apply."
+    if installed is None:
+        return f"Backblaze's rules file {INSTALLED_FILE} is missing. {fix}"
+    current = installed_block(installed)
+    if current is None:
+        return ("Backblaze's rules file has none of the approved exclusions "
+                f"(a reinstall resets it). {fix}")
+    if current != block:
+        missing = len(set(block.splitlines()) - set(current.splitlines()))
+        extra = len(set(current.splitlines()) - set(block.splitlines()))
+        return (f"Backblaze's installed exclusions differ from the approved list "
+                f"({missing} rules missing, {extra} not in the list). {fix}")
+    return None
+
+
+def with_block(installed: str, block: str) -> str:
+    """Return INSTALLED with its marked block replaced by BLOCK."""
+    current = installed_block(installed)
+    if current is not None:
+        return installed.replace(current, block)
+    if CLOSING_TAG not in installed:
+        raise ValueError(f"{INSTALLED_FILE} has no {CLOSING_TAG}; not touching it")
+    head, _, tail = installed.rpartition(CLOSING_TAG)
+    return f"{head}\n{block}\n\n{CLOSING_TAG}{tail}"
+
+
+def apply(block: str) -> int:
+    """Write BLOCK into Backblaze's rules file, keeping a copy of the old file."""
+    installed = read_installed()
+    if installed is None:
+        print(f"{INSTALLED_FILE} is missing; is Backblaze installed?", file=sys.stderr)
+        return 1
+    if difference(block, installed) is None:
+        print("Already installed; nothing to change.")
+        return 0
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    backup = BACKUP_DIR / time.strftime("bzexcluderules_editable-%Y%m%d-%H%M%S.xml")
+    shutil.copyfile(INSTALLED_FILE, backup)
+    # Written in place: replacing the file would change its owner from root.
+    INSTALLED_FILE.write_text(with_block(installed, block))
+    problem = difference(block, read_installed())
+    if problem:
+        print(problem, file=sys.stderr)
+        return 1
+    print(f"Installed {block.count('<excludefname_rule')} rules; "
+          f"the previous file is {backup}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

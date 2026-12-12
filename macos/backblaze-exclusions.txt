@@ -1,0 +1,59 @@
+# What Backblaze must not back up, approved by Pablo on 2026-12-12.
+# Principle: back up what cannot be regenerated; leave out caches,
+# dependencies, build output and bulk working data that can be rebuilt.
+# `bin/backblaze-exclusions apply` installs these rules and `check` compares
+# them with what is installed (a Backblaze reinstall resets its rules).
+#
+# folder PATH             everything under PATH (~ is the home folder)
+# anywhere FRAGMENT       any file under /Users whose path contains FRAGMENT
+#   ... except FRAGMENT   unless the path also contains this
+# Matching ignores case.
+
+# Python environments
+anywhere /.venv/
+anywhere /venv/
+anywhere /site-packages/
+anywhere /__pycache__/
+folder ~/.pyenv
+folder ~/.local/pipx
+folder ~/.local/share/uv
+folder ~/.virtualenvs
+
+# JavaScript dependencies
+anywhere /node_modules/
+folder ~/.nvm
+folder ~/.npm
+folder ~/.bun
+
+# Caches
+anywhere /.cache/
+anywhere /caches/
+anywhere /cache/
+anywhere /.pytest_cache/
+anywhere /.mypy_cache/
+anywhere /.ruff_cache/
+anywhere /.tox/
+
+# Build output; a folder of that name in Drive is data, not a build
+anywhere /target/ except /my drive/
+anywhere /build/ except /my drive/
+anywhere /dist/ except /my drive/
+anywhere /.next/
+
+# Reinstallable programs
+folder ~/.config/emacs-profiles
+folder ~/.rustup
+folder ~/.cargo
+folder ~/go
+folder ~/.azure
+
+# Bulk working data (the six folders decided on 2026-12-12)
+folder ~/Trajectory/reasoning-tasks
+folder ~/.local/state/tangodb-recovery
+folder ~/.local/share/tangodb/corpus
+folder ~/.local/share/tangodb/corpus-extra
+folder ~/.local/share/tangodb/source-library
+folder ~/.local/share/tangodb/raw
+folder ~/.drive-nosync
+folder ~/source
+folder ~/.local/share/protean-replay

@@ -88,5 +88,16 @@ class NoVerifyTests(AuditCase):
                     "sh -c 'git commit -n -m x'"])
 
 
+class NestedCodexCommandTests(AuditCase):
+    """Found while testing the rule below: a Codex functions.exec program quotes
+    its commands, so the destructive rules, which blank quoted text, saw none."""
+
+    def test_destructive_rules_read_commands_nested_in_functions_exec(self):
+        self.check(r"^BLOCKED: .* detected\.", cwd="/", tools=(("codex", "functions.exec"),),
+            allowed=["git status", "git commit -m 'never git reset --hard'"],
+            denied=["git reset --hard", "git clean -fd", "git branch -D x", "git checkout -- .",
+                    "rm -" + "rf build"])
+
+
 if __name__ == "__main__":
     unittest.main()

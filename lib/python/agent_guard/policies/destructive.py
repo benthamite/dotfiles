@@ -19,6 +19,7 @@ from ..codex_payload import command_substitution, is_shell_tool, jq_text, tool_n
 from ..core import CODEX, Call, Result
 from ..ere import ere, grep, lines
 from ..inert_text import mask_inert_text
+from .search_root import _shell_contexts
 
 _INTERPRETER = ere(r"(^|[ \t|;&(/])(eval|bash|sh|zsh|dash|ksh|xargs|ssh)([ \t]|$)")
 _HEREDOC_DELIMITER_STOPS = " \t\n;|&<>()"
@@ -234,6 +235,11 @@ def decide(call: Call) -> Result:
         return Result.allow()
     command = call.shell_command()
     reason = destructive_reason(command) if command else ""
+    if not reason and call.tool_name == "functions.exec":
+        # The program quotes each command it runs, and mask_quoted blanks
+        # quoted text, so the commands nested in it are read on their own.
+        for nested, _ in _shell_contexts(call):
+            reason = reason or destructive_reason(nested)
     return Result.deny(reason) if reason else Result.allow()
 
 

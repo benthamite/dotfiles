@@ -30,7 +30,8 @@ the order the old registrations ran. The shell tools (=Bash=, =exec_command=,
 =retired_secrets=, =search_root=, =emacs_tree_traversal=, =elisp_cookie=, =shared_checkout_git=, =masked_failure=,
 =long_pipeline= (consensus-trader pipeline launches need the pre-flight, as for
 Claude; 2026-12-12) and finally =codex_wrap=; =apply_patch=, =Edit= and =Write=
-run =secret_leak=, =elpaca_dotfiles_edit=, =texi_edit=, =walk_list=,
+run =secret_leak=, =elpaca_dotfiles_edit=, =elisp_skill= (a =.el= change needs the
+elisp-conventions skill loaded first; see =track-elisp-skill.sh=), =texi_edit=, =walk_list=,
 =launchagent=, =retired_secrets=, =elisp_cookie= (new =.el= files need a
 =lexical-binding= cookie; see =claude/hooks/README.org=), =scheduled_job= (a
 reminder that never denies; see =codex/README.org=) and =dotfiles_main_checkout=
@@ -448,6 +449,7 @@ tokens, =ya29.= access tokens) in the input guards and the redactor.
 | =remind-claude-readme-update.sh= | Reminds work outside dotfiles when a symlinked edit changed the Claude configuration. |
 | =require-codex-readme-update.sh= | Requires the Codex README with staged Codex integration or sync changes; dependency lockfiles do not count. Run for both agents from the global Git =pre-commit= hook by =claude/bin/agent-commit-gates=, which reads the staged files from the index. |
 | =anger-lock.sh= | At =UserPromptSubmit= (needs trusting in =/hooks=), runs =lib/python/anger_lock.py=: a Haiku call judges whether Pablo's own words show swearing, anger or abuse; if so the prompt is blocked with a break message and a fresh suggestion, and every Claude and Codex session is locked for =LOCK_SECONDS= (shared lock file =~/.local/state/anger-lock/locked-until=, which the guard's =security_controls= rule 9 keeps agents from changing). A classifier failure lets the prompt through with a visible warning. Tests: =tests/test_anger_lock.py=. |
+| =track-elisp-skill.sh= | After a shell call whose text names =elisp-conventions/SKILL.md= (Codex loads a skill by reading that file), leaves the marker =/tmp/codex-elisp-skill-<session id>= that the guard policy =elisp_skill= needs before any =.el= change; removes markers more than a week old. Needs trusting in =/hooks=. Any failure only skips the marker. Tests: =tests/agent_guard/test_policy_elisp_skill.py= (2026-12-12). |
 | =session-search-cleanup.sh= | At =SessionEnd=, terminates the search processes the ended thread left running, matched by =CODEX_THREAD_ID= in their environment, never by name alone (=lib/python/session_search_cleanup.py=). |
 
 The documentation audit requires every tracked direct child to appear exactly

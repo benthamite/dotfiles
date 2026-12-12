@@ -46,7 +46,7 @@ CHAINS = {
          (sensitive_read, secret_leak, ahrefs, github_write, destructive, walk_list, elpaca_rebuild, dirty_tree,
           launchagent, security_controls, time_machine, untrusted_execution, hookspath, retired_secrets, search_root, emacs_tree_traversal,
           elisp_cookie, shared_checkout_git, masked_failure, long_pipeline, codex_wrap)),
-        ("apply_patch|Edit|Write", (secret_leak, elpaca_dotfiles_edit, texi_edit, walk_list, launchagent, retired_secrets,
+        ("apply_patch|Edit|Write", (secret_leak, elpaca_dotfiles_edit, elisp_skill, texi_edit, walk_list, launchagent, retired_secrets,
                                     elisp_cookie, security_controls, scheduled_job, dotfiles_main_checkout)),
     ],
 }

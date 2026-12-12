@@ -575,9 +575,9 @@
     {
       "name": "track-elisp-skill.sh",
       "claude": "claude/hooks/track-elisp-skill.sh",
-      "codex": null,
-      "status": "unsupported-or-replaced",
-      "note": "Depends on Claude Skill PostToolUse events; Codex has no matching Skill hook event in this setup."
+      "codex": "codex/hooks/track-elisp-skill.sh",
+      "status": "paired",
+      "note": "Both leave a per-session marker in /tmp that the guard policy elisp_skill needs before a .el edit, and remove markers over a week old. Intended difference: Claude sets it on the Skill tool; Codex has no Skill tool and loads a skill by reading its SKILL.md, so its PostToolUse shell hook sets it when the command text names elisp-conventions/SKILL.md (2026-12-12). Claude registration is in mutable ~/.claude/settings.json; Codex's in codex/hooks.json, trusted in /hooks."
     },
     {
       "name": "cr-issue-comment-freshness.sh",
@@ -626,21 +626,21 @@
       "claude": "claude/hooks/session-search-cleanup.sh",
       "codex": "codex/hooks/session-search-cleanup.sh",
       "status": "paired",
-      "note": "Both run lib/python/session_search_cleanup.py, which terminates search processes an ended session left running, never by name alone. Intended differences: Claude runs it at SessionStart and SessionEnd (mutable ~/.claude/settings.json) and matches CLAUDE_CODE_SESSION_ID, ancestry or a gone CLAUDE_PID, because a signal skips SessionEnd; Codex runs it at SessionEnd only (timeout 3, the maximum), matching CODEX_THREAD_ID, since an app-server hosts several threads and sets no owner pid."
+      "note": "Both run lib/python/session_search_cleanup.py, which terminates search processes an ended session left running, never by name alone. Intended differences: Claude runs it at SessionStart and SessionEnd (mutable ~/.claude/settings.json) and matches CLAUDE_CODE_SESSION_ID, ancestry or a gone CLAUDE_PID, because a signal skips SessionEnd; Codex runs it at SessionEnd only (timeout 3, the maximum), matching CODEX_THREAD_ID, since an app-server hosts several threads and sets no owner pid; at a Codex SessionStart no id would match (checked 2026-12-12)."
     },
     {
       "name": "block-in-progress-with-nothing-running.py",
       "claude": "claude/hooks/block-in-progress-with-nothing-running.py",
       "codex": null,
       "status": "claude-only",
-      "note": "Claude Stop hook registered in mutable ~/.claude/settings.json: refuses Status: in progress when the Stop payload's background_tasks lists no running non-teammate task and the transcript shows no wake-up set since the user's last message. Codex parity is unassessed for the same reason as block-done-over-running-tasks.py: whether its Stop payload exposes running background work is still to be checked."
+      "note": "Claude Stop hook registered in mutable ~/.claude/settings.json: refuses Status: in progress when the Stop payload's background_tasks lists no running non-teammate task and the transcript shows no wake-up set since the user's last message. No Codex counterpart (assessed 2026-12-12): Codex's Stop input has last_assistant_message but no list of running background work, so the check has nothing to read."
     },
     {
       "name": "block-done-over-running-tasks.py",
       "claude": "claude/hooks/block-done-over-running-tasks.py",
       "codex": null,
       "status": "claude-only",
-      "note": "Claude Stop hook registered in mutable ~/.claude/settings.json: refuses Status: done while the Stop payload's background_tasks lists running non-teammate tasks. Codex parity is unassessed (deferred 2026-10-10): whether Codex background terminals outlive a turn and whether its Stop payload exposes them is still to be checked; see docs/plans/2026-10-10-stale-background-jobs.md."
+      "note": "Claude Stop hook registered in mutable ~/.claude/settings.json: refuses Status: done while the Stop payload's background_tasks lists running non-teammate tasks. No Codex counterpart (assessed 2026-12-12): Codex's Stop input lists no running background work, and its docs do not say whether background terminals outlive a turn; see docs/plans/2026-10-10-stale-background-jobs.md."
     },
     {
       "name": "hold-idle-teammate-with-running-task.py",
@@ -714,7 +714,7 @@
       "path": "codex/hooks.json",
       "tracked": true,
       "live_path": "~/.codex/hooks.json",
-      "note": "Registrations live at the live_path, outside repo-root .codex to avoid double loading. Lifecycle hooks use codex-hook-wrapper; only PermissionRequest waits on Emacs. Shell matchers cover Bash, exec_command and functions.exec(_command); edit matchers are collapsed for trust review. Guards allow or deny, never ask. Since 2026-10-01 the shell and apply_patch|Edit|Write PreToolUse groups each run only agent-guard.sh (chains: agent_guard/engine.py); trust renewed per home via app-server API (2026-11-06). New definitions need native trust. Output redactor 2026-09-30. Also anger-lock.sh (own entry)."
+      "note": "Live at live_path, outside repo-root .codex to avoid double loading. Lifecycle hooks use codex-hook-wrapper; only PermissionRequest waits on Emacs. Shell matchers cover Bash, exec_command and functions.exec(_command); edit matchers are collapsed for trust review. Guards allow or deny, never ask. Since 2026-10-01 the shell and apply_patch|Edit|Write PreToolUse groups each run only agent-guard.sh (chains: engine.py); trust renewed per home via app-server API 2026-11-06. New definitions need native trust. Output redactor 2026-09-30. Other hooks: own entries; Stop also runs bin/claude-stage-hook."
     },
     {
       "tool": "Claude Code and Codex",

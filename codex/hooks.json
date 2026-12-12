@@ -84,6 +84,11 @@
             "type": "command",
             "command": "~/repos/dotfiles/codex/hooks/redact-tool-output.py",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "~/repos/dotfiles/codex/hooks/track-elisp-skill.sh",
+            "timeout": 10
           }
         ]
       },
@@ -162,6 +167,15 @@
             "type": "command",
             "command": "/Users/pablostafforini/.config/emacs-profiles/9.0.2-dev/elpaca/sources/codex/bin/codex-hook-wrapper Stop --emacsclient /Users/pablostafforini/repos/dotfiles/shell/shims/emacsclient --socket-name server",
             "timeout": 30
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/repos/dotfiles/bin/claude-stage-hook --agent codex",
+            "timeout": 10
           }
         ]
       }

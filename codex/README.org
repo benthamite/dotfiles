@@ -1006,14 +1006,31 @@ Automated senders, Emacs included, wait for the lock and report a prompt it
 blocked as not delivered (2026-12-04); the rule and its open TODOs are in the
 Claude README's paragraph on this hook.
 
-The Claude Stop hook =block-in-progress-with-nothing-running.py= (2026-11-17)
-has no Codex counterpart either, for the same reason: whether Codex's Stop
-payload lists running background work is unassessed.
+The Claude Stop hooks =block-in-progress-with-nothing-running.py= (2026-11-17)
+and =block-done-over-running-tasks.py= (2026-10-10) have no Codex counterpart,
+and cannot have one for now (assessed 2026-12-12). Both judge the status line
+against the running background work the Stop payload lists; Codex's Stop input
+(=session_id=, =turn_id=, =stop_hook_active=, =last_assistant_message= and the
+common fields) lists none, and its docs do not say whether background terminals
+outlive a turn.
 
-The Claude Stop hook =block-done-over-running-tasks.py= (2026-10-10) has no
-Codex counterpart yet. Whether Codex background terminals outlive a turn, and
-whether its Stop payload lists them, is unassessed; the manifest records it as
-=claude-only= until then.
+Since 2026-12-12 Codex has three counterparts it lacked:
+- the guard policy =elisp_skill= on =apply_patch=, =Edit= and =Write=: a =.el=
+  change is denied until the session has loaded the elisp-conventions skill.
+  Codex has no Skill tool, so =codex/hooks/track-elisp-skill.sh= (PostToolUse,
+  shell tools) leaves the session marker when a shell call's text names
+  =elisp-conventions/SKILL.md=; reading the file is how Codex loads a skill;
+- the guard policy =long_pipeline= on the shell tools: a consensus-trader
+  pipeline launch needs the pre-flight, as for Claude;
+- the Stop hook =bin/claude-stage-hook --agent codex=, which stages the
+  =!=-prefixed command lines of the final message (=last_assistant_message=)
+  in the Emacs kill ring and the clipboard.
+The two new =hooks.json= entries were appended at the end of their groups, so
+the hooks already trusted keep their positions; each needs trusting in =/hooks=.
+
+=session-search-cleanup.sh= runs at =SessionEnd= only, an intended difference:
+the module matches Codex searches by the ending thread's =CODEX_THREAD_ID=, and
+Codex sets no owner pid, so at =SessionStart= nothing could match.
 
 The Claude TeammateIdle hook =hold-idle-teammate-with-running-task.py= (2026-10-10)
 has no Codex counterpart because Codex has no agent teams.

@@ -6,9 +6,15 @@
 # user never has to copy a command out of the terminal. The `!`-line is the
 # empirically-validated signature of "run this in your session".
 #
-# Registered as a Stop-hook command in ~/.claude/settings.json. Fails silent:
-# any problem just skips staging. Reads the hook JSON on stdin, which includes
-# { "transcript_path": "...", ... }.
+# Registered as a Stop-hook command in ~/.claude/settings.json and, with
+# `--agent codex`, in codex/hooks.json (2026-12-12; Codex sends the same
+# last_assistant_message field, and the transcript fallback below reads only
+# Claude's format). Fails silent: any problem just skips staging, and stdout
+# stays empty, which both tools read as "let the stop proceed". Reads the hook
+# JSON on stdin, which includes { "transcript_path": "...", ... }.
+
+agent=claude
+[ "${1:-}" = "--agent" ] && [ -n "${2:-}" ] && agent=$2
 
 # Hooks may run with a minimal PATH; make sure our tools resolve.
 export PATH="$HOME/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
@@ -16,7 +22,7 @@ export PATH="$HOME/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:
 # One-line trail per invocation, so "did the hook run at all?" is answerable.
 log="${XDG_STATE_HOME:-$HOME/.local/state}/claude-stage-hook.log"
 mkdir -p "$(dirname "$log")" 2>/dev/null || true
-trace() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$log" 2>/dev/null || true; }
+trace() { printf '%s %s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$agent" "$*" >> "$log" 2>/dev/null || true; }
 
 input=$(cat 2>/dev/null) || { trace "no stdin"; exit 0; }
 

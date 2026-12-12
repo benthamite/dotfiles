@@ -16,6 +16,10 @@ Before adding or changing agent-facing guidance, use the
 ## Canonical sources
 
 - `~/repos/dotfiles/` is the canonical dotfiles source.
+- Agents change dotfiles only in their own worktree, never in the main
+  checkout: `bin/dotfiles-worktree start NAME`, edit and commit there, then
+  `bin/dotfiles-worktree finish NAME`. The guard policy
+  `dotfiles_main_checkout` enforces it.
 - The active profile's `elpaca/sources/dotfiles/` checkout (or its registry's
   legacy equivalent) is a read-only mirror. Do not edit it, even if an edit guard
   does not fire. Commit-time synchronization supplies its canonical changes.

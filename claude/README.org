@@ -1023,9 +1023,7 @@ Since 2026-12-07 =update-log= keeps at most three short summaries in a =Latest s
 The paired =update-log= skill runs only on an explicit bookkeeping request or
 the deliberate =--auto= chain. It preserves established map modes, intentionally
 different agent instructions, foreign changes and actual file-tracking policy.
-It holds no Epoch rules: for an Epoch session it follows the workspace's own
-=epoch-update-log= skill (=$EPOCH_WORKSPACE/.claude/skills/epoch-update-log/=), the single source of the Epoch closeout, which other
-maintainers use without these dotfiles. Likewise, a Forethought sprint session
+A Forethought sprint session
 (=~/repos/forethought= or below) follows the sprint repo's own =closeout= skill
 (=~/repos/forethought/ph-ps/skills/closeout/=), which Peter Hartree also uses.
 Entries carry the session ID and the closeout steps done, so a retry resumes only
@@ -1052,15 +1050,8 @@ targets still to add are in [[file:context/skill-audits.md][claude/context/skill
 baseline is the manual audit of 1 Nov 2026, in the Forethought joint repo:
 =~/repos/forethought/ph-ps/projects/operations/notes/2026-11-01--closeout-revision-plan.md=.
 
-For Epoch, a routing table sends project logs, briefs, TODOs and decisions to
-the shared workspace (=$EPOCH_WORKSPACE=) and the root session log, the
-latest-session narrative and =personal/<path>.org= notes to the private root
-(=$EPOCH_PRIVATE_ROOT=); workspace text must pass the 14 approved privacy
-rules ("if in doubt, private"), and a two-root closeout commits the workspace
-first, then the private root with a =Workspace-Commit:= trailer.
-
-Work commits and bookkeeping transactions are separate. Epoch closeouts use
-the harness's explicit input set; publication needs its own authorization and
+Work commits and bookkeeping transactions are separate. Publication needs its
+own authorization and
 verification at the intended destination. Final receipts publish without
 overwriting an existing target and validate bounded evidence, but do not prove
 project identity or commit scope. Failed or ambiguous outcomes retain recovery

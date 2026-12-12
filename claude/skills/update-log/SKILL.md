@@ -46,25 +46,12 @@ Before writing, make sure what you are recording is grounded:
 
 Do not open the session log in Emacs. This is an exception to the general
 rule to open files written for the user: closeout logs are written for later
-sessions, and every closeout route below, Epoch and Forethought included,
+sessions, and every closeout route below, Forethought's included,
 follows it.
-
-## Epoch sessions
-
-The Epoch workspace owns its closeout procedure; this skill holds none of its
-rules. When the session belongs to Epoch — its working directory is inside
-`$EPOCH_WORKSPACE` or `$EPOCH_PRIVATE_ROOT`, or the workspace resolver
-(`python3 "$EPOCH_WORKSPACE/projects/shared/scripts/project_harness.py" resolve
---cwd DIR`) maps it to a project — read and follow
-the workspace's `epoch-update-log` skill (in `$EPOCH_WORKSPACE`'s
-skill directory for this tool) instead of the steps
-below, passing the same flags. Publish the receipt through that skill's writer.
-If `EPOCH_WORKSPACE` is unset or that file is missing, stop and report an
-incomplete closeout rather than applying the generic steps to Epoch notes.
 
 ## Forethought sessions
 
-The Forethought Research sprint owns its closeout procedure too. When the
+The Forethought Research sprint owns its closeout procedure. When the
 session's working directory is `~/repos/forethought` or below, read and
 follow the `closeout` skill in `~/repos/forethought/ph-ps/skills/closeout/`
 instead of the steps below, passing the same flags (`--auto`,

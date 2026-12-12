@@ -31,7 +31,7 @@ Source of truth: `lib/python/agent_guard/engine.py` (`CHAINS`) and each module's
 | `dotfiles_main_checkout` | Edits to tracked files of the main dotfiles checkout, links into it included (ignored paths and the runtime state the module lists are exempt). | `~/repos/dotfiles/bin/dotfiles-worktree start NAME`, edit and commit there, then `finish NAME`. |
 | `elpaca_rebuild` | Rebuilding a package while its extras have uncommitted edits. | Commit, then rebuild. |
 | `elisp_skill` (Claude), `elisp_cookie` | `.el` edits before the `elisp-conventions` skill is loaded; new `.el` files without a `lexical-binding` cookie. | Load the skill; add the cookie. |
-| `long_pipeline` (Claude) | Multi-hour consensus-trader pipeline launches without the preflight. | Do the preflight the message lists. |
+| `long_pipeline` | Multi-hour consensus-trader pipeline launches without the preflight. | Do the preflight the message lists. |
 | `named_agent`, `stale_team` (Claude) | An Agent call with a `name`; SendMessage to an agent of a stale team. | Drop the name; address a current agent. |
 | `double_dollar`, `saved_result_sed` (Claude) | Two harmless Bash forms that Claude Code's built-in safety checks would stop (section 2): command text with two dollar signs before `(`, `{` or `[`, a heredoc included; and `sed` on a saved tool result (a file under `tool-results` in a `~/.claude*` folder) unless it only prints numbered lines. | Write the script to a file with the Write tool and run it by path. Read a saved result with the Read tool, `grep -n`, `awk`, `tail -n +N` or `sed -n 'N,Mp'`. |
 

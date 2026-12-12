@@ -1,6 +1,7 @@
 """Unprepared multi-hour pipeline launches, ported from claude/hooks/block-long-pipeline-run-unchecked.sh.
 
-Claude only, run through the Bash dispatcher. In the consensus-trader repo a
+Both runtimes: Claude through the Bash dispatcher, Codex in its shell chain
+(2026-12-12, since Codex trusts consensus-trader too). In that repo a
 launch of scripts/setup_db.py --full/--target or scripts/refresh_data.sh is
 denied unless the pipeline code is committed, checkpointing is on and the
 command carries PREFLIGHT=ok.
@@ -11,7 +12,7 @@ from __future__ import annotations
 import subprocess
 
 from ..codex_payload import command_substitution
-from ..core import CLAUDE, Call, Result
+from ..core import Call, Result
 from ..ere import ere, grep
 from ..repo import repo_root
 
@@ -34,7 +35,7 @@ def decide(call: Call) -> Result:
     command = call.shell_command()
     if not any(grep(launch, command, echo=True) for launch in _LAUNCHES):
         return Result.allow()
-    ctx = repo_root(command, call.raw, CLAUDE, call.env)
+    ctx = repo_root(command, call.raw, call.runtime, call.env)
     root = ctx.root or ctx.pwd
     if not root.endswith("consensus-trader"):
         return Result.allow()

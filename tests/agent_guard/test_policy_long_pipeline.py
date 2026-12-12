@@ -9,7 +9,8 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib/python"))
 
-from agent_guard.core import CLAUDE, Call  # noqa: E402
+from agent_guard import engine  # noqa: E402
+from agent_guard.core import CLAUDE, CODEX, Call  # noqa: E402
 from agent_guard.policies import long_pipeline  # noqa: E402
 
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
@@ -69,6 +70,21 @@ class LongPipelineTests(unittest.TestCase):
         payload = {"tool_name": "Bash", "tool_input": {"command": f"cd {target} && sh refresh_data.sh"},
                    "cwd": str(other)}
         self.assertEqual(long_pipeline.decide(Call.from_payload(CLAUDE, payload, env=self.env)).decision, "deny")
+
+    def test_codex_shell_tools_run_the_policy(self):
+        # Codex parity (2026-12-12): the engine's Codex shell chain includes the
+        # policy, and the workdir decides the repository.
+        target = str(self.repos["consensus-trader"])
+        for tool in ("exec_command", "functions.exec_command"):
+            self.assertIn(long_pipeline, list(engine.policies_for(CODEX, tool)), tool)
+            payload = {"tool_name": tool, "tool_input": {"cmd": "sh scripts/refresh_data.sh", "workdir": target},
+                       "cwd": str(self.repos["other"])}
+            result = long_pipeline.decide(Call.from_payload(CODEX, payload, env=self.env))
+            self.assertEqual(result.decision, "deny", tool)
+            self.assertIn("[3] Missing PREFLIGHT=ok.", result.reason)
+        payload = {"tool_name": "exec_command",
+                   "tool_input": {"cmd": "PREFLIGHT=ok sh scripts/refresh_data.sh", "workdir": target}}
+        self.assertEqual(long_pipeline.decide(Call.from_payload(CODEX, payload, env=self.env)).decision, "allow")
 
 
 class GitFailureTests(unittest.TestCase):

@@ -70,7 +70,7 @@ The decision rule in =AGENTS.md= changed on 2026-12-06, with Pablo's approval: o
 
 The subagent rule in =AGENTS.md= changed on 2026-12-09, with Pablo's approval: delegate sizeable, independent work, work directly when a few tool calls would do, and keep checking one's own work in the main session unless an independent review is the point. The old rule sent any parallelizable investigation, implementation, review or verification to subagents.
 
-Edits to =AGENTS.md= on 2026-12-12, from a configuration audit and with Pablo's approval, mirror those recorded in =claude/README.org=: absolute paths, one deletion rule, the decisions rule split into three bullets, wider secrets and service-access triggers, =diagnose= named in the subagent rule, and the Claude-only =named_agent= rule stated.
+Edits to =AGENTS.md= on 2026-12-12, from a configuration audit and with Pablo's approval, mirror those recorded in =claude/README.org=: absolute paths, one deletion rule, the decisions rule split into three bullets, wider secrets and service-access triggers, =diagnose= named in the subagent rule, and the Claude-only =named_agent= rule stated. The repository rule now says that clones of other people's code live under =~/source/=.
 
 An edit to an =.el= file does not reload its package into the running Emacs. The hook that did so, =load-elisp-after-edit.sh=, was retired on 2026-12-06 and does nothing; it stays registered only because Codex trusts hooks by their position in =hooks.json=. Packages are reloaded after a commit, through =elpaca-rebuild-wait= and =elisp-live-verify=.
 

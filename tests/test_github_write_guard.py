@@ -52,9 +52,8 @@ def decision(result: GuardResult) -> str:
 
 
 def setUpModule() -> None:
-    # Every check reads the allowlist and the declared-repo registry from
-    # their repositories' HEAD (two `git show` runs, ~100 ms on Drive). No test
-    # here commits, so read each blob once per run.
+    # Every check reads the allowlist from the repository's HEAD (a `git
+    # show` run). No test here commits, so read the blob once per run.
     show = functools.lru_cache(maxsize=None)(functools.partial(github_write._git_show, env=None))
     patch = mock.patch.object(github_write, "_git_show", lambda directory, spec, env: show(directory, spec))
     patch.start()
@@ -404,20 +403,6 @@ exit 1
         self.assert_both(command, expected="deny")
 
 
-    def declared_repos(self) -> list[str]:
-        registry_repo = Path.home() / "repos" / "epoch" / "automations-dashboard"
-        blob = subprocess.run(
-            ["git", "-C", str(registry_repo), "show", "HEAD:data/automations.json"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-        return [
-            repo.lower()
-            for project in json.loads(blob)["projects"]
-            for repo in project.get("repos", [])
-        ]
-
     def allowlist_entries(self) -> list[str]:
         return [
             line.split("#", 1)[0].strip().lower()
@@ -425,43 +410,16 @@ exit 1
             if line.split("#", 1)[0].strip()
         ]
 
-    def test_declared_repo_is_allowed_without_an_allowlist_entry(self) -> None:
-        # The point of reading declarations: a repo Pablo owns becomes writable
-        # by declaring it on its project, with no edit to the protected gate.
-        entries = self.allowlist_entries()
-        candidates = [repo for repo in self.declared_repos() if repo not in entries]
-        self.assertTrue(candidates, "expected a declared repo absent from the allowlist")
-        # A gh write: agent pushes to epoch-research go through the Writer app
-        # instead (EpochPushTests).
-        command = f"gh issue create --repo {candidates[0]} --title T --body B"
-
-        self.assert_both(command, expected="allow")
-
-    def test_undeclared_repo_in_the_same_org_is_denied(self) -> None:
-        declared = set(self.declared_repos())
-        self.assertNotIn("epoch-research/not-a-project-of-mine", declared)
-        command = (
-            "git push https://github.com/epoch-research/not-a-project-of-mine.git "
-            "main"
-        )
-
-        self.assert_both(command, expected="deny")
-
-    def test_working_tree_edits_to_the_registry_do_not_widen_the_gate(self) -> None:
-        # A blocked agent can edit the registry file; only a commit counts. This
-        # asserts the guard reads HEAD, by checking a repo present in the working
-        # tree but absent from the committed blob is still refused.
-        registry = Path.home() / "repos" / "epoch" / "automations-dashboard" / "data" / "automations.json"
-        working = json.loads(registry.read_text(encoding="utf-8"))
-        working_repos = {
-            repo.lower()
-            for project in working["projects"]
-            for repo in project.get("repos", [])
-        }
-        # Nothing to assert if the working tree matches HEAD, which is the norm.
-        for repo in sorted(working_repos - set(self.declared_repos())):
-            command = f"git push https://github.com/{repo}.git main"
-            self.assert_both(command, expected="deny")
+    def test_repos_once_declared_in_the_epoch_registry_are_denied(self) -> None:
+        # Until 2026-12-12 Epoch's automations registry also authorized writes;
+        # with it gone, an epoch-research repository is as unlisted as any other.
+        self.assertFalse(any(entry.startswith("epoch-research/") for entry in self.allowlist_entries()))
+        for command in (
+            "gh issue create --repo epoch-research/ai-enablement --title T --body B",
+            "git push https://github.com/epoch-research/ai-enablement.git main",
+        ):
+            with self.subTest(command=command):
+                self.assert_both(command, expected="deny")
 
     def test_opening_a_pull_request_on_an_unowned_repo_is_denied(self) -> None:
         command = (
@@ -584,126 +542,28 @@ exit 1
         self.assert_both(command, expected="allow")
 
 
-class EpochPushTests(unittest.TestCase):
-    """Agents publish to epoch-research through epoch_publish.py, not git push.
+class FormerEpochRepoTests(unittest.TestCase):
+    """Writes to an epoch-research repository are denied like any unlisted one.
 
-    GitHub notifies the pusher of a failed push-triggered run, so an agent
-    pushing with Pablo's login fills his inbox. With the flag on, every agent
-    `git push` to an epoch-research repository is refused, declared or not,
-    through each Claude and Codex entry point; other GitHub writes keep their
-    existing rules.
+    Until 2026-12-12 a special rule sent agent pushes there through Epoch's
+    Writer app; it went when Pablo left Epoch, and the plain allowlist rule
+    now refuses them through each Claude and Codex entry point.
     """
 
     EPOCH = "https://github.com/epoch-research/ai-enablement.git"
-
-    def setUp(self) -> None:
-        patch = mock.patch.object(github_write, "EPOCH_PUSH_ENFORCED", True)
-        patch.start()
-        self.addCleanup(patch.stop)
-
-    def decide(self, tool: str, command: str) -> GuardResult:
-        return checked(run_guard(GUARDS[tool], payload(tool, command), cwd=ROOT))
-
-    def test_pushes_to_epoch_research_are_refused_with_the_helper_named(self) -> None:
-        epoch_checkout = Path.home() / "repos" / "epoch" / "ai-enablement"
-        commands = [
-            f"git push {self.EPOCH} master",
-            f"git push {self.EPOCH} HEAD:topic",
-            f"/usr/bin/git push {self.EPOCH} master",
-            f"cd /tmp && git push {self.EPOCH} master",
-            f"bash -c 'git push {self.EPOCH} master'",
-        ]
-        if epoch_checkout.is_dir():
-            commands += [f"git -C {epoch_checkout} push", f"cd {epoch_checkout} && git push origin master"]
-        for tool in GUARDS:
-            for command in commands:
-                with self.subTest(tool=tool, command=command):
-                    result = self.decide(tool, command)
-                    self.assertEqual(decision(result), "deny")
-                    self.assertIn("epoch_publish.py", result.stdout)
 
     def test_codex_functions_exec_nested_push_is_refused(self) -> None:
         source = f'await tools.exec_command({{cmd:"git push {self.EPOCH} master"}});'
         result = checked(run_guard(GUARDS["codex"], {"tool_name": "functions.exec", "tool_input": {"input": source}},
                                    cwd=ROOT))
         self.assertEqual(decision(result), "deny")
-        self.assertIn("epoch_publish.py", result.stdout)
 
-    def test_other_writes_and_other_owners_are_unchanged(self) -> None:
-        for tool in GUARDS:
-            for command, expected in (
-                (f"git push --dry-run {self.EPOCH} master", "allow"),
-                ("git push https://github.com/benthamite/scratch.git HEAD:topic", "allow"),
-                ("gh pr create --repo epoch-research/ai-enablement --title T --body B", "allow"),
-                ("gh issue comment --repo epoch-research/ai-enablement 1 --body B", "allow"),
-                ("git push https://github.com/epoch-research/not-a-project-of-mine.git main", "deny"),
-            ):
-                with self.subTest(tool=tool, command=command):
-                    self.assertEqual(decision(self.decide(tool, command)), expected)
-
-    def test_topic_branches_go_through_the_writer_app_where_it_is_installed(self) -> None:
-        for tool in GUARDS:
-            for command in (f"git push {self.EPOCH} topic", f"git push -u {self.EPOCH} HEAD:refs/heads/topic"):
-                with self.subTest(tool=tool, command=command):
-                    self.assertEqual(decision(self.decide(tool, command)), "deny")
-
-    def test_without_the_writer_app_only_named_non_default_branches_may_be_pushed(self) -> None:
-        url = "https://github.com/epoch-research/alert-responder-sandbox.git"
-        missing = {"epoch-research/alert-responder-sandbox"}
-        with mock.patch.object(github_write, "_writer_missing", lambda env: missing):
-            for tool in GUARDS:
-                for command, expected in (
-                    (f"git push {url} topic", "allow"),
-                    (f"git push -u {url} local:refs/heads/fix/x", "allow"),
-                    (f"git push {url} main", "deny"),
-                    (f"git push {url} topic:master", "deny"),
-                    (f"git push {url} +topic", "deny"),
-                    (f"git push --force {url} topic", "deny"),
-                    (f"git push --force-with-lease {url} topic", "deny"),
-                    (f"git push -fu {url} topic", "deny"),
-                    (f"git push --delete {url} topic", "deny"),
-                    (f"git push {url} :topic", "deny"),
-                    (f"git push --all {url}", "deny"),
-                    (f"git push {url} refs/tags/v1", "deny"),
-                ):
-                    with self.subTest(tool=tool, command=command):
-                        self.assertEqual(decision(self.decide(tool, command)), expected)
-
-    def test_the_committed_writer_missing_list_is_read(self) -> None:
-        # Fails until agents/epoch-writer-missing.txt is committed: the guard
-        # reads HEAD, never the working tree.
-        self.assertIn("epoch-research/alert-responder-sandbox", github_write._writer_missing(os.environ.copy()))
-
-    def test_push_destinations(self) -> None:
-        current = lambda: "feature"  # noqa: E731
-        cases = {
-            "git push": ["feature"],
-            "git push origin": ["feature"],
-            "git push origin HEAD": ["feature"],
-            "git push -o ci.skip origin a b:c": ["a", "c"],
-            "git -C /x push origin refs/heads/a": ["a"],
-            "git push origin +a": None,
-            "git push origin refs/tags/v1": None,
-            "git push --mirror origin": None,
-        }
-        for command, expected in cases.items():
-            with self.subTest(command=command):
-                self.assertEqual(github_write.push_destinations(command, current), expected)
-        self.assertIsNone(github_write.push_destinations("git push origin HEAD", lambda: None))
-
-    def test_the_registered_entry_scripts_enforce_it(self) -> None:
-        # Unpatched: the committed flag, through each runtime's real agent-guard.sh.
+    def test_the_registered_entry_scripts_refuse_it(self) -> None:
         from guard_harness import run_e2e
         for runtime in GUARDS:
             with self.subTest(runtime=runtime):
                 result = run_e2e(runtime, payload(runtime, f"git push {self.EPOCH} master"), cwd=ROOT)
-                self.assertIn("epoch_publish.py", result.stdout + result.stderr)
-
-    def test_the_flag_off_keeps_declared_pushes_allowed(self) -> None:
-        with mock.patch.object(github_write, "EPOCH_PUSH_ENFORCED", False):
-            for tool in GUARDS:
-                with self.subTest(tool=tool):
-                    self.assertEqual(decision(self.decide(tool, f"git push {self.EPOCH} master")), "allow")
+                self.assertIn("BLOCKED", result.stdout + result.stderr)
 
 
 class DispatcherPrefilterTests(unittest.TestCase):

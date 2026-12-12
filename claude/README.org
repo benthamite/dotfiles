@@ -1925,11 +1925,11 @@ helper already accepted. =tests/test_inert_text_scans.py= pins all of it.
 
 GitHub writes require repository authorization or an explicitly authorized
 scoped contribution grant. Topic branches, issues, and comments have no exemption;
-read-only inspection remains available for undeclared repositories. A registry
+read-only inspection remains available for unlisted repositories. An allowlist
 match makes the guard fall through silently rather than explicitly approving the
 write, including for pull-request merges, so the host's normal permission layer
 and the global user-authorization rule still apply. The guard reads the
-allowlist and the automations registry from the committed =HEAD= revision, so
+allowlist from the committed =HEAD= revision, so
 appending a target to the working tree and retrying confers nothing. A push to
 Codeberg is judged the same way, against entries written
 =codeberg.org/OWNER/REPO= (2026-12-06); before, every Codeberg push was denied

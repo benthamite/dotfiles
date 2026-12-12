@@ -4,8 +4,8 @@ A hard gate for the incident class where an agent pushes, opens PRs, sets
 secrets or otherwise mutates a repository after inferring permission from
 context. Read-only inspection stays allowed. A write needs one unambiguous
 target repository that matches agents/github-write-allowlist.txt (exact
-OWNER/REPO or OWNER/*), a repo declared in the committed automations
-registry, or a committed scoped grant (bin/github-operation-authorization).
+OWNER/REPO or OWNER/*) or a committed scoped grant
+(bin/github-operation-authorization).
 A push to Codeberg is judged the same way (2026-12-06), its target and its
 allowlist entries written codeberg.org/OWNER/REPO, so that neither host's
 entries authorize the other's repositories; pushes to other hosts are denied.
@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import json
 import locale
 import os
 import re
@@ -36,7 +35,7 @@ import subprocess
 import tempfile
 
 from .. import classifiers, codex_payload, ere, inert_python, repo
-from ..codex_payload import bash_pwd, command_substitution, jq_raw, jq_text
+from ..codex_payload import bash_pwd, command_substitution, jq_text
 from ..core import CLAUDE, CODEX, CODEX_SHELL_TOOLS, DOTFILES, Call, HookFailure, Result
 from ..inert_text import mask_inert_text
 from ..shell_grammar import (_ASSIGNMENT, _CWD_PRESERVING, _GLOB_OR_EXPANSION, _HIDDEN_DEPTH, _OUTPUT_FILTERS,
@@ -49,8 +48,7 @@ _GRANT_ADVICE = (
     "\n\nAfter explicit user authorization, supported fork/PR commands may use committed scoped grants "
     "(agents/github-operation-authorizations.md). Otherwise GitHub writes require a target that matches an exact "
     "OWNER/REPO entry or OWNER/* account wildcard in the committed `~/repos/dotfiles/agents/github-write-allowlist.txt` "
-    "(working-tree edits do not count), or is declared by an Epoch project via :REPOS: and committed to the "
-    "automations registry.")
+    "(working-tree edits do not count).")
 _AMBIGUOUS_ADVICE = {
     CLAUDE: "The guard blocks ambiguous GitHub writes. Make the target repo explicit and add it to the allowlist only "
             "if Pablo personally created it.",
@@ -59,37 +57,17 @@ _AMBIGUOUS_ADVICE = {
 }
 _NOT_ALLOWLISTED_ADVICE = (
     "Do not infer write permission from org membership, affected-repo context, maintainer requests, or a general "
-    "\"proceed\". If this is one of Pablo's own repos, declare it in the owning project's :REPOS: drawer property, "
-    "re-run 'make import' in automations-dashboard, and commit the registry -- declarations are read from the "
-    "committed registry, so an uncommitted one has no effect.")
+    "\"proceed\". If Pablo personally created this repository, add it to the allowlist and commit it -- "
+    "entries are read from the committed file, so an uncommitted one has no effect.")
 
-# Agents publish to epoch-research through the Writer app, never with Pablo's
-# login: GitHub notifies the pusher of every failed push-triggered run
-# (ai-enablement docs/superpowers/plans/2026-10-10-agent-push-attribution.md).
-# On since 2026-10-10, after the alert coverage canary caught an app-pushed failure.
-EPOCH_PUSH_ENFORCED = True
-_EPOCH_OWNER = "epoch-research/"
-# Declared repos the Writer app is not installed on, where an agent may push a
-# non-default branch itself. Refresh with `epoch_publish.py --writer-coverage`.
-_WRITER_MISSING_PATH = "agents/epoch-writer-missing.txt"
-_EPOCH_PUSH_ADVICE = (
-    "Agents publish to epoch-research only as the Epoch Automations Writer app, so that failed push-triggered "
-    "runs do not notify Pablo. Commit on the branch to publish (the default branch, or a topic branch for a pull "
-    "request), then run `$EPOCH_SHARED_DIR/scripts/epoch_publish.py <checkout>` and, for a topic branch, "
-    "`gh pr create --head BRANCH`. Only in a repo without the Writer installation (agents/epoch-writer-missing.txt) "
-    "may an agent `git push` a named non-default branch itself; default branches, force pushes, --all, --mirror, "
-    "deletions and tags are never agent pushes. Do not route the push through another path.")
-# git push options that take a separate value, and ones that are never agent pushes.
+# git push options that take a separate value.
 _PUSH_VALUE_OPTIONS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
-_PUSH_REFUSED_OPTIONS = {"-f", "--force", "--all", "--branches", "--mirror", "-d", "--delete", "--tags", "--prune",
-                         "--force-if-includes"}
 
 # The helper transport of a repository whose pushes go through a publish
 # workflow (bin/git-remote-dotfiles-blocked).
 _PUBLISH_ONLY_TRANSPORT = "dotfiles-blocked::"
 
 _ALLOWLIST_PATH = "agents/github-write-allowlist.txt"
-_DECLARED_REPOS_PATH = "data/automations.json"
 _REPO_CHARS = "A-Za-z0-9_.-"
 
 
@@ -398,11 +376,6 @@ def _allowlist_patterns(env: dict) -> list[str]:
     return patterns
 
 
-def _writer_missing(env: dict) -> set[str]:
-    text = _git_show(str(DOTFILES), "HEAD:" + _WRITER_MISSING_PATH, env).decode("utf-8", "surrogateescape")
-    return {_lower(line.split("#", 1)[0].strip()) for line in text.split("\n") if line.split("#", 1)[0].strip()}
-
-
 def _push_words(command: str) -> list[str] | None:
     """The words after the first `git ... push` in COMMAND, up to its first
     shell operator or redirection; None when there is no such push. A quote
@@ -464,104 +437,6 @@ def push_repository(command: str) -> str | None:
         else:
             return word
     return repository
-
-
-def push_destinations(command: str, current_branch) -> list[str] | None:
-    """The branch names a plain `git ... push ...` command updates, or None when
-    it is not one (unparsable, a force, --all, a tag or other non-branch ref).
-    CURRENT_BRANCH() names the checked-out branch, or None."""
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return None
-    if "push" not in words:
-        return None
-    words = words[words.index("push") + 1:]
-    positionals, skip = [], False
-    for word in words:
-        if skip:
-            skip = False
-        elif word in _PUSH_VALUE_OPTIONS:
-            skip = True
-        elif word.split("=", 1)[0] in _PUSH_REFUSED_OPTIONS or word.startswith("--force-with-lease"):
-            return None
-        elif word.startswith("-"):
-            if not word.startswith("--") and len(word) > 2 and set(word[1:]) & {"f", "d"}:
-                return None
-        else:
-            positionals.append(word)
-    refspecs = positionals[1:]
-    if not refspecs:
-        branch = current_branch()
-        return [branch] if branch else None
-    out = []
-    for spec in refspecs:
-        if spec.startswith("+") or spec.startswith(":"):
-            return None
-        dest = spec.split(":", 1)[-1]
-        if dest == "HEAD":
-            dest = current_branch()
-            if not dest:
-                return None
-        if dest.startswith("refs/"):
-            if not dest.startswith("refs/heads/"):
-                return None
-            dest = dest.removeprefix("refs/heads/")
-        out.append(dest)
-    return out
-
-
-def _jq_documents(text: str) -> list:
-    """The JSON texts jq reads from TEXT, up to the first parse error."""
-    decoder = json.JSONDecoder()
-    documents, position = [], 0
-    while True:
-        while position < len(text) and text[position] in " \t\n\r":
-            position += 1
-        if position >= len(text):
-            return documents
-        try:
-            document, position = decoder.raw_decode(text, position)
-        except ValueError:
-            return documents
-        documents.append(document)
-
-
-def _jq_iterate(value) -> list:
-    """`.[]?`: the values of an array or object, nothing for anything else."""
-    if isinstance(value, list):
-        return value
-    if isinstance(value, dict):
-        return list(value.values())
-    return []
-
-
-def _jq_field(value, key: str):
-    """`.KEY` of an object or null; anything else is a jq error, which ends
-    the output for that document."""
-    if isinstance(value, dict):
-        return value.get(key)
-    if value is None:
-        return None
-    raise ValueError(key)
-
-
-def _declared_repos(env: dict) -> list[str]:
-    """`jq -r '.projects[]?.repos[]? // empty' | tr` over the committed registry."""
-    directory = os.path.join(env["HOME"], "repos/epoch/automations-dashboard")
-    if not os.path.isdir(directory):
-        return []
-    text = _git_show(directory, "HEAD:" + _DECLARED_REPOS_PATH, env).decode("utf-8", "replace")
-    output = ""
-    for document in _jq_documents(text):
-        try:
-            for project in _jq_iterate(_jq_field(document, "projects")):
-                for value in _jq_iterate(_jq_field(project, "repos")):
-                    if value is not None and value is not False:
-                        output += jq_raw(value) + "\n"
-        except ValueError:
-            continue
-    return _lower(output).split("\n")[:-1]
 
 
 def _sorted_unique(lines: list[str]) -> list[str]:
@@ -751,7 +626,7 @@ class _Guard:
                     return True
             elif target == pattern:
                 return True
-        return target in _declared_repos(self.env)
+        return False
 
     def deny_if_compound(self):
         if compound_shell_command(self.command):
@@ -977,7 +852,7 @@ class _Guard:
         if status != 1:
             self.deny("scoped GitHub authorization check failed", "Repair or remove the invalid grant; do not bypass the guard.")
         if "HOME" not in self.env:
-            # DECLARED_REPOS_REPO="$HOME/…" is an unbound variable under `set -u`: exit 1.
+            # The shell hook this ports exited 1 on an unset HOME under `set -u`.
             self.fail("HOME is unset", 1)
 
         pipeline_repo = broker_secret_pipeline_repo(self.command)
@@ -1030,8 +905,6 @@ class _Guard:
                     self.require_allowed_repo("git push", target)
                 target = targets[0]
             self.require_allowed_repo("git push", target)
-            if EPOCH_PUSH_ENFORCED and normalize_repo(target).startswith(_EPOCH_OWNER):
-                self.check_epoch_push(normalize_repo(target))
 
         for pattern, action in ((_GH_PR, "gh pr write operation"), (_GH_ISSUE, "gh issue write operation")):
             if ere.grep(pattern, scan, echo=True):
@@ -1142,24 +1015,6 @@ class _Guard:
                     break
             remote = remote or "origin"
         return [url for url in git_out("remote", "get-url", "--push", "--all", remote).split("\n") if url]
-
-    def check_epoch_push(self, target: str):
-        """Allow an agent push to epoch-research only for named non-default
-        branches of a repo the Writer app is not installed on."""
-        directory = self.push_directory()
-
-        def git_out(*args: str) -> str:
-            if directory is None:
-                return ""
-            return self._git_text(list(args), directory).strip()
-
-        branches = push_destinations(self.command, lambda: git_out("symbolic-ref", "--quiet", "--short", "HEAD"))
-        defaults = {"main", "master"}
-        if remote_head := git_out("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"):
-            defaults.add(remote_head.removeprefix("origin/"))
-        if branches and not set(branches) & defaults and target in _writer_missing(self.env):
-            return
-        raise _Exit(Result.deny(f"BLOCKED: agent git push to {target}.\n\n" + _EPOCH_PUSH_ADVICE))
 
     def check_hidden(self):
         """Judge the code hidden in the command (see _Hidden) as whole commands

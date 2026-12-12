@@ -62,20 +62,19 @@ in invented no-op counterparts.
 
 * External write gates
 
-Agent-initiated GitHub writes are denied unless the target is authorized by one
-of two committed sources:
-
-1. =agents/github-write-allowlist.txt=, which accepts exact =OWNER/REPO=
-   entries and explicit =OWNER/*= account wildcards;
-2. the fixed committed Epoch automations registry, whose exact repository list
-   is derived from project =:REPOS:= declarations.
+Agent-initiated GitHub writes are denied unless the target is authorized by
+the committed =agents/github-write-allowlist.txt=, which accepts exact
+=OWNER/REPO= entries and explicit =OWNER/*= account wildcards, or by a committed
+scoped grant. Until 2026-12-12 a second source, Epoch's automations registry
+(repositories declared in project =:REPOS:= drawers), also authorized writes;
+it went when Pablo left Epoch.
 
 Pushes to Codeberg follow the same rule, with entries written
 =codeberg.org/OWNER/REPO= or =codeberg.org/OWNER/*=; a GitHub entry never
 authorizes a Codeberg repository of the same name, nor the reverse. Pushes to
 any other host are denied.
 
-The guard never trusts a working-tree edit or a caller-selected registry path.
+The guard never trusts a working-tree edit or a caller-selected allowlist path.
 Hook decisions are allow or deny; they never ask for approval.
 
 Contribution writes are not exempt: topic branches, pull requests, issues, and

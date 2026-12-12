@@ -798,8 +798,9 @@ authorized. A recovery journal records partial failures; metadata counts alone
 do not establish live resume behavior.
 A session told to move itself ("move this session to X") follows
 =references/move-this-session.md=, the same file in both skills: it finishes its
-work and starts a helper session in X, which waits for it to go idle, closes it,
-imports it, reopens it in X with an instruction to continue, and closes itself.
+work, starts a helper session in X and closes itself; the helper then imports
+it, reopens it in X with an instruction to continue, and closes itself. No
+session kills another: the auto-mode check refuses that as destructive.
 Its =--rename-history= mode moves prompt-history entries of a project whose
 transcripts no longer exist, once no old bucket remains. =bin/migrate-profile=
 uses both modes to move every retired Emacs profile's sessions into the current

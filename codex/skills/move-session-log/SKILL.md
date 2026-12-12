@@ -39,9 +39,10 @@ transcript-rewrite fallback when the helpers or preflight fail.
 
 When the user tells this live session to move itself to another directory,
 follow [move-this-session](references/move-this-session.md). This session
-finishes its work, starts a helper session in the destination and stops; the
-helper closes it, imports it with the commands below, reopens it in the
-destination with an instruction to continue, and then closes itself. The
+finishes its work, starts a helper session in the destination and closes
+itself; the helper waits for it to go, imports it with the commands below,
+reopens it in the destination with an instruction to continue, and then closes
+itself. The
 helper, not this session, is the one that invokes the import, so the rule that
 the invoking session must not be the one being moved still holds.
 

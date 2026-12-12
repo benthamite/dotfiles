@@ -10,7 +10,10 @@ session to `~/repos/dotfiles/agents`”. Three sessions take part:
 
 A session cannot move its own transcript while it is running, so the source
 only prepares and hands over; the helper does the move once the source has
-closed. This file serves Claude and Codex alike.
+closed. Each session closes itself, with the timer under “Closing a session”
+below, once its last reply has ended: no session kills another, which the
+auto-mode safety check rightly refuses as destructive. This file serves Claude
+and Codex alike.
 
 | | Claude | Codex |
 |---|---|---|
@@ -76,9 +79,11 @@ directory. Run every Emacs Lisp form below with `emacsclient --eval`.
    file and send it with `"$AGENT_SEND" --wait 60 'HELPER-BUFFER' < FILE`.
    Delete the file once it reports “delivered”. If it does not, kill the
    helper buffer, keep the source open and tell the user.
-6. **Stop.** Your final reply says in one or two lines that the session is
-   moving to the destination and the helper's buffer name. Do nothing after
-   it: no tool call, no further turn. The helper waits for this reply to end.
+6. **Close.** As your last tool call, arm the closing timer below with your
+   own buffer name and session id. Then end with a reply of one or two lines
+   saying that the session is moving to the destination, naming the helper's
+   buffer. Do nothing after it. The timer closes this buffer once that reply
+   has ended, and the helper is waiting for the buffer to go.
 
 The helper's prompt (agent-send adds the header saying it is from another
 session):
@@ -97,22 +102,21 @@ anything beyond it. The dry run already passed in the source.
 
 ## In the helper session
 
-1. **Wait for the source to finish.** Poll `"$AGENT_SEND" --list --json`
+1. **Wait for the source to close itself.** Poll `"$AGENT_SEND" --list`
    every 15 seconds, in a background loop or monitor rather than a sleeping
-   foreground command, until the source buffer's state has been `idle` on
-   two polls in a row. If it is still busy after 30 minutes, tell the user
-   in this buffer and stop; do not close a working session.
-2. **Close the source.** Note the window showing it, then kill it:
+   foreground command, until the session id is no longer listed. Never kill
+   the source yourself. If it is still listed after 30 minutes, tell the user
+   in this buffer and stop.
+2. **Take the source's window.** The source's timer recorded the window that
+   showed it, if any:
 
    ```elisp
-   (let* ((buffer (get-buffer "SOURCE-BUFFER"))
-          (window (get-buffer-window buffer t)))
-     (with-current-buffer buffer (agent-kill-session-buffer))
-     (and window (window-live-p window) (format "%S" window)))
+   (let ((key (intern "SESSION_ID")))
+     (prog1 (get 'move-session-log-window key)
+       (put 'move-session-log-window key nil)))
    ```
 
-   Keep the window it returns for step 5. Confirm the session id is no
-   longer in `--list`.
+   Keep a live window it returns for step 5.
 3. **Move it.** With the store variable set to the source's store, run the
    dry run again, then apply into the backup directory you were given:
 
@@ -160,24 +164,32 @@ anything beyond it. The dry run already passed in the source.
 
    Confirm that `--list` shows the session id in a buffer whose directory is
    DEST, and that the session's transcript recorded the first message.
-6. **Close yourself.** Arm a timer that kills your buffer once your last turn
-   has ended, then end with a one-line reply:
-
-   ```elisp
-   (let (timer)
-     (setq timer
-           (run-at-time
-            10 5
-            (lambda ()
-              (let ((buffer (get-buffer "HELPER-BUFFER")))
-                (cond ((not buffer) (cancel-timer timer))
-                      ((eq (buffer-local-value 'agent--session-state buffer)
-                           'idle)
-                       (cancel-timer timer)
-                       (with-current-buffer buffer
-                         (agent-kill-session-buffer))))))))
-     t)
-   ```
-
+6. **Close yourself.** As your last tool call, arm the closing timer below
+   with your own buffer name and session id, then end with a one-line reply.
    Everything the user needs is in the resumed session's first message;
    nothing should depend on this buffer's last reply.
+
+## Closing a session
+
+A session closes itself by arming this timer as its last tool call and then
+ending its turn. Every 5 seconds the timer checks the buffer; once the turn
+has ended (display state `waiting`, which a session that runs no further tool
+calls reaches only when its reply is done), it records the window showing the
+buffer and kills it. Fill in BUFFER and SESSION_ID with your own:
+
+```elisp
+(let (timer)
+  (setq timer
+        (run-at-time
+         10 5
+         (lambda ()
+           (let ((buffer (get-buffer "BUFFER")))
+             (cond ((not buffer) (cancel-timer timer))
+                   ((eq (agent-session-display-state buffer) 'waiting)
+                    (cancel-timer timer)
+                    (put 'move-session-log-window (intern "SESSION_ID")
+                         (get-buffer-window buffer t))
+                    (with-current-buffer buffer
+                      (agent-kill-session-buffer))))))))
+  t)
+```

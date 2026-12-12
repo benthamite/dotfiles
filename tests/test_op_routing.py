@@ -17,7 +17,8 @@ Three independent things have to hold, and each has failed in practice:
    .zshenv, not PATH order, is what holds there.
 3. No in-tree script calls the raw binary. Child processes inherit neither the
    function nor a guaranteed PATH, so scripts must name a wrapper themselves.
-   `ahrefs-api-guard` did not, and produced a stray prompt on 2026-08-01.
+   An API helper (since removed) did not, and produced a stray prompt on
+   2026-08-01.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ SHIMS_DIR = ROOT / "shell" / "shims"
 
 # Files allowed to invoke bare `op` in a subprocess. Both export a service-account
 # token first, so their reads are prompt-free by construction. Anything new here
-# needs the same property or a wrapper -- see op_reader_for() in ahrefs-api-guard.
+# needs the same property or must call op-desktop or op-automations itself.
 BARE_OP_ALLOWED = {
     "claude/bin/slack.py",
     "claude/bin/update-gworkspace-refresh-token",
@@ -106,7 +107,7 @@ class ShimRoutingTest(unittest.TestCase):
             return result.stdout.strip()
 
     def test_personal_vault_reference_uses_the_broker(self):
-        out = self.route("read", "op://Employee/Ahrefs - Claude Tag/credential")
+        out = self.route("read", "op://Employee/Some Item/credential")
         self.assertTrue(out.startswith("op-desktop "), out)
 
     def test_automations_reference_uses_the_service_account(self):
@@ -128,7 +129,7 @@ class ShimRoutingTest(unittest.TestCase):
     def test_ambient_service_token_does_not_hijack_a_personal_vault_read(self):
         """The bug this shim exists to prevent.
 
-        `ahrefs-api-guard --op-ref op://Employee/...` inherited a service-account
+        An API helper's `--op-ref op://Employee/...` read inherited a service-account
         context and failed, because that account cannot read personal vaults.
         A personal reference must reach the broker regardless of the token.
         """

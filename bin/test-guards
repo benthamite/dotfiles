@@ -22,7 +22,6 @@ export PYTHONDONTWRITEBYTECODE=1
 FAST=(tests/agent_guard --ignore=tests/agent_guard/differential)
 FULL=(
   "${FAST[@]}"
-  tests/test_ahrefs_api_hooks.py
   tests/test_block_sensitive_read.py
   tests/test_claude_bash_pretooluse.py
   tests/test_codex_secret_patch_guard.py

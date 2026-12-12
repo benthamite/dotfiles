@@ -19,7 +19,7 @@ from agent_guard.policies import secret_leak, sensitive_read, walk_list  # noqa:
 ROOT = Path(__file__).resolve().parents[1]
 GUARD_NAMES = (
     "block-secret-leak.sh", "block-sensitive-read.sh",
-    "block-destructive-command.sh", "block-unguarded-ahrefs-api.sh",
+    "block-destructive-command.sh",
     "block-dirty-tree-rewrite.sh", "block-unregistered-launchagent.sh",
     "block-walk-list-access.sh",
 )

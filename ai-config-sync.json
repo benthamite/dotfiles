@@ -649,7 +649,7 @@
       "tool": "Claude Code",
       "path": "~/.claude/settings.json",
       "tracked": false,
-      "note": "Mutable live global settings; hook registrations are added in place. Stop forwards turn-end state to Emacs, while session-learning capture belongs to the Emacs agent-before-exit path because Stop is not true process exit. Ahrefs, GitHub and Elisp Stop hook registration: claude/hooks/README.org. Since 2026-10-01 one PreToolUse registration, agent-guard.sh, runs every guard; chains in lib/python/agent_guard/engine.py."
+      "note": "Mutable live global settings; hook registrations are added in place. Stop forwards turn-end state to Emacs, while session-learning capture belongs to the Emacs agent-before-exit path because Stop is not true process exit. GitHub and Elisp Stop hook registration: claude/hooks/README.org. Since 2026-10-01 one PreToolUse registration, agent-guard.sh, runs every guard; chains in lib/python/agent_guard/engine.py."
     },
     {
       "tool": "Claude Code",

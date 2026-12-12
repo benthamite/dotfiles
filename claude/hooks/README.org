@@ -24,7 +24,7 @@ payload once and runs the policies registered for the tool. Each former guard
 hook is a module in =lib/python/agent_guard/policies/=, and =engine.py= holds the
 per-tool chains in the order the old registrations ran: =Bash= runs
 =dispatcher= (secret leak, untrusted execution, sensitive read, destructive,
-Ahrefs, walk-list, =core.hooksPath=, GitHub write, Elpaca rebuild and
+walk-list, =core.hooksPath=, GitHub write, Elpaca rebuild and
 long-pipeline checks, then output wrapping), =dirty_tree=, =launchagent=,
 =security_controls=, =time_machine=, =retired_secrets=, =search_root=, =emacs_tree_traversal=, =elisp_cookie=,
 =shared_checkout_git=, =masked_failure=, =double_dollar= and =saved_result_sed=; =Read= runs =sensitive_read= and

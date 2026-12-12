@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from ..core import HOME, Call, HookFailure, Result
 from ..ere import ere, grep
-from . import (ahrefs, destructive, elpaca_rebuild, github_write, hookspath, long_pipeline, secret_leak,
+from . import (destructive, elpaca_rebuild, github_write, hookspath, long_pipeline, secret_leak,
                sensitive_read, untrusted_execution, walk_list)
 
 # Any `git` or `gh` word, however it is delimited (a backtick, `$(`, a quote
@@ -75,7 +75,6 @@ def decide(call: Call) -> Result:
     reasons: list[str] = []
     _delegate("block-secret-leak.sh", secret_leak, call, reasons)
     _delegate("block-untrusted-execution.sh", untrusted_execution, call, reasons)
-    reasons += ahrefs.dispatcher_check(call)
     if grep(GIT_OR_GH, command, echo=True):
         _delegate("block-github-write-command.sh", github_write, call, reasons)
     sensitive_reasons, context = sensitive_read.dispatcher_check(call)

@@ -1,10 +1,9 @@
 """Text-scan guards must not read prose as commands; commit parsers must not
 read shell redirections as pathspecs.
 
-Cluster 1 (2026-09-18 inbox triage): the GitHub write, Ahrefs and walk-list
-guards scanned raw command text, so a commit message or a heredoc fed to a
-data sink that merely named a push, the Ahrefs host or the walk-list store was
-denied. They now scan text with `mask_heredoc_bodies` and
+Cluster 1 (2026-09-18 inbox triage): the GitHub write and walk-list guards
+scanned raw command text, so a commit message or a heredoc fed to a data sink
+that merely named a push or the walk-list store was denied. They now scan text with `mask_heredoc_bodies` and
 `mask_git_commit_messages` (lib-heredoc.sh) applied, exactly as the
 sensitive-read guard does. Heredocs fed to a shell or interpreter, and
 `sh -c '…'`, stay in the scan.
@@ -34,11 +33,6 @@ DISPATCHER = ROOT / "claude" / "hooks" / "pretooluse-bash.sh"
 GITHUB = {
     "claude": ROOT / "claude" / "hooks" / "block-github-write-command.sh",
     "codex": ROOT / "codex" / "hooks" / "block-github-write-command.sh",
-}
-AHREFS = {
-    "dispatcher": DISPATCHER,
-    "claude": ROOT / "claude" / "hooks" / "block-unguarded-ahrefs-api.sh",
-    "codex": ROOT / "codex" / "hooks" / "block-unguarded-ahrefs-api.sh",
 }
 WALK = {
     "dispatcher": DISPATCHER,
@@ -94,26 +88,6 @@ class GitHubGuardIgnoresProse(unittest.TestCase):
         for command in self.DENY:
             with self.subTest(command=command):
                 self.assertEqual(decision(DISPATCHER, "claude", command), "deny")
-
-
-class AhrefsGuardIgnoresProse(unittest.TestCase):
-    ALLOW = [
-        "git commit -m 'route every api.ahrefs.com call through ahrefs-api-guard'",
-        "cat <<'EOF' > notes.md\nThe host api.ahrefs.com is metered.\nEOF",
-    ]
-    DENY = [
-        "curl https://api.ahrefs.com/v3/site-explorer/all-backlinks",
-        "bash <<'EOF'\ncurl https://api.ahrefs.com/v3/site-explorer/all-backlinks\nEOF",
-    ]
-
-    def test_all_copies(self):
-        for name, guard in AHREFS.items():
-            for command in self.ALLOW:
-                with self.subTest(guard=name, command=command):
-                    self.assertEqual(decision(guard, "claude" if name == "dispatcher" else name, command), "allow")
-            for command in self.DENY:
-                with self.subTest(guard=name, command=command):
-                    self.assertEqual(decision(guard, "claude" if name == "dispatcher" else name, command), "deny")
 
 
 class WalkListGuardIgnoresProse(unittest.TestCase):

@@ -1134,9 +1134,9 @@ same grounds, and a quoted =git commit -m= message is masked before the scan
 FILE)"=, =git commit -F FILE= and a following =cat FILE= still deny.
 =tests/test_env_op_template_policy.py= covers the Codex runtime too.
 
-Also since 2026-09-18, the GitHub write, Ahrefs and walk-list guards scan text with =mask_heredoc_bodies= and
+Also since 2026-09-18, the GitHub write and walk-list guards scan text with =mask_heredoc_bodies= and
 =mask_git_commit_messages= applied: a commit message or a heredoc fed to a data
-sink that names a push, the Ahrefs host or the walk-list store is prose, not a
+sink that names a push or the walk-list store is prose, not a
 command. A shell =-c= body is unquoted before the scan so =sh -c 'git push …'=
 is still a push. The commit-selection helper stops at shell redirections and
 accepts a joined =<<EOF= delimiter instead of reading them as pathspecs.

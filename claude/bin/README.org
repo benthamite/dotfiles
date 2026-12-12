@@ -26,29 +26,11 @@ run, and rubric-state banner with divergence warnings. It was a Claude
 SessionStart hook until 2026-12-12 and still discards standard input and keeps
 that registration's 30 s time budget.
 
-=ai-provider-key= keeps provider administrator credentials out of project
-repositories and stores project-scoped runtime credentials in the Automations
-vault. Non-dry operations require a current, authorized spend-control assertion
-within the retained helper ceiling; the helper neither reads live limits nor
-enforces per-key budgets. Pure dry-run mode prepares metadata without account
-access. Provisioning preflights local/item conflicts, uses broker stdin for
-secret writes, and compares exact readback before wiring an immutable item
-reference. Provider, vault and local-file changes are not one transaction;
-reconcile an uncertain attempt before retrying or replacing a credential.
-
 =slack.py= uses the selected operator's browser session, not an automation bot.
 Its Epoch credential path uses =op-automations=; credential-bearing API/file
 requests refuse redirects and omit response payloads from failure diagnostics.
 Success payloads can still contain private data or newly created app secrets:
 callers must capture and selectively consume them, not print them wholesale.
-
-=ahrefs-api-guard= probes the free subscription-usage endpoint before every
-paid request. It requires a positive conservative =--estimated-cost= and valid
-workspace/API-key quota, then compares the projected balance with the configured
-reserve and key allowance. This preflight is not an atomic reservation or hard
-spending ceiling. Manual Ahrefs calls must use the guarded command; a similarly
-named PATH wrapper should not be assumed to be this tracked file without
-resolving it.
 
 =copy-slack-draft= takes the draft from =--stdin= or a private UTF-8 =--file=
 outside Drive, and finds the running Emacs server's socket unless =--socket=
@@ -66,24 +48,6 @@ composer only if it still holds, unedited, the draft this helper last staged
 there; it examines an existing buffer without fetching or displaying anything,
 and does not contact Emacs at all when nothing was staged.
 
-=cloudflare-deploy-token= reads an owner-only JSON file (mode 600) at
-=~/.config/agent-tools/cloudflare-deploy-token.json=. Keep its directory mode
-700 and outside shared repositories or sync roots. Set
-=CLOUDFLARE_DEPLOY_TOKEN_CONFIG= to use another private file. The file requires
-exactly three nonempty string fields: =default_account_id=,
-=automation_admin_reference=, and =desktop_admin_reference=. The references
-use =op://VAULT/ITEM/FIELD= syntax; store references, never credential values.
-=--account-id= overrides the default account. Missing, malformed or broadly
-readable configuration stops before any broker or provider call. The helper
-tries the automation reference first, then explicitly reports a fallback to the
-desktop reference if that read fails. Scope remains Workers Scripts Write,
-with =--kv= and =--d1= adding their respective permissions; =--pages= instead
-mints a Pages-only token (Pages Write) for =wrangler pages deploy= from CI. Both create and
-update send the minted value through broker stdin, never command arguments.
-Update preserves the existing API credential item's other fields and rejects
-unsupported categories, attachments, passkeys or ambiguous credential fields
-before minting. Configuration symlinks and nonregular files are refused.
-
 * File index
 
 | File | Purpose |
@@ -91,17 +55,13 @@ before minting. Configuration symlinks and nonregular files are refused.
 | =_gworkspace_auth.py= | Internal OAuth and short-lived token-cache helper shared by the Gmail and Sheets wrappers. |
 | =_mail_body.py= | Sets an email's text/plain body and its HTML alternative, rendering Markdown with pandoc when asked; shared by =gmail.py= (=--markdown=) and scripts that build their own message for Pablo. |
 | =agent-log-find= | Finds past Claude Code and Codex sessions from the shell by date, project and terms, searching the rendered Markdown logs' headers and summaries (=--body= for full text, =--raw= for unrendered transcripts). |
-| =ahrefs-api-guard= | Performs the required free quota preflight before a paid Ahrefs API request. |
 | =ask-model= | Sends one prompt, with attached text files, to Grok and Gemini through their APIs at the deepest reasoning level with web search, and prints both replies; keys are per account and chosen from the working directory, with no fallback (the =second-opinion= skill). |
-| =ai-provider-key= | Provisions and stores project-scoped provider runtime keys while keeping administrator credentials separate. |
 | =apply-auto-mode= | Installs the tracked =claude/auto-mode.json= classifier block into the live =~/.claude/settings.json= with a timestamped backup; =--check= reports drift. Run by the user, not from an agent session. |
-| =ai-provider-key-from-clipboard= | Consumes a console-created Anthropic key without exposing it; OpenAI import is refused, and help/dry-run never reads the clipboard. |
 | =store-secret-from-clipboard= | Consumes any console-created API credential from the clipboard, validates its shape, and creates or updates a 1Password item through =op-desktop= on stdin without putting the value in arguments. Updates preserve other fields and reject attachments, passkeys or ambiguous field matches. |
 | =regenerate-manual= | Regenerates the Texinfo manual declared by each Org manual given, exactly as =regenerate-manual-after-edit.sh= does after an Edit or Write; for Org changes made another way. |
 | =agent-commit-gates= | Runs the documentation, Texinfo freshness, README, and paired-config commit gates from the global Git =pre-commit= hook in agent sessions, giving each a canonical =git commit= (with =--amend= when git received it) so it reads the staged files from the index. Called as =agent-commit-gates commit-msg FILE= from the =commit-msg= hook, it decides the one denial =pre-commit= holds for the message: production Elisp staged without its manual, which passes only with a =Docs-none: <reason>= line whose reason is real. It blocks an ordinary commit whose =pre-commit= record is missing, unreadable or for another attempt. |
 | =batch-test.sh= | Loads canonical package source, or with =--worktree DIR= a linked Git worktree of it (or runs ERT for =elisp-ert=), in batch Emacs, rejects stale-load warnings, and on success records evidence for the exact Elisp contents it covered. A new extras package works before the config declares it: its source is =emacs/extras=. |
 | =check-elpaca-sync-hook= | Validates the embedded Elpaca sync hooks and confirms that the installed hooks are identical; =--install= writes them from the primary checkout. |
-| =cloudflare-deploy-token= | Mints a per-project Cloudflare Worker-deploy API token using privately configured administrator references and stores it in the Automations vault. |
 | =copy-slack-draft= | Opens an exact Emacs Slack target in any workspace registered in both =slack.py= and Emacs (a permalink's domain selects it; =--workspace= for =--channel=) or stages a draft (stdin or private file) in its composer and, unless =--no-ring=, the kill ring (with =--send=, also sends it from the composer: only for a draft Pablo approved), resolving the running server's socket by default, with per-stage receipts; =--clear= empties a draft it staged once the message has been sent. |
 | =cr-worktree-gc.sh= | Removes only clean, fully pushed transient CR review worktrees and preserves unfinished work. |
 | =sync-reasoning-tasks-worktree.sh= | Repairs and updates an eligible reasoning-task worktree without pushing it. Run by =bin/cr-review-worktree= and =bin/sync-reasoning-tasks-worktrees=; a Claude SessionStart hook in =claude/hooks/= until 2026-12-12, registered nowhere since. |

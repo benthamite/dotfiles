@@ -21,7 +21,7 @@ import traceback
 
 from . import codex_payload
 from .core import CLAUDE, CODEX, CODEX_SHELL_TOOLS, Call, HookFailure, Result
-from .policies import (ahrefs, codex_wrap, destructive, dirty_tree, dispatcher, dotfiles_main_checkout, double_dollar, elisp_cookie, emacs_tree_traversal, elisp_skill, elpaca_dotfiles_edit, elpaca_rebuild,
+from .policies import (codex_wrap, destructive, dirty_tree, dispatcher, dotfiles_main_checkout, double_dollar, elisp_cookie, emacs_tree_traversal, elisp_skill, elpaca_dotfiles_edit, elpaca_rebuild,
                        github_write, hookspath, launchagent, long_pipeline, masked_failure, named_agent, retired_secrets, saved_result_sed, search_root, secret_leak,
                        scheduled_job, security_controls, sensitive_read, shared_checkout_git, stale_team, texi_edit, time_machine,
                        untrusted_execution, walk_list)
@@ -43,7 +43,7 @@ CHAINS = {
     ],
     CODEX: [
         ("|".join(re.escape(t) for t in CODEX_SHELL_TOOLS),
-         (sensitive_read, secret_leak, ahrefs, github_write, destructive, walk_list, elpaca_rebuild, dirty_tree,
+         (sensitive_read, secret_leak, github_write, destructive, walk_list, elpaca_rebuild, dirty_tree,
           launchagent, security_controls, time_machine, untrusted_execution, hookspath, retired_secrets, search_root, emacs_tree_traversal,
           elisp_cookie, shared_checkout_git, masked_failure, long_pipeline, codex_wrap)),
         ("apply_patch|Edit|Write", (secret_leak, elpaca_dotfiles_edit, elisp_skill, texi_edit, walk_list, launchagent, retired_secrets,

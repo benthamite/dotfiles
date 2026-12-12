@@ -23,7 +23,6 @@ Source of truth: `lib/python/agent_guard/engine.py` (`CHAINS`) and each module's
 | `sensitive_read` | Reading or searching files likely to hold secrets (keys, credential stores, env secrets, cookies, shell history, private local files). | The broker for the secret; a named non-secret file otherwise. |
 | `retired_secrets` | New references to the retired secrets CLI. | The 1Password brokers. |
 | `untrusted_execution` | Transient package runners, piped downloaded scripts, anything from the untrusted staging folder. | `bin/untrusted-run`; if it cannot run there, stop. |
-| `ahrefs` | Raw paid Ahrefs API calls. | `ahrefs-api-guard`. |
 | `search_root` | Recursive searches rooted at `/`, the home folder, Drive or another huge tree. | Search a specific subfolder, or limit depth. |
 | `emacs_tree_traversal` | From a session inside Emacs, commands that put hundreds of file names on a command line (`xprotect-kills.md`). | Have the tool walk the directory itself. |
 | `walk_list` | Any access to the walk-list store except through its CLI. | The `walk-list` skill. |

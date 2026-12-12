@@ -7,8 +7,9 @@
 # calls run each command in a fresh shell with no controlling terminal, so every
 # bare `op` invocation looks like a new session and triggers another Touch ID
 # prompt. `op-desktop` solves that by holding one authorized pty session, but
-# nothing forced callers to use it: `ahrefs-api-guard` shelled out to bare
-# `op read` and produced exactly the stray prompt op-desktop exists to prevent.
+# nothing forced callers to use it: an API helper (since removed) shelled out
+# to bare `op read` and produced exactly the stray prompt op-desktop exists to
+# prevent.
 #
 # This shim makes the routing automatic instead of remembered:
 #
@@ -137,7 +138,7 @@ fi
 # that an ambient OP_SERVICE_ACCOUNT_TOKEN is deliberately NOT honoured here.
 # The service account cannot read personal vaults, so passing it through would
 # turn a routable request into an authorization failure -- which is exactly how
-# `ahrefs-api-guard --op-ref op://Employee/...` failed. op-desktop drops the
+# that helper's personal-vault read (`--op-ref op://Employee/...`) failed. op-desktop drops the
 # token from the child environment for the same reason.
 if command -v op-desktop >/dev/null 2>&1; then
 	exec op-desktop "$@"

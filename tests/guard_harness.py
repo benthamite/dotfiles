@@ -61,7 +61,6 @@ POLICY_FOR = {
     "block-elpaca-rebuild-uncommitted.sh": "elpaca_rebuild",
     "block-elpaca-dotfiles-edit.sh": "elpaca_dotfiles_edit",
     "block-unregistered-launchagent.sh": "launchagent",
-    "block-unguarded-ahrefs-api.sh": "ahrefs",
     "block-texi-edit.sh": "texi_edit",
     "block-long-pipeline-run-unchecked.sh": "long_pipeline",
     "require-elisp-skill.sh": "elisp_skill",

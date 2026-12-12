@@ -53,7 +53,7 @@ Configured by `claude/auto-mode.json`, applied with `claude/bin/apply-auto-mode`
 | Entering values in permission-grant or consent forms, and passwords, payment details or government IDs in any form. | Fill the rest, leave that field to Pablo. |
 | Writes to services outside the allow statements (other organizations' workspaces, trackers and repositories). | List as a decision; expect to hand over. |
 
-The allow statements cover: own-repository development, the secret brokers, Emacs agent orchestration, reading the agent's own records, Pablo's own admin consoles in Chrome, dotfiles publication, and Forethought board bookkeeping. Statements for the first three rows (deploys of his own projects that he asked for, repositories under `benthamite`, read-only SSH to his own servers) were added on 2026-12-06; they count only once Pablo has run `apply-auto-mode` (`--check` tells), and their effect has not been observed yet, so keep the fallback in the plan. Codex has no such classifier; its approvals follow its own sandbox settings.
+The allow statements cover: own-repository development, the secret brokers, Emacs agent orchestration, reading the agent's own records, Pablo's own admin consoles in Chrome, dotfiles publication, and Forethought board bookkeeping. Statements for the first three rows (deploys of his own projects that he asked for, repositories under `benthamite`, read-only SSH to his own servers) were added on 2026-12-06 and are applied (`apply-auto-mode --check`, 2026-12-12); their effect has not been observed yet, so keep the fallback in the plan. Codex has no such classifier; its approvals follow its own sandbox settings.
 
 ### Built-in safety checks
 

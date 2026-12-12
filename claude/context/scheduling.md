@@ -20,6 +20,6 @@ Principle (Pablo, 2026-11-13): a scheduled job that publishes, alerts or reaches
 
 ## Instances
 
-- Compliant once deployed: The Hinge's daily issue (supervisor checkpoints in `~/repos/launchd/heartbeat/src/monitors.ts`; every run reconciles with Substack before planning). Status: deployed 2026-11-02 (App "The Hinge supervisor"); production verification is the first day it dispatches a real run.
+- Compliant: The Hinge's daily issue (supervisor checkpoints in `~/repos/launchd/heartbeat/src/monitors.ts`; every run reconciles with Substack before planning). Deployed 2026-11-02 (App "The Hinge supervisor"); since 2026-11-04 the supervisor starts the daily runs itself and GitHub's schedules are the extra trigger (`~/repos/the-hinge/spec.md`).
 - Compliant by its own rules (Forethought joint work, governed by ph-ps's `AGENTS.md`): ph-ps automations, dispatched by the meeting-debrief Worker's cron as the ph-ps App rather than GitHub's `schedule`.
 - To assess (TODO): whether each of these must run on time, and if so, bring it under the principle: `benthamite/stafforini.com` and `benthamite/benthamite` (GitHub `schedule`); The Hinge's weekly audit (`com.stafforini.hinge-audit`, launchd on the Mac); other launchd jobs in `~/repos/launchd`.

@@ -123,11 +123,11 @@ is spent, or while Anna's last said none are left. Allowances live in
 `~/.config/paper-fetch/budgets.json`, as
 `{"window_hours": 18, "groups": {"personal": N, "corpus": M}}`, plus optional
 dated changes, `"changes": [{"from": "YYYY-MM-DD", "groups": {...}}]`, each
-applied from that local date on. The account's capacity falls from 225 to 25
-per 18 hours on 1 Dec 2026, when the Dazzling Datahoarder membership ends and
-Pablo keeps only Brilliant Bookworm (he chose not to renew, 28 Nov 2026), so
-the file carries a change to corpus 10, personal 5 from that date; Epoch's
-media-mentions takes up to 10 per run on its own cap. Change the numbers
+applied from that local date on. The account's capacity is 25 per 18 hours
+(225 until 1 Dec 2026, when the Dazzling Datahoarder membership ended and
+Pablo kept only Brilliant Bookworm), so the file's change from that date
+sets corpus 10, personal 5; Epoch's media-mentions takes up to 10 per run
+on its own cap. Change the numbers
 there, not in code. Without a group nothing is refused. `paper-fetch
 quota` prints each group's use and Anna's last-known remaining count without
 spending a download.

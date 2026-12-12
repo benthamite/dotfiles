@@ -1,6 +1,6 @@
 """Canonical Calendar grant replacement and broker routing regressions.
 
-bin/gcalcli-epoch runs under gcalcli's Homebrew Python; under any other
+bin/gcalcli-personal runs under gcalcli's Homebrew Python; under any other
 interpreter this module delegates to that one (tests/interpreter_delegation.py).
 """
 
@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from interpreter_delegation import delegated_case  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "bin/gcalcli-epoch"
+SCRIPT = ROOT / "bin/gcalcli-personal"
 # The script's shebang names the interpreter that owns its dependencies.
 GCALCLI_PYTHON = Path(SCRIPT.read_text().splitlines()[0].removeprefix("#!").strip())
 OWN_INTERPRETER = importlib.util.find_spec("gcalcli") is not None
@@ -69,7 +69,7 @@ class CalendarAuthTests(unittest.TestCase):
         with mock.patch.object(calendar, "refreshed_credentials", side_effect=[calendar.RefreshError("invalid_grant"), credentials]) as refreshed, mock.patch.object(calendar.auth, "forget_cached_credentials") as forget, mock.patch.object(calendar, "build", return_value=service):
             with self.assertRaisesRegex(ValueError, "wrong Calendar account"):
                 calendar.refresh_credentials()
-        forget.assert_called_once_with("epoch")
+        forget.assert_called_once_with("personal")
         self.assertEqual(refreshed.call_count, 2)
 
     def test_second_rejection_is_not_retried(self):
@@ -91,7 +91,7 @@ class CalendarAuthTests(unittest.TestCase):
         self.check_refresh("wrong@example.com", False)
 
     def test_validated_rotation_replaces_expired_cache_privately(self):
-        self.check_refresh("pablo@epoch.ai", True)
+        self.check_refresh("pablo.stafforini@gmail.com", True)
 
     def check_refresh(self, identity, succeeds):
         with tempfile.TemporaryDirectory() as directory:

@@ -38,13 +38,14 @@ class UpdateTokenTests(unittest.TestCase):
             module.SCOPES["epoch"],
         )
 
-    def test_personal_scope_is_limited_to_app_created_calendars(self):
+    def test_personal_scope_covers_every_calendar(self):
+        """The personal grant carries the calendar (gcalcli-personal, since Pablo left Epoch)."""
         module = load_module()
         self.assertIn(
             "https://www.googleapis.com/auth/calendar.app.created",
             module.SCOPES["personal"],
         )
-        self.assertNotIn(
+        self.assertIn(
             "https://www.googleapis.com/auth/calendar",
             module.SCOPES["personal"],
         )

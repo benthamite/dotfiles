@@ -6,7 +6,7 @@ Pablo uses multiple human Google accounts plus a bot account, and accesses each 
 
 | Account                                  | Purpose                       |
 |------------------------------------------|-------------------------------|
-| `pablo@epoch.ai`                         | Epoch work account            |
+| `pablo@epoch.ai`                         | Epoch account (Pablo left Epoch) |
 | `pablo.stafforini@gmail.com`             | Personal account              |
 | `pablo@forethought.org`                  | Forethought work account      |
 | `email-triage@epoch.ai`                  | Email-triage bot account      |
@@ -14,7 +14,7 @@ Pablo uses multiple human Google accounts plus a bot account, and accesses each 
 
 ## Tooling by service
 
-For the **Epoch** account (`pablo@epoch.ai`), use the local Google tools below. They replace the former general-purpose Google Workspace MCP path for Pablo-owned agent work and share auth via the `GOOGLE_WORKSPACE_*` env vars (see "Auth" below).
+Use the local Google tools below; the paragraphs after the table say which of them each account can use. They replace the former general-purpose Google Workspace MCP path for Pablo-owned agent work and share auth via the `GOOGLE_WORKSPACE_*` env vars (see "Auth" below).
 
 | Service  | Tool | Notes |
 |----------|------|-------|
@@ -27,8 +27,9 @@ For the **Epoch** account (`pablo@epoch.ai`), use the local Google tools below. 
 
 ### `gdoc` account
 
-`gdoc` reads and writes as one account per command: `personal`, `forethought`
-or `baish` (`gdoc auth --list`). Name it with `--account NAME`, before or after
+`gdoc` reads and writes as one account per command: `personal`, `forethought`,
+`baish`, `epoch` or `claude` (`gdoc auth --list`; the last two are on Epoch's
+client, see "Auth"). Name it with `--account NAME`, before or after
 the subcommand (`gdoc cat DOC --account forethought`), or with `GDOC_ACCOUNT`.
 Without either, a command run from `~/repos/forethought` or
 `~/repos/forethought-notes` uses `forethought` (stderr says so) and a command
@@ -38,11 +39,13 @@ the exception: in those folders they refuse until `--account` is given.
 means the account cannot see the document: the error names the account tried
 and the others to retry with.
 
+For the **Epoch** account (`pablo@epoch.ai`): Pablo no longer works at Epoch, so nothing defaults to it by intent; its tools stay documented here while the account and its grants exist. Docs/Drive: `gdoc SUBCOMMAND --account epoch`; Gmail and Sheets: `gmail.py --account epoch`, `sheets.py --account epoch`; Calendar: `gcalcli-epoch`.
+
 For the **personal** account (`pablo.stafforini@gmail.com`):
-- Docs/Drive: `gdoc SUBCOMMAND --account personal` (same CLI as Epoch, separate OAuth token under `~/.config/gdoc/accounts/personal/`).
+- Docs/Drive: `gdoc SUBCOMMAND --account personal` (own OAuth token under `~/.config/gdoc/accounts/personal/`).
 - Gmail: `gmail.py --account personal` (same CLI, separate refresh token; see "Auth" below).
 - Sheets: `sheets.py --account personal` (same CLI, same token as Gmail).
-- Calendar: `gcalcli-epoch` (both accounts via shared calendars; no per-account flag).
+- Calendar: `gcalcli-epoch` (it reads the personal calendar through the Epoch grant, as a shared calendar; no per-account flag).
 
 The Forethought calendar (`pablo@forethought.org`) is shared with `pablo@epoch.ai` with write access (10 October 2026), so `gcalcli-epoch --calendar 'pablo@forethought.org'` reads and edits it.
 
@@ -235,11 +238,12 @@ through the Google APIs via `gdoc`, never by assuming one command covers both.
 | `GOOGLE_WORKSPACE_REFRESH_TOKEN_BAISH` | baish | refresh token authenticated as `pablostafforini@baish.com.ar`, scopes `gmail.modify` and `spreadsheets`; `password` field of `google-workspace-refresh-token-baish` in the personal 1Password `Automation` vault (exception in `secrets.md`), used by `gmail.py` and `sheets.py` |
 | `GOOGLE_WORKSPACE_REFRESH_TOKEN_FORETHOUGHT` | forethought | refresh token authenticated as `pablo@forethought.org`, scope `https://mail.google.com/` only; `password` field of `google-workspace-refresh-token-forethought` in the Forethought 1Password `Automation` vault (`op-automations @forethought`), read only by `bin/gmail-maildir-sync --account forethought` |
 
-Pick the account with `--account epoch` (default), `--account personal`,
+Pick the account with `--account epoch`, `--account personal`,
 `--account baish` or `--account email-triage` on `gmail.py`; `sheets.py` takes
-the first three. The wrapper exchanges the refresh token for an access token and
+the first three. Both tools still default to `epoch` in code, from when Pablo
+worked there, so pass `--account` for any other account. The wrapper exchanges the refresh token for an access token and
 caches per-account at `/tmp/gworkspace-access-token-<account>.json`.
-`bin/gmail-maildir-sync --account <epoch|forethought>` (default `epoch`) injects
+`bin/gmail-maildir-sync --account <epoch|forethought>` (code default `epoch`) injects
 that account's address (`GMAIL_SYNC_EMAIL`) and refresh token before running the
 Python package used by mu4e; the package refuses (exit 4) when the credentials
 authenticate as a different address. Mail lands in `~/Mail/<account>/`. The email-triage
@@ -273,9 +277,9 @@ Use the helper. It stores the token in the account's 1Password item (see "Auth" 
 uv run --with google-auth-oauthlib --no-project claude/bin/update-gworkspace-refresh-token --account personal
 ```
 
-Use `--account epoch` for the Epoch account. When the browser opens, sign in as the matching Google account: `pablo@epoch.ai` for Epoch or `pablo.stafforini@gmail.com` for personal.
+`--account` takes `epoch`, `personal`, `forethought` or `baish`. When the browser opens, sign in as that account's address ("Accounts" above).
 
-### Manual recipe (both accounts)
+### Manual recipe
 
 Pablo runs this recipe himself, in his own terminal. An agent never runs it: it prints the token, and `secrets.md` forbids printing a secret.
 
@@ -315,9 +319,9 @@ print('REFRESH_TOKEN=' + creds.refresh_token)
 "
 ```
 
-When the browser opens, sign in as the account you want the token for: `pablo@epoch.ai` for `GOOGLE_WORKSPACE_REFRESH_TOKEN`, `pablo.stafforini@gmail.com` for `GOOGLE_WORKSPACE_REFRESH_TOKEN_PERSONAL`. For comparison, the helper writes the Epoch token to 1Password at `op://Automations/Google Workspace OAuth - Pablo Epoch/credential` and the personal token to the `password` field of `google-workspace-refresh-token-personal` in the personal 1Password `Automation` vault.
+When the browser opens, sign in as the account you want the token for: `pablo@epoch.ai` for `GOOGLE_WORKSPACE_REFRESH_TOKEN`, `pablo.stafforini@gmail.com` for `GOOGLE_WORKSPACE_REFRESH_TOKEN_PERSONAL`; the Forethought and BAISH variables and stores are in the table under "Auth". For comparison, the helper writes the Epoch token to 1Password at `op://Automations/Google Workspace OAuth - Pablo Epoch/credential` and the personal token to the `password` field of `google-workspace-refresh-token-personal` in the personal 1Password `Automation` vault.
 
-After printing, update the corresponding backing store, then `rm /tmp/gworkspace-access-token-<account>.json` to flush the wrapper's token cache. For the personal account, update the `password` field of `google-workspace-refresh-token-personal` in the personal 1Password `Automation` vault (`op-desktop item edit`); for the Epoch account, update the `credential` field of `Google Workspace OAuth - Pablo Epoch` in the Automations 1Password vault.
+After printing, update the corresponding backing store, then `rm /tmp/gworkspace-access-token-<account>.json` to flush the wrapper's token cache. For the personal account, update the `password` field of `google-workspace-refresh-token-personal` in the personal 1Password `Automation` vault (`op-desktop item edit`); for the Epoch account, update the `credential` field of `Google Workspace OAuth - Pablo Epoch` in the Automations 1Password vault; for Forethought and BAISH, the item in the table under "Auth".
 
 Note: the OAuth flow's `port=8080` matches the redirect URI registered for `claude-code-gmail-490520`. `port=0` (random ephemeral) returns a Google 400 because the loopback redirect URI isn't auto-registered for this client.
 
@@ -366,8 +370,8 @@ After running, clear `/tmp/gworkspace-access-token-email-triage.json` so the CLI
 
 The cached access token expired or the refresh token was revoked. Try in order:
 
-1. `rm /tmp/gworkspace-access-token-<account>.json` (`<account>` is `epoch` or `personal` — match whichever account you ran with) and re-run the command. If a stale cache was the only problem, this fixes it.
-2. If still failing, regenerate the refresh token (see "Generating a new refresh token" above), update the matching backing store (`op://Automations/Google Workspace OAuth - Pablo Epoch/credential` for epoch, `google-workspace-refresh-token-personal` in the personal 1Password `Automation` vault for personal), then clear `/tmp/gworkspace-access-token-<account>.json`.
+1. `rm /tmp/gworkspace-access-token-<account>.json` (`<account>` is the account you ran with: `epoch`, `personal`, `baish` or `email-triage`) and re-run the command. If a stale cache was the only problem, this fixes it.
+2. If still failing, regenerate the refresh token (see "Generating a new refresh token" above), update the matching backing store (`op://Automations/Google Workspace OAuth - Pablo Epoch/credential` for epoch, `google-workspace-refresh-token-personal` in the personal 1Password `Automation` vault for personal, the item in the table under "Auth" for BAISH), then clear `/tmp/gworkspace-access-token-<account>.json`.
 
 ### `invalid_grant` from `gdoc --account personal`
 

@@ -1,0 +1,132 @@
+# Exposure-bearing paths of the dotfiles repository.
+#
+# An agent commit that adds, changes, moves or deletes a file matching this
+# list must say in its message what the change newly lets something reach:
+#
+#     Exposure: none: <reason>
+#     Exposure: <what can now reach what>
+#
+# claude/bin/agent-commit-gates reads this file; nothing else holds a copy.
+# Design: docs/plans/2026-12-12-exposure-watch.md, "Net 2".
+#
+# Format: one pattern per line, relative to the repository root, in Git's
+# glob pathspec syntax (`*` stops at a slash, `**/` crosses directories,
+# `dir/**` is everything under dir).  A line starting with `!` excludes what
+# it matches, whatever the other lines say.  Blank lines and lines starting
+# with `#` are ignored.
+#
+# What belongs here: a path where a loosened control, a new permission, a new
+# job or a credential's route is directly at stake.  That is the guard and
+# what it reads, permission and rule files, hooks, job definitions, the files
+# that decide what this public repository publishes, connector settings, the
+# commands whose own job is to read, store, move or print a credential, the
+# commands that enforce a boundary or write a permission, and the shell
+# startup files where an exported secret would land.
+#
+# What does not: callers of a broker, instruction prose (instruction files,
+# skills, context documents), ordinary commands, and package and application
+# configuration.  Gating them asked the question on four commits in five,
+# which makes the answer a formality, so what they change is left to the
+# daily exposure watch (Net 1 of the same plan), which compares what can
+# reach what with the state last accepted.  Tests and documentation never
+# belong.
+#
+# To gate a new path, add its pattern under its heading and a sample path to
+# ExposurePathListTest in tests/test_agent_commit_gates.py.  A new credential
+# broker or control command is added by name: no folder of commands is gated
+# whole.
+
+# --- The agent guard: its engine and policies, the guard and redactor
+# policies kept beside the package, and the allowlists and exemptions they read.
+lib/python/agent_guard/**
+lib/python/retired_secrets_cli.py
+lib/python/credential_pages.py
+lib/python/redact_numeric_credentials.py
+agents/credential-pages.txt
+agents/epoch-writer-missing.txt
+agents/github-write-allowlist.txt
+agents/github-operation-authorizations.json
+
+# --- Permission and rule files.  Claude's live settings.json is not tracked;
+# claude/auto-mode.json is the tracked part of it.
+codex/rules/**
+codex/config.toml
+claude/auto-mode.json
+emacs/agent-accounts.json
+aider/.aider.conf.yml
+.aider.conf.yml
+
+# --- Hooks: the agents' own, the global Git hooks with this list, and the
+# program those Git hooks run, which holds this gate.
+claude/hooks/**
+codex/hooks/**
+codex/hooks.json
+claude/git-hooks/**
+claude/bin/agent-commit-gates
+
+# --- Job definitions, and what the update job may install or skip.
+macos/LaunchAgents/**
+macos/personal-updates/**
+.github/workflows/**
+
+# --- What this public repository publishes, and what stays encrypted.
+.gitignore
+.gitleaks.toml
+**/.gitattributes
+
+# --- Connectors: which browser profile each account's agent drives, and the
+# commands that register and launch MCP servers.  Codex's servers are in
+# codex/config.toml, above; Claude's are in the untracked ~/.claude.json.
+claude/chrome-extension-profiles.json
+claude/bin/sync-mcp-servers.sh
+bin/playwright-mcp-launch
+
+# --- Credential brokers, by name: each reads, stores, moves or prints a
+# credential as its own job.  1Password:
+bin/op-automations
+bin/op-desktop
+bin/op_automations_sandbox.py
+claude/bin/op-clipboard-store
+claude/bin/store-secret-from-clipboard
+# Provider keys and deploy tokens:
+claude/bin/ai-provider-key
+claude/bin/ai-provider-key-from-clipboard
+claude/bin/cloudflare-deploy-token
+# Google OAuth grants and their caches:
+claude/bin/_gworkspace_auth.py
+claude/bin/update-gworkspace-refresh-token
+bin/gcalcli-*
+# Mail password, GnuPG PIN and passphrase prompts:
+bin/mbsync-passcmd
+bin/pinentry-labeled
+# The Slack app's cookie and its Keychain key:
+claude/bin/slack_chrome.py
+# The index of this machine's secret values, and the library it is built from:
+bin/secret-index
+lib/python/secret_index.py
+# The one broker inside Emacs:
+emacs/extras/auth-source-extras.el
+
+# --- Boundary and control commands, by name: each enforces a boundary or
+# writes a permission.  Publication of this repository:
+bin/dotfiles-publish
+bin/dotfiles-pre-push
+bin/git-remote-dotfiles-blocked
+# The sandbox for code nobody has reviewed:
+bin/untrusted-run
+bin/untrusted-run-seccomp.json
+# Writers of permissions, trust and guard exemptions:
+claude/bin/apply-auto-mode
+codex/bin/trust-epoch-workspace
+bin/github-operation-authorization
+# The other way to commit, which runs these hooks itself:
+bin/commit-own
+
+# --- Shell startup files and command shims: where an exported secret lands,
+# and what runs in every shell.
+shell/**
+
+# --- Never gated, wherever they sit.
+!**/README.org
+!**/README.md
+!**/tests/**

@@ -2,8 +2,10 @@
 # Agent sessions get the Elisp evidence check on pre-commit and
 # post-commit, the documentation and paired-config gates on pre-commit,
 # the `Docs-none:' declaration check on commit-msg (for a commit whose
-# pre-commit found production Elisp staged without its manual), and the
-# missing-remote warning on post-commit.  Every hook then runs the
+# pre-commit found production Elisp staged without its manual), the
+# `Exposure:' line check on commit-msg (for a commit in the dotfiles
+# repository whose pre-commit found a path listed in lib/exposure-paths), and
+# the missing-remote warning on post-commit.  Every hook then runs the
 # repository's own hook, which a global core.hooksPath would otherwise disable.
 hook=$(basename "$0")
 hooks_dir=$(cd "$(dirname "$0")" && pwd -P)

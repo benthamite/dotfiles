@@ -392,6 +392,15 @@ keyed to the index tree and =HEAD=; outside a merge, cherry-pick or rebase,
 attempt, so a lost denial cannot pass. The declaration waives nothing else: Texinfo freshness,
 skill-helper documentation, the README gates and test evidence still apply.
 
+A commit in this repository that changes an exposure-bearing path, every file
+in this directory but this README among them, says in its message what the
+change newly lets something reach, with a line =Exposure: none: <reason>= or
+=Exposure: <what can now reach what>= (2026-12-12). The same record and
+=commit-msg= check carry it; the paths are listed in
+=claude/git-hooks/lib/exposure-paths=, and =claude/README.org= ("Exposure
+gate") gives the rules. A change to a guard, a redactor or a gate here is the
+case the line exists for: say what it now lets through, or why nothing.
+
 Elisp test and live evidence is recorded by the wrappers themselves and
 checked by the global Git hooks in =claude/git-hooks= and the Stop hook, all
 through =claude/bin/elisp-evidence=; no hook reads command text to decide what

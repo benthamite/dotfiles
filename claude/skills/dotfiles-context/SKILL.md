@@ -120,6 +120,26 @@ rebuild first rather than launching a competing one:
   preserve concurrent catalog edits; a generator can update more than your row.
 - Inspect `git status --short` before completion so unrelated concurrent edits
   remain separate.
+- A dotfiles commit that changes an exposure-bearing path (the agent guard
+  and its allowlists, permission and rule files, hooks, job definitions, the
+  files that decide what the public repository publishes, connector settings,
+  the credential brokers and the boundary and control commands by name, and
+  `shell/`; the list is
+  `claude/git-hooks/lib/exposure-paths`) carries one line of its own in its
+  message, or the commit gate refuses it:
+
+  ```
+  Exposure: none: <reason>
+  Exposure: <what can now reach what>
+  ```
+
+  Read the diff and ask what a program, agent, job, other machine or reader
+  of the public repository can reach after the commit that it could not reach
+  before. If nothing, use the first form and say what the change is. If
+  something, name both ends in the second form and add a row to the private
+  security profile (`~/repos/notes/mac-hardening/security-profile.md`) in the
+  same session. The line is audited against its diff, so never write `none`
+  to get a commit through.
 - Commit logical owned changes under repository policy. Path selection alone
   does not isolate unrelated hunks in the same file. Report unresolved routing,
   sync or activation gaps without treating a configured path as a verified one.

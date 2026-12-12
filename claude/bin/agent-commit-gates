@@ -23,6 +23,18 @@ then be told from "the held denial was lost".  The exception is an operation
 git has in progress (merge, cherry-pick, rebase), which the documentation
 gate exempts anyway and where git may run commit-msg without pre-commit
 (git 2.56: a merge commit).
+
+The exposure gate is answered by the message too.  It covers the dotfiles
+repository only (its main checkout and its linked worktrees): a commit that
+changes an exposure-bearing path, one matching
+claude/git-hooks/lib/exposure-paths, must say what the change newly lets
+something reach, in a line `Exposure: none: <reason>` or
+`Exposure: <what can now reach what>`.  pre-commit lists those paths in the
+same record (an amend is judged against the amended commit's parent, as the
+documentation gate judges it), and commit-msg refuses a message with no such
+line or a malformed one.  The line is the committing agent's own statement:
+the gate checks that it is there and says something, never that it is true.
+Design: docs/plans/2026-12-12-exposure-watch.md, "Net 2".
 """
 
 from __future__ import annotations
@@ -66,6 +78,39 @@ REASON_RULE = (
     f"or a placeholder. Example: 'Docs-none: replaces obsolete when-let with when-let*'."
 )
 
+EXPOSURE_PATHS = DOTFILES / "claude/git-hooks/lib/exposure-paths"
+EXPOSURE = re.compile(r"^Exposure:[ \t]*(.*)$", re.IGNORECASE | re.MULTILINE)
+EXPOSURE_NONE = re.compile(r"^none\b[ \t]*(:?)[ \t]*(.*)$", re.IGNORECASE)
+# Words that, like GENERIC's, only restate the claim: "nothing new can be reached".
+EXPOSURE_GENERIC = GENERIC | frozenset("""
+access accessed anything be can cannot exposed exposes exposure exposures more
+new newly reach reachable reached reaches widen widened widens
+""".split())
+# Repositories the exposure gate covers besides the dotfiles one, separated
+# like PATH, for the tests' fixtures.  It can only add a repository.
+EXPOSURE_ALSO = "AGENT_EXPOSURE_GATE_ALSO"
+EXPOSURE_FORMS = (
+    "Add one line of its own to the commit message, in one of two forms:\n\n"
+    "  Exposure: none: <reason>\n"
+    "      when the change lets nothing reach anything it could not reach before.\n"
+    f"      The reason says what the change is, in at least {MIN_WORDS} words.\n"
+    "      Example: 'Exposure: none: rewords a denial message, no rule changes'\n\n"
+    "  Exposure: <what can now reach what>\n"
+    "      when it does. Name both ends.\n"
+    "      Example: 'Exposure: every application can now read the Keychain item\n"
+    "      that holds Chrome's cookie key'\n\n"
+    "The line is a statement, not a formality. Before writing it, read the diff and "
+    "ask what a program, an agent, a background job, another machine or a reader of "
+    "this public repository can reach after this commit that it could not reach "
+    "before: a standing permission, a secret in a new place, a new way in, code that "
+    "runs by itself, a loosened control, or outside text reaching an agent that holds "
+    "tools. The line stays in git log, where the exposure review reads it and the "
+    "yearly audit checks it against the diff.\n\n"
+    "A real exposure also needs a row in the security profile, written in this "
+    "session: ~/repos/notes/mac-hardening/security-profile.md (private; this gate "
+    "does not check it)."
+)
+
 
 def main(argv: list[str]) -> int:
     if argv[1:2] == ["commit-msg"] and len(argv) == 3:
@@ -98,19 +143,30 @@ def pre_commit() -> int:
             reason = f"{Path(gate[0]).name} failed: {result.stderr.strip()}"
         if reason:
             (waivable if waives else reasons).append(reason)
+    try:
+        exposure = exposure_paths(amend)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        # Fail closed: an unread list must not read as "nothing gated".
+        exposure = []
+        detail = (getattr(error, "stderr", "") or str(error)).strip()
+        reasons.append(f"BLOCKED: the exposure gate could not work out whether this commit changes "
+                       f"an exposure-bearing path ({detail}). Nothing was committed. Its path list "
+                       f"is {EXPOSURE_PATHS}.")
     if reasons:
-        # Show the message-dependent denial too, so one attempt reports everything.
+        # Show the message-dependent denials too, so one attempt reports everything.
         notes = [f"Also, unless the commit message already declares it: {w}" for w in waivable]
+        if exposure:
+            notes.append(f"Also, unless the commit message already carries it: {exposure_missing(exposure)}")
         print("\n\n".join(reasons + notes), file=sys.stderr)
         return 1
     # Always leave a record, even with nothing held: commit-msg blocks an
     # ordinary commit that has none.
-    record.write_text(json.dumps({"attempt": attempt_key(), "reasons": waivable}))
+    record.write_text(json.dumps({"attempt": attempt_key(), "reasons": waivable, "exposure": exposure}))
     return 0
 
 
 def commit_msg(message_file: Path) -> int:
-    """Decide the denial pre-commit held for this commit attempt, if any."""
+    """Decide what pre-commit held for this commit attempt's message, if anything."""
     if throwaway_repo(Path(git("rev-parse", "--show-toplevel"))):
         return 0
     record = pending_record()
@@ -119,46 +175,163 @@ def commit_msg(message_file: Path) -> int:
     if held is None:
         if operation_in_progress():
             return 0
-        print(f"BLOCKED: the documentation gate's record for this commit attempt {problem}, "
-              f"so it cannot tell whether pre-commit held a missing-manual denial. Nothing "
+        print(f"BLOCKED: the commit gates' record for this commit attempt {problem}, "
+              f"so they cannot tell whether pre-commit held a missing-manual denial or an "
+              f"exposure question for the message. Nothing "
               f"was committed. Run the same commit again; if it repeats, a hook is changing "
               f"the index after pre-commit or pre-commit is not running.", file=sys.stderr)
         return 1
-    if not held:
+    denials, exposure = held
+    if not denials and not exposure:
         return 0
     text = message_file.read_text(encoding="utf-8", errors="replace")
     scissors = SCISSORS.search(text)
     if scissors:
         text = text[:scissors.start()]
-    declarations = DECLARATION.findall(text)
-    if not declarations:
-        print("\n\n".join(held), file=sys.stderr)
-        return 1
-    problems = [problem for problem in map(reason_problem, declarations) if problem]
-    if len(problems) < len(declarations):
+    # Report every refusal at once, so one more attempt can answer them all.
+    refusals = [refusal for refusal in (
+        declaration_refusal(denials, text) if denials else None,
+        exposure_refusal(exposure, text) if exposure else None) if refusal]
+    if not refusals:
         return 0
-    print(f"BLOCKED: the commit message's 'Docs-none:' declaration has no acceptable "
-          f"reason ({problems[0]}). {REASON_RULE} If the change does alter behaviour the "
-          f"manual describes or should describe, update and stage the manual instead; "
-          f"never invent a documentation change.", file=sys.stderr)
+    print("\n\n".join(refusals), file=sys.stderr)
     return 1
 
 
-def read_record(record: Path) -> tuple[list[str] | None, str]:
-    """Return the denials RECORD holds for this commit attempt, or None and
-    what is wrong with it."""
+def declaration_refusal(denials: list[str], text: str) -> str | None:
+    """Return why the message TEXT does not answer the missing-manual DENIALS,
+    or None when it does."""
+    declarations = DECLARATION.findall(text)
+    if not declarations:
+        return "\n\n".join(denials)
+    problems = [problem for problem in map(reason_problem, declarations) if problem]
+    if len(problems) < len(declarations):
+        return None
+    return (f"BLOCKED: the commit message's 'Docs-none:' declaration has no acceptable "
+            f"reason ({problems[0]}). {REASON_RULE} If the change does alter behaviour the "
+            f"manual describes or should describe, update and stage the manual instead; "
+            f"never invent a documentation change.")
+
+
+def exposure_refusal(paths: list[str], text: str) -> str | None:
+    """Return why the message TEXT has no acceptable `Exposure:` line for a
+    commit changing the exposure-bearing PATHS, or None when it has one.
+    Every such line must be well formed, and they must not disagree."""
+    lines = [line.strip() for line in EXPOSURE.findall(text)]
+    if not lines:
+        return exposure_missing(paths)
+    problems = [problem for problem in map(exposure_problem, lines) if problem]
+    if not problems and len({bool(EXPOSURE_NONE.match(line)) for line in lines}) > 1:
+        problems = ["one line says 'none' and another names an exposure; keep the one that is true"]
+    if not problems:
+        return None
+    return (f"BLOCKED: the commit message's 'Exposure:' line is not acceptable "
+            f"({problems[0]}). Nothing was committed.\n\n{EXPOSURE_FORMS}")
+
+
+def exposure_missing(paths: list[str]) -> str:
+    shown = ", ".join(paths[:5]) + (f" and {len(paths) - 5} more" if len(paths) > 5 else "")
+    return (f"BLOCKED: this commit changes exposure-bearing paths of the dotfiles repository "
+            f"({shown}), so its message must say what the change newly lets something reach, "
+            f"and it has no 'Exposure:' line. Nothing was committed.\n\n{EXPOSURE_FORMS}\n\n"
+            f"The gated paths are listed in claude/git-hooks/lib/exposure-paths.")
+
+
+def exposure_problem(line: str) -> str | None:
+    """Return why LINE, the text after `Exposure:`, is malformed, or None."""
+    if not line:
+        return "it is empty"
+    none = EXPOSURE_NONE.match(line)
+    if none:
+        colon, reason = none.groups()
+        if not colon:
+            return "it says 'none' without a colon and a reason; write 'Exposure: none: <reason>'"
+        problem = reason_problem(reason, EXPOSURE_GENERIC)
+        if problem and problem.startswith("it only restates"):
+            problem = "it only restates that nothing new can be reached"
+        return problem and f"the reason after 'none:' is not acceptable: {problem}"
+    if re.search(r"<[^<>]*>|\.\.\.|…", line):
+        return "it holds a placeholder"
+    words = re.findall(r"[A-Za-z][A-Za-z0-9*'/-]*", line)
+    if len(line) < MIN_CHARS or len(words) < MIN_WORDS:
+        return "it is too short to say what can reach what"
+    return None
+
+
+def exposure_paths(amend: bool) -> list[str]:
+    """Return the exposure-bearing paths the proposed commit changes.
+    Empty outside the dotfiles repository, and during a merge, cherry-pick or
+    rebase, whose commits were written and judged when they were made."""
+    if not exposure_gated_repository() or operation_in_progress():
+        return []
+    base = []
+    if amend:
+        # Judge the whole amended commit, as lib-staged-files.sh does.
+        parent = subprocess.run(["git", "rev-parse", "-q", "--verify", "HEAD~1"],
+                                capture_output=True, text=True).stdout.strip()
+        base = [parent or git("hash-object", "-t", "tree", os.devnull)]
+    # --no-renames lists both ends of a move, so moving a file out counts.
+    changed = subprocess.run(
+        ["git", "diff", "--cached", "--name-only", "--no-renames", "-z", *base, "--", *exposure_pathspecs()],
+        capture_output=True, text=True, check=True).stdout
+    return sorted(path for path in changed.split("\0") if path)
+
+
+def exposure_pathspecs() -> list[str]:
+    """Read the path list as Git pathspecs; its header documents the format."""
+    include, exclude = [], []
+    for line in EXPOSURE_PATHS.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line.startswith("!"):
+            exclude.append(f":(top,glob,exclude){line[1:].strip()}")
+        elif line and not line.startswith("#"):
+            include.append(f":(top,glob){line}")
+    if not include:
+        # Git would read exclusions alone as "everything but these".
+        raise ValueError("the path list names no path")
+    return include + exclude
+
+
+def exposure_gated_repository() -> bool:
+    """Non-nil when the commit is made in the dotfiles repository: its main
+    checkout or a linked worktree, which share one git directory."""
+    here = common_dir(None)
+    also = [Path(root) for root in os.environ.get(EXPOSURE_ALSO, "").split(os.pathsep) if root]
+    return here is not None and any(here == common_dir(root) for root in [DOTFILES, *also])
+
+
+def common_dir(root: Path | None) -> str | None:
+    """Return the real path of the git directory that ROOT's repository shares
+    with its worktrees; with ROOT nil, of the repository the hook runs in."""
+    command, env = ["git"], None
+    if root is not None:
+        # Git points a hook at the committing repository through these.
+        local = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX",
+                 "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES")
+        command += ["-C", str(root)]
+        env = {key: value for key, value in os.environ.items() if key not in local}
+    result = subprocess.run([*command, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                            capture_output=True, text=True, env=env)
+    found = result.stdout.strip()
+    return os.path.realpath(found) if result.returncode == 0 and found else None
+
+
+def read_record(record: Path) -> tuple[tuple[list[str], list[str]] | None, str]:
+    """Return what RECORD holds for this commit attempt (the missing-manual
+    denials and the exposure-bearing paths), or None and what is wrong with it."""
     try:
         data = json.loads(record.read_text())
-        attempt, reasons = data["attempt"], data["reasons"]
-        if not isinstance(reasons, list) or not all(isinstance(r, str) for r in reasons):
-            raise ValueError
+        attempt, reasons, exposure = data["attempt"], data["reasons"], data["exposure"]
+        for held in (reasons, exposure):
+            if not isinstance(held, list) or not all(isinstance(item, str) for item in held):
+                raise ValueError
     except FileNotFoundError:
         return None, "is missing"
     except (OSError, ValueError, KeyError, TypeError):
         return None, "is unreadable"
     if attempt != attempt_key():
         return None, "belongs to a different attempt"
-    return reasons, ""
+    return (reasons, exposure), ""
 
 
 def attempt_key() -> str:
@@ -178,8 +351,9 @@ def operation_in_progress() -> bool:
                ("MERGE_HEAD", "CHERRY_PICK_HEAD", "rebase-merge", "rebase-apply"))
 
 
-def reason_problem(reason: str) -> str | None:
-    """Return why REASON is not a real reason, or None when it is one."""
+def reason_problem(reason: str, generic: frozenset[str] = GENERIC) -> str | None:
+    """Return why REASON is not a real reason, or None when it is one.
+    GENERIC holds the words that only restate the claim the reason supports."""
     reason = reason.strip()
     if not reason:
         return "it is empty"
@@ -188,7 +362,7 @@ def reason_problem(reason: str) -> str | None:
     words = [word.lower() for word in re.findall(r"[A-Za-z][A-Za-z0-9*'/-]*", reason)]
     if len(reason) < MIN_CHARS or len(words) < MIN_WORDS:
         return "it is too short"
-    if sum(word not in GENERIC for word in words) < MIN_SPECIFIC:
+    if sum(word not in generic for word in words) < MIN_SPECIFIC:
         return "it only restates that nothing documented changed"
     return None
 

@@ -61,6 +61,14 @@ redesign behind it is
    with a throwaway hook that sleeps past its timeout: Bash and Read were
    blocked with the setting and ran without it. What Codex does when a hook
    times out is not documented and has not been checked.
+6. **A commit that changes a guard says what it now lets through.** An agent
+   commit touching the guard, a redactor, a rule file or a hook must carry a
+   line `Exposure: none: <reason>` or `Exposure: <what can now reach what>`
+   in its message (2026-12-12); the commit gate refuses it otherwise
+   (`claude/README.org`, "Exposure gate"; the paths are in
+   `claude/git-hooks/lib/exposure-paths`). Write `none` only when the change
+   allows nothing that was denied before; a narrowed denial, a new allowance
+   or a removed check is an exposure, and is named.
 
 ## Incident inventory (agent exposures)
 

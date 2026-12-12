@@ -1540,6 +1540,42 @@ it again, except during a merge, cherry-pick or rebase, which the gate exempts
 anyway (a merge commit runs =commit-msg= without =pre-commit=). A record left
 by an abandoned attempt is replaced by the next =pre-commit=.
 =--amend --no-edit= keeps a declaration the message already carries.
+*Exposure gate.* The same two hooks ask one more question, in this repository
+only (its main checkout and linked worktrees, and commits made through
+=bin/commit-own=): a commit that adds, changes, moves or deletes an
+exposure-bearing path must say in its message, on a line of its own, what the
+change newly lets something reach (2026-12-12;
+=docs/plans/2026-12-12-exposure-watch.md=, "Net 2"):
+#+begin_example
+Exposure: none: <reason>
+Exposure: <what can now reach what>
+#+end_example
+The first form is for a change that lets nothing reach anything it could not
+reach before, and its reason says what the change is. The second names both
+ends of a real exposure, which also needs a row in the private security profile
+(=~/repos/notes/mac-hardening/security-profile.md=) in the same session; the
+gate does not check that. The exposure-bearing paths are those where a loosened
+control, a new permission, a new job or a credential's route is directly at
+stake: the agent guard with the allowlists and exemptions it reads; permission
+and rule files (=codex/rules/=, =codex/config.toml= among them); hooks
+(=codex/hooks/=, =codex/hooks.json=, =claude/hooks/=, =claude/git-hooks/= and
+=claude/bin/agent-commit-gates=); job definitions; what this public repository
+publishes (the root =.gitignore=, =.gitleaks.toml=, every =.gitattributes=);
+connectors (the commands that register and launch MCP servers among them); the
+credential brokers, each by name; the boundary and control commands, each by
+name (publication, the =bin/untrusted-run= sandbox, =bin/commit-own=, and the
+writers of permissions and trust, =codex/bin/trust-epoch-workspace= among
+them); and =shell/=. The one list is
+=claude/git-hooks/lib/exposure-paths=, whose header gives the format and what
+belongs in it. Callers of a broker, instruction prose (=codex/AGENTS.md= and
+=codex/skills/= included), ordinary commands, and package and application
+configuration are deliberately not on it and are left to the daily exposure
+watch (Net 1 of the same plan); tests and READMEs are never gated. =commit-msg= refuses a message with no such line or a malformed
+one, naming the paths and showing both forms with an example of each; an amend
+is judged as the whole amended commit, and a merge, cherry-pick or rebase is
+not asked. The checks on the line and their limits are in =claude/README.org=,
+"Exposure gate". Commits outside agent sessions and in other repositories are
+not gated.
 An Elisp support file outside any package tree with its own =doc/=, such as a
 helper under =bin/=, is documented by the =README.org= of its directory or a
 parent; the Codex README gate ignores the project-local =.codex/skills/=

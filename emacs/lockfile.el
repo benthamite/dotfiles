@@ -1029,11 +1029,6 @@
 			:source "elpaca-menu-lock-file" :id engine-mode :type
 			git :protocol https :inherit t :depth treeless :ref
 			"e7f317f1b284853b6df4dfd37ab7715b248e0ebd"))
- (epoch :source "elpaca-menu-lock-file" :recipe
-	(:source "elpaca-menu-lock-file" :package "epoch" :id epoch :host github
-		 :repo "benthamite/epoch.el" :type git :protocol https :inherit
-		 t :depth treeless :ref
-		 "6f8e3fa008c423750b48003c98fca0b40aa5da4d"))
  (eshell-syntax-highlighting :source "elpaca-menu-lock-file" :recipe
 			     (:package "eshell-syntax-highlighting" :fetcher
 				       github :repo

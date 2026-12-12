@@ -522,7 +522,6 @@ The extras come with their own manuals and user options: everything is documente
   - [[#subed][subed]]
   - [[#spofy][spofy]]
 - [[#misc][misc]]
-  - [[#epoch][epoch]]
   - [[#forethought][forethought]]
   - [[#calc][calc]]
   - [[#calc-ext][calc-ext]]
@@ -3386,7 +3385,6 @@ with the sweep once Emacs is fixed.
   ;; Failures of the jobs these packages run unattended are recorded for the
   ;; repair responder, as every scheduled job's are (`simple-extras-run-scheduled-job').
   (dolist (hook '(agent-auto-failure-functions
-                  epoch-failure-functions
                   org-linear-failure-functions
                   sgn-failure-functions
                   tlon-failure-functions
@@ -3394,13 +3392,12 @@ with the sweep once Emacs is fixed.
     (add-hook hook #'simple-extras-scheduled-job-failed))
   ;; Protean reports each failure once while it lasts, so it would never
   ;; outlast the grace period; nor would these jobs (Pablo, 2026-12-07): the
-  ;; Tlön and Epoch pulls run on idle timers of an hour or more, and the
+  ;; Tlön pulls run on idle timers of an hour or more, and the
   ;; rest are failures their package reports once per condition.
   (add-hook 'protean-failure-functions #'simple-extras-scheduled-job-failed-at-once)
   (setopt simple-extras-scheduled-job-immediate-jobs
           '(tlon-db-get-entries-no-confirm
             tlon-pull-issues-in-all-repos
-            epoch-pull-forge-repos
             org-linear-stall
             org-linear-rejection
             agent-auto-item
@@ -15411,27 +15408,6 @@ result to a user-specified file."
 :END:
 
 
-** =epoch=
-:PROPERTIES:
-:ID:       0AE933C9-3FE5-4FEC-AE6B-7D34003B27BD
-:END:
-
-#+begin_src emacs-lisp :tangle (init-tangle-conditionally)
-(use-package epoch
-  :ensure (:host github
-                 :repo "benthamite/epoch.el")
-  :demand t
-  :config
-  (defvar pablo/epoch-pull-forge-repos-timer nil
-    "Idle timer that periodically pulls Forge topics in all Epoch repos.")
-  (when (timerp pablo/epoch-pull-forge-repos-timer)
-    (cancel-timer pablo/epoch-pull-forge-repos-timer))
-  (setq pablo/epoch-pull-forge-repos-timer
-        (run-with-idle-timer (* 60 60) t #'simple-extras-call-when-reachable
-                             "https://api.github.com/" #'simple-extras-run-scheduled-job
-                             #'epoch-pull-forge-repos)))
-#+end_src
-
 ** =forethought=
 :PROPERTIES:
 :ID:       7C3E1A52-9B4D-4F0E-8A61-2D5F3B9C8E14
@@ -15558,7 +15534,7 @@ elsewhere in this file that sync or fetch run through
 =simple-extras-run-scheduled-job= for the same reason: until 7 Dec 2026 their
 failures only reached =*Messages*=. Their failures are reported only when they
 persist: once a job has kept failing for an hour, each failure within two hours
-of the last. Packages that schedule their own work (agent-auto, epoch,
+of the last. Packages that schedule their own work (agent-auto,
 org-linear, Protean, sgn, tlon, wikipedia) expose a =*-failure-functions= hook,
 which the =simple-extras= section connects to the same route; that section also
 lists the jobs that run too seldom, or report a lasting failure only once, and

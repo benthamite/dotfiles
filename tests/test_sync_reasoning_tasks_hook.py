@@ -1,7 +1,7 @@
-"""Run the real SessionStart sync hook against scratch repositories.
+"""Run the real worktree sync script (once a SessionStart hook) against scratch repositories.
 
 Earlier coverage only exercised the bulk wrapper with a fake sync script, so
-the hook's guards, its local-settings registration, and its merge path had no
+the script's guards and its merge path had no
 test that executed them.  These tests point every HOME-derived path at a
 temporary directory so nothing touches the live machine.
 """
@@ -15,7 +15,7 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-HOOK = ROOT / "claude" / "hooks" / "sync-reasoning-tasks-worktree.sh"
+HOOK = ROOT / "claude" / "bin" / "sync-reasoning-tasks-worktree.sh"
 MATCHING_ORIGIN = "trajectory-labs-pbc/reasoning-tasks"
 
 
@@ -30,11 +30,6 @@ class SyncReasoningTasksHookTests(unittest.TestCase):
         self.root = pathlib.Path(self.temp.name)
         self.home = self.root / "home"
         self.home.mkdir()
-        # The freshness guard is registered only when this exact path exists.
-        self.freshness = self.home / "repos/dotfiles/claude/hooks/cr-issue-comment-freshness.sh"
-        self.freshness.parent.mkdir(parents=True)
-        self.freshness.write_text("#!/bin/sh\nexit 0\n")
-        self.freshness.chmod(0o755)
 
     def make_repo(self, origin_suffix: str) -> tuple[pathlib.Path, pathlib.Path]:
         origin = self.root / "remotes" / f"{origin_suffix}.git"
@@ -96,7 +91,7 @@ class SyncReasoningTasksHookTests(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertFalse((work / ".claude").exists())
 
-    def test_matching_repo_registers_guard_once_and_merges_upstream(self):
+    def test_matching_repo_merges_upstream_once_and_registers_no_hook(self):
         origin, work = self.make_repo(MATCHING_ORIGIN)
         self.advance_origin(origin)
 
@@ -110,15 +105,8 @@ class SyncReasoningTasksHookTests(unittest.TestCase):
         self.assertEqual(0, second.returncode, second.stderr)
         self.assertNotIn("merged origin/main", second.stdout)
 
-        settings = json.loads((work / ".claude" / "settings.local.json").read_text())
-        registrations = [
-            hook["command"]
-            for entry in settings["hooks"]["PreToolUse"]
-            for hook in entry["hooks"]
-            if "cr-issue-comment-freshness.sh" in hook["command"]
-        ]
-        self.assertEqual(1, len(registrations), settings)
-        self.assertFalse((work / ".claude" / "settings.local.json.tmp").exists())
+        # The comment-freshness guard it used to register was retired on 2026-12-12.
+        self.assertFalse((work / ".claude" / "settings.local.json").exists())
 
     def test_hook_does_not_leave_a_half_merge_when_interrupted(self):
         """SIGTERM while the merge runs must leave no MERGE_HEAD behind."""

@@ -23,7 +23,9 @@ codex/
 └── README.org
 #+end_example
 
-=rules/default.rules= allows generic recurring commands without a prompt, plus
+=rules/default.rules= allows generic recurring commands without a prompt (no
+longer =git restore --source=HEAD --worktree=, since 2026-12-12, when the guard
+began refusing whole-tree restores), plus
 project commands Pablo approved, written with full paths so they match no other
 project. The only project rule allows the Idea Swipe deploy (=server/deploy --assets=,
 run through =op-automations @forethought=; one Worker serves the app and the
@@ -1127,9 +1129,7 @@ tests in-process.
 
 =agent_guard.policies.scheduled_job= (run for =apply_patch|Edit|Write= since 2026-12-05) never denies. When a call writes a file that defines a scheduled or always-on job (a launchd =.plist=, a =.github/workflows= file with a =schedule:= cron, a =wrangler.toml|jsonc|json= with =crons=; the exact triggers are in =claude/README.org=), it returns PreToolUse =additionalContext= with no =permissionDecision=, naming =claude/context/repair.md=, =alerting.md=, =scheduling.md= and =hosting.md= by absolute path and asking that the job's repair watchdog cover it or a dated opt-out be recorded. Every Add and Update section of a patch is judged, a move by its destination. Why: the four notes existed, and on 2026-12-05 an agent designed a watchdog change without reading them because nothing loaded at that moment pointed to them. Not yet observed in a live Codex session: that Codex shows this PreToolUse context to the model.
 
-=epoch-brief-freshness.sh= runs after shell tool calls (PostToolUse) and dispatches only when the payload mentions an =.org= file. The Epoch helper decides whether a project brief was read, runs the TODO freshness audit for that project and returns the flagged TODOs as =additionalContext=, once per session and brief (subagents are keyed separately). An audit failure is reported in the notice rather than hidden. The registration timeout is 40 s, above the helper's 30 s audit timeout. Design: =Epoch/docs/specs/2026-09-26-brief-freshness-and-document-reachability-design.md=; =tests/test_epoch_brief_freshness_hooks.py= covers the wrapper contract. The wrapper finds the helper under =$EPOCH_SHARED_DIR=, else =$EPOCH_PROJECTS/shared=, else =$EPOCH_WORKSPACE/projects/shared= (=EPOCH_ROOT= is an older alias for =EPOCH_WORKSPACE=), defaulting to the workspace checkout =~/repos/epoch/ai-enablement/projects/shared=.
-
-Like any new definition, it runs only after native Codex hook trust is approved.
+=epoch-brief-freshness.sh=, which added an Epoch project brief's possibly stale TODOs to the context after a shell call read the brief, was retired on 2026-12-12 and does nothing. It stays registered in =hooks.json= because Codex trusts hooks by position: removing it would leave =redact-tool-output.py=, registered after it, untrusted in every Codex home.
 
 The reminder hook =remind-claude-readme-update.sh= returns PostToolUse =additionalContext= JSON; plain stdout would not reach the
 model.
@@ -1537,7 +1537,8 @@ after two consecutive blocks in one turn instead of looping. No other command
 is blocked meanwhile. Every hook in =claude/git-hooks= then runs the
 repository's own hook of the same name. =agent_guard.policies.hookspath= denies
 overriding =core.hooksPath= and allows a plain read (=--get= or the bare
-key). The Stop hook and =agent-guard.sh= both need trusted current
+key), and =shared_checkout_git= denies =git commit --no-verify= (=-n=) in every
+repository (2026-12-12). The Stop hook and =agent-guard.sh= both need trusted current
 definitions in the active Codex profile.
 The documentation, README, and paired-config commit gates also run from that
 =pre-commit= hook, through =claude/bin/agent-commit-gates=, so they read the

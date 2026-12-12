@@ -2,7 +2,7 @@
 # Bulk-sync Trajectory reasoning-tasks task worktrees with origin/main.
 #
 # This is the unattended wrapper for the existing per-worktree safety logic in
-# claude/hooks/sync-reasoning-tasks-worktree.sh. It fetches once, skips protected
+# claude/bin/sync-reasoning-tasks-worktree.sh. It fetches once, skips protected
 # non-task worktrees, then lets the per-worktree script handle dirty trees,
 # detached heads, dry-run merge conflicts, local overlays, and key symlinks.
 #
@@ -17,7 +17,7 @@ set -euo pipefail
 root="${REASONING_TASKS_WORKTREES_ROOT:-${AGENT_C_WORKTREES_ROOT:-$HOME/Trajectory/reasoning-tasks}}"
 external_root="${REASONING_TASKS_EXTERNAL_WORKTREES_ROOT:-$HOME/repos/.worktrees/reasoning-tasks}"
 main="${REASONING_TASKS_MAIN_WORKTREE:-${AGENT_C_MAIN_WORKTREE:-$root/main}}"
-sync_script="${REASONING_TASKS_SYNC_SCRIPT:-${AGENT_C_SYNC_SCRIPT:-$HOME/repos/dotfiles/claude/hooks/sync-reasoning-tasks-worktree.sh}}"
+sync_script="${REASONING_TASKS_SYNC_SCRIPT:-${AGENT_C_SYNC_SCRIPT:-$HOME/repos/dotfiles/claude/bin/sync-reasoning-tasks-worktree.sh}}"
 log_dir="${REASONING_TASKS_SYNC_LOG_DIR:-${AGENT_C_SYNC_LOG_DIR:-$HOME/.local/state/reasoning-tasks-worktree-sync}}"
 
 mkdir -p "$log_dir"

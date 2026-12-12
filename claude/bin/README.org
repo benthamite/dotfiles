@@ -11,6 +11,21 @@ these files by their repository paths. A similarly named command elsewhere on
 
 * Operational boundaries
 
+=sync-reasoning-tasks-worktree.sh= repairs required key links before its
+working-directory and origin checks. It uses shell parameter expansion for the
+worktree name and the =-ef= test for the already-correct comparison, instead of
+one =basename= and one =readlink= process for each worktree. A link that
+reaches the canonical key through a different path counts as correct and stays
+as it is; a missing, broken, or foreign link is still repaired. For eligible
+worktrees it fetches and merges shared state without pushing, reapplies the
+local overlay and context, and injects private project skills. The bulk wrapper
+(=bin/sync-reasoning-tasks-worktrees=) performs the shared fetch once. As
+best-effort nonfatal maintenance, it also garbage-collects only clean, fully
+pushed transient CR worktrees and prints the =cr-task-state --hook= branch,
+run, and rubric-state banner with divergence warnings. It was a Claude
+SessionStart hook until 2026-12-12 and still discards standard input and keeps
+that registration's 30 s time budget.
+
 =ai-provider-key= keeps provider administrator credentials out of project
 repositories and stores project-scoped runtime credentials in the Automations
 vault. Non-dry operations require a current, authorized spend-control assertion
@@ -89,6 +104,7 @@ before minting. Configuration symlinks and nonregular files are refused.
 | =cloudflare-deploy-token= | Mints a per-project Cloudflare Worker-deploy API token using privately configured administrator references and stores it in the Automations vault. |
 | =copy-slack-draft= | Opens an exact Emacs Slack target in any workspace registered in both =slack.py= and Emacs (a permalink's domain selects it; =--workspace= for =--channel=) or stages a draft (stdin or private file) in its composer and, unless =--no-ring=, the kill ring (with =--send=, also sends it from the composer: only for a draft Pablo approved), resolving the running server's socket by default, with per-stage receipts; =--clear= empties a draft it staged once the message has been sent. |
 | =cr-worktree-gc.sh= | Removes only clean, fully pushed transient CR review worktrees and preserves unfinished work. |
+| =sync-reasoning-tasks-worktree.sh= | Repairs and updates an eligible reasoning-task worktree without pushing it. Run by =bin/cr-review-worktree= and =bin/sync-reasoning-tasks-worktrees=; a Claude SessionStart hook in =claude/hooks/= until 2026-12-12, registered nowhere since. |
 | =elisp-ert= | Runs profile-aware ERT for a package, test file, and optional test selector. The test file's own directory is on the load path, behind the package source, so helpers beside it can be required. |
 | =elisp-evidence= | Records content-bound Elisp test evidence and commit-bound live evidence, and implements the checks behind the global Git hooks in =claude/git-hooks= (=pre-commit=, =post-commit=) and the agent Stop hook (=stop-check=). |
 | =elisp-check-evidence= | Runs a tracked project-owned non-package Elisp check against the working tree or an explicit index snapshot and, on success, records evidence for every =file:= label it names, bound to the exact Elisp contents it covered. |

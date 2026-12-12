@@ -32,8 +32,22 @@ long-pipeline checks, then output wrapping), =dirty_tree=, =launchagent=,
 run =secret_leak=, =retired_secrets=, =elpaca_dotfiles_edit=, =elisp_skill=,
 =texi_edit=, =walk_list=, =launchagent=, =elisp_cookie=, =scheduled_job= (a reminder
 that never denies; see =claude/README.org=) and =dotfiles_main_checkout=; =Glob= runs =walk_list= and
-=search_root=; =SendMessage= runs =stale_team=. A denial from any policy denies, with
-the reasons joined in chain order.
+=search_root=; =SendMessage= runs =stale_team=; =Agent= runs =named_agent=. A denial
+from any policy denies, with the reasons joined in chain order.
+
+=named_agent= (2026-10-19) denies an =Agent= call that passes a non-empty =name=:
+Claude Code turns it into a teammate that stays listed as an idle background
+agent after it finishes. The denial says to launch the agent without =name=.
+
+A command started with the =Monitor= tool is guarded too. Claude Code (2.1.314
+and later) sends it to a PreToolUse hook whose matcher names =Bash=, as a Bash
+call, so the Bash chain judges it and a denial stops it. The hook's allow and
+=updatedInput= have no effect on a Monitor command unless the matcher names
+=Monitor=, so the output redactor that =dispatcher= adds to credential-prone
+commands does not reach it (open, 2026-12-12). A payload that names =Monitor=
+itself is judged as the Bash call with the same command
+(=core.CLAUDE_SHELL_ALIASES=); one that opens a WebSocket has no command and
+passes.
 
 =elisp_cookie= denies writing a new =.el= file (=Write=, a shell heredoc
 redirected with =>= or =tee=, or Codex =apply_patch= =Add File=) whose first
@@ -53,6 +67,10 @@ module's =RUNTIME_STATE= stay allowed; shell writes are not checked.
 A denied command that holds several commands ends with "No part of this command
 ran; re-run the other steps on their own." (=engine.NOTHING_RAN=, 2026-12-06).
 
+Every denial ends with "Next: ~/repos/dotfiles/claude/context/gated-actions.md,
+"When a command is denied"." (=engine.AFTER_DENIAL=, 2026-12-12), the section
+that says what to do after one.
+
 =shared_checkout_git= (2026-12-06) denies whole-tree git commands in a checkout
 that other sessions may share: =git commit -a=, =git add -A=, =-u= or =.=,
 =git stash= other than =list=, =show=, =create= and =store=, and =--autostash=.
@@ -60,6 +78,10 @@ It judges the git commands a command runs, =sh -c= and substitutions included,
 in the directory that =cd= and =git -C= give them. Only repositories under
 =~/repos= count, without the linked worktrees under =~/repos/.worktrees=. =git
 add -A= with named paths stays allowed. The denial names =bin/commit-own=.
+In every repository it also denies =git commit --no-verify= (=-n=), which skips the commit gates
+and the repository's own hooks (2026-12-12): commit without it and fix what the
+gate reports, or report a gate that is wrong. Only an option counts, so a
+message that mentions =-n= passes.
 
 =masked_failure= (2026-12-06) denies a check piped into an output filter whose
 success leads through =&&= to =git commit=, =git push= or =commit-own commit=
@@ -133,6 +155,14 @@ Claude's global hook registration lives in the mutable
 path; there is no =~/.claude/hooks= directory link. The tracked
 =ai-config-sync.json= manifest owns and audits the paired hook inventory.
 
+One registered hook lives outside this directory: the =Stop= registration
+=~/bin/claude-stage-hook= (tracked as =bin/claude-stage-hook=). When the
+assistant's final message holds a line that starts with =!=, a command for Pablo
+to run, it stages that command on the Emacs kill ring and the macOS clipboard
+through =stage-for-user=. It reads =last_assistant_message= from the hook
+payload, falls back to the transcript, never blocks the stop, and logs one
+line per run to =~/.local/state/claude-stage-hook.log=.
+
 Not every file below is a global event registration. Some are sourced helpers,
 dispatch targets, one-shot installers, compatibility wrappers, or project-local
 guards. Registration determines when a script runs; its presence in this
@@ -176,7 +206,10 @@ secret does not require copying it into the replacement text. Each native call
 has one destination; the =Write= secret-file exception remains unchanged.
 
 The destructive-command policy (=agent_guard.policies.destructive=) runs inside
-the Bash dispatcher. It is deny-only and never asks for approval;
+the Bash dispatcher. Besides =git checkout -- .= it denies the other discards of
+the whole working tree, =git restore .=, =git restore :/=, =git checkout .= and
+=git checkout REV -- .= (2026-12-12); a restore or checkout of named paths, and
+=git restore --staged .=, stay allowed. It is deny-only and never asks for approval;
 =ALLOW_CLONE=1= is the narrow explicit override for an otherwise blocked clone.
 
 The dirty-tree rewrite guard (=agent_guard.policies.dirty_tree=) blocks =filter-repo= and =filter-branch= only when
@@ -370,24 +403,13 @@ determined forger.  The Stop hook is registered in
 stop-check --agent claude=, and =core.hooksPath= in =~/.gitconfig= names
 =~/repos/dotfiles/claude/git-hooks=.
 
-The reasoning-worktree SessionStart hook repairs required key links before its
-working-directory and origin checks. That repair loop therefore runs in every
-session in every repository, so it must start no subprocess when all links are
-already correct. It uses shell parameter expansion for the worktree name and the
-=-ef= test for the already-correct comparison, instead of one =basename= and one
-=readlink= process for each worktree. A link that reaches the canonical key
-through a different path counts as correct and stays as it is; a missing,
-broken, or foreign link is still repaired. For eligible worktrees it fetches and
-merges shared state without pushing, reapplies the local overlay and context,
-injects private project skills, and installs the worktree-local issue-comment
-freshness guard. The bulk wrapper performs the shared fetch once. As best-effort
-nonfatal maintenance, the hook also garbage-collects only clean, fully pushed
-transient CR worktrees and prints the =cr-task-state --hook= branch, run, and
-rubric-state banner with divergence warnings. Comment freshness blocks a post
-when a newer reasoning-task issue comment has not been acknowledged and includes
-that newest comment in the denial; API failures are an intentional fail-open
-boundary. Codex has no SessionStart counterpart and routes this posting flow to
-Claude.
+The reasoning-worktree sync script is no longer a hook (2026-12-12). Nothing
+registered it at SessionStart any more, so =sync-reasoning-tasks-worktree.sh=
+moved to =claude/bin/=, where =bin/cr-review-worktree= and
+=bin/sync-reasoning-tasks-worktrees= call it; its contract is in
+=claude/bin/README.org=. The issue-comment freshness guard it installed in each
+worktree, =cr-issue-comment-freshness.sh=, was removed the same day: no
+Trajectory worktree had it installed.
 
 The LaunchAgent registry guard (=agent_guard.policies.launchagent=) routes every launchd change through
 =~/repos/launchd=. It denies writing a plist into
@@ -564,9 +586,7 @@ Claude's wrapping of introspection output through =redact-secrets.sh=.
 | =lib-process-output-policy.py= | Prevents process argument/environment listings through =agent_guard.policies.secret_leak=; permits PID-only =pgrep= and explicit safe =ps= columns such as =pid,ppid,comm=. |
 | =lib-function-body-policy.py= | Prevents shell introspection (=which=, =type=, =whence -c=, =functions=, =typeset -f=, =$functions=) from printing shell function bodies through =agent_guard.policies.secret_leak=; name-only lookups remain available. |
 | =lib-untrusted-execution.py= | For =agent_guard.policies.untrusted_execution=, classifies transient runners, downloaded interpreter input, and execution involving untrusted staging without running proposed commands. |
-| =cr-issue-comment-freshness.sh= | Requires acknowledgement of the latest reasoning-task issue comment before a project-local post. |
 | =chrome-bridge-recover.py= | After a Claude in Chrome call reports no connected browser, checks the native-host chain, opens the Chrome profile mapped to this account's config dir (=../chrome-extension-profiles.json=) in the background (=chrome-profile-open --background=, so recovery never steals focus), waits for the extension to come up, and tells the agent to keep retrying until the profile has been open 60 s; silent while connected. |
-| =epoch-brief-freshness.sh= | After a tool call reads an Epoch project brief, adds that brief's possibly stale TODOs (from =audit_project_todos.py=) to the agent's context once per session and brief, via the Epoch helper =projects/shared/scripts/brief_freshness_notice.py=; a silent no-op without the Epoch notes tree. |
 | =lib-python-heredoc.py= | Classifies narrowly recognized quoted Python stdin bodies before excluding them from outer-shell lexical scanning. Consecutive supported heredocs are classified in order; unknown shell structure stops that scan. A control operator or output redirection after the delimiter on the header line (=| head -3=, =2>&1=, =&& …=) leaves the heredoc recognized and stays in the outer-scanned shell text; a document edit requires no such suffix. Parsed =pass= statements and a closed text/JSON document-edit language are exempt from protected-name checks. Document edits require one standalone direct Python heredoc with validated imports, data bindings and calls; Codex additionally requires one complete literal exec wrapper. Unknown/dynamic/multi-call shapes retain conservative scanning. Unsupported source stays unmasked and other secret checks retain original input. The shared Git classifier separately neutralizes shell-substitution markers in valid quoted Python bodies while retaining the rest of the source; Python data without standalone Git/commit references cannot fabricate a shell substitution or an ambiguous commit. Git-bearing interpreter source retains conservative scanning because subprocess calls may execute its strings. Not a Python sandbox. |
 | =lib-inert-mentions.py= | Masks a protected tool name (=pbpaste=, =security=) only where it is a plain argument of a read-only text tool, so =grep -rn security docs/= or =git log -S pbpaste= is not denied as a credential read; command words, shell/xargs/find/env arguments and ==-joined values stay denied. |
 | =lib-repo-root.sh= | Resolves the effective Git root from command context and supported Git global options. |
@@ -584,7 +604,6 @@ Claude's wrapping of introspection output through =redact-secrets.sh=.
 | =require-readme-update.sh= | Requires Claude configuration documentation with staged Claude configuration changes; dependency lockfiles do not count. Run for both agents from the global Git =pre-commit= hook by =claude/bin/agent-commit-gates=, which reads the staged files from the index. |
 | =anger-lock.sh= | At =UserPromptSubmit=, runs =lib/python/anger_lock.py=: a Haiku call judges whether Pablo's own words show swearing, anger or abuse; if so the prompt is blocked with a break message and a fresh suggestion, and every Claude and Codex session is locked for =LOCK_SECONDS= (shared lock file =~/.local/state/anger-lock/locked-until=, which the guard's =security_controls= rule 9 keeps agents from changing). A classifier failure lets the prompt through with a visible warning. Tests: =tests/test_anger_lock.py=. |
 | =session-search-cleanup.sh= | At =SessionStart= and =SessionEnd=, terminates the search processes an ended session left running, matched by =CLAUDE_CODE_SESSION_ID=, process ancestry or a gone =CLAUDE_PID= owner, never by name alone (=lib/python/session_search_cleanup.py=); the =SessionStart= run catches sessions a signal ended, which skip =SessionEnd=. |
-| =sync-reasoning-tasks-worktree.sh= | Repairs and updates an eligible reasoning-task worktree at SessionStart without pushing it. |
 | =track-elisp-skill.sh= | Records that the Elisp conventions skill was loaded in the current session (=/tmp/claude-elisp-skill-<session id>=, which =elisp_skill= checks). Markers last a week; until 2026-12-12 each load deleted every marker older than two hours, re-blocking long sessions. |
 
 The documentation audit requires every tracked direct child to appear exactly

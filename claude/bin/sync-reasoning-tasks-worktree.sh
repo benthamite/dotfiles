@@ -1,5 +1,11 @@
 #!/bin/bash
-# SessionStart hook: keep a reasoning-tasks task worktree current with origin/main.
+# Keep a reasoning-tasks task worktree current with origin/main.
+#
+# Called by bin/cr-review-worktree (for a new review worktree) and by
+# bin/sync-reasoning-tasks-worktrees (for every worktree). It was written as a
+# Claude SessionStart hook and lived in claude/hooks/ until 2026-12-12; nothing
+# registers it as a hook any more, but it still reads and discards standard
+# input and keeps the 30 s time budget that the hook registration imposed.
 #
 # Why: reasoning-tasks is used as git worktrees (one per CR task, each on its own
 # pablo/<slug> branch). Shared tooling — the canonical CR skills, generator/
@@ -209,35 +215,6 @@ if [ -e "$canonical_key" ] && { [ -L .claude/.env ] || [ ! -e .claude/.env ]; };
     mkdir -p .claude
     ln -sfn "$canonical_key" .claude/.env && say "repaired .claude/.env key symlink -> canonical."
   fi
-fi
-
-# Register the CR issue-comment freshness guard in this worktree's local (untracked,
-# git-ignored) Claude settings. Idempotent merge — existing keys are preserved; the
-# tracked public settings.json is never touched. The guard blocks posting a comment
-# to an reasoning-tasks issue whose newest comment the agent hasn't acknowledged (the
-# 2026-07-03 stale-QA-comment incident). Runs in the hook, not the agent's bash
-# tool, so no agent command ever has to name the settings file.
-freshness_hook="$HOME/repos/dotfiles/claude/hooks/cr-issue-comment-freshness.sh"
-if [ -x "$freshness_hook" ]; then
-  FRESHNESS_HOOK="$freshness_hook" python3 - <<'PYEOF' 2>/dev/null \
-    && vsay "freshness guard present in local settings." \
-    || say "could not register freshness guard in local settings (malformed JSON?)."
-import json, os, pathlib
-path = pathlib.Path(".claude/settings.local.json")
-cmd = '"' + os.environ["FRESHNESS_HOOK"] + '"'
-data = json.loads(path.read_text() or "{}") if path.exists() else {}
-pre = data.setdefault("hooks", {}).setdefault("PreToolUse", [])
-for entry in pre:
-    if any(cmd in (h.get("command") or "") for h in entry.get("hooks", [])):
-        raise SystemExit(0)  # already registered
-pre.append({"matcher": "Bash", "hooks": [{"type": "command", "command": cmd}]})
-path.parent.mkdir(exist_ok=True)
-# Atomic replace: a hook-timeout kill mid-write must never leave a truncated
-# settings file that every later session then fails to parse.
-tmp = path.with_name(path.name + ".tmp")
-tmp.write_text(json.dumps(data, indent=2) + "\n")
-os.replace(tmp, path)
-PYEOF
 fi
 
 # Task-state banner: a deterministic map of which branch / run / rubric revision is

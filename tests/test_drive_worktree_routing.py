@@ -28,7 +28,7 @@ WORKTREE_HELPERS = [
     ROOT / "bin" / "cr-review-worktree",
     ROOT / "claude" / "bin" / "cr-worktree-gc.sh",
     ROOT / "bin" / "sync-reasoning-tasks-worktrees",
-    ROOT / "claude" / "hooks" / "sync-reasoning-tasks-worktree.sh",
+    ROOT / "claude" / "bin" / "sync-reasoning-tasks-worktree.sh",
 ]
 
 EXTERNAL_ROOT_FRAGMENT = "repos/.worktrees/reasoning-tasks"

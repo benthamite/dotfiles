@@ -41,6 +41,10 @@ reasons joined in chain order.
 A denied command that holds several commands ends with "No part of this command
 ran; re-run the other steps on their own." (=engine.NOTHING_RAN=, 2026-12-06).
 
+Every denial ends with "Next: ~/repos/dotfiles/claude/context/gated-actions.md,
+"When a command is denied"." (=engine.AFTER_DENIAL=, 2026-12-12), the section
+that says what to do after one.
+
 =shared_checkout_git= (2026-12-06) denies whole-tree git commands in a checkout
 that other sessions may share: =git commit -a=, =git add -A=, =-u= or =.=,
 =git stash= other than =list=, =show=, =create= and =store=, and =--autostash=.
@@ -48,6 +52,10 @@ It judges the git commands a command runs, =sh -c= and substitutions included,
 in the directory that =cd= and =git -C= give them. Only repositories under
 =~/repos= count, without the linked worktrees under =~/repos/.worktrees=. =git
 add -A= with named paths stays allowed. The denial names =bin/commit-own=.
+In every repository it also denies =git commit --no-verify= (=-n=), which skips the commit gates
+and the repository's own hooks (2026-12-12): commit without it and fix what the
+gate reports, or report a gate that is wrong. Only an option counts, so a
+message that mentions =-n= passes.
 
 =masked_failure= (2026-12-06) denies a check piped into an output filter whose
 success leads through =&&= to =git commit=, =git push= or =commit-own commit=
@@ -441,7 +449,7 @@ tokens, =ya29.= access tokens) in the input guards and the redactor.
 | =lib-repo-root.sh= | Resolves the effective Git repository from structured hook context, Git global options, or an exact unambiguous parent =functions.exec= record without shell re-evaluation. |
 | =lib-staged-files.sh= | Lists proposed commit paths and name-status data, including explicit path selections and the complete amended commit. |
 | =commit-file-selection.py= | Resolves explicit commit selections with a disposable index, leaving shared staging untouched. |
-| =epoch-brief-freshness.sh= | After a tool call reads an Epoch project brief, adds that brief's possibly stale TODOs (from =audit_project_todos.py=) to the agent's context once per session and brief, via the Epoch helper =projects/shared/scripts/brief_freshness_notice.py=; a silent no-op without the Epoch notes tree. |
+| =epoch-brief-freshness.sh= | Retired on 2026-12-12: does nothing. It stays registered because Codex trusts hooks by position, and removing it would leave =redact-tool-output.py=, registered after it, untrusted. |
 | =load-elisp-after-edit.sh= | Retired on 2026-12-06: does nothing. It stays registered because Codex trusts hooks by position, and removing it would leave the hooks after it untrusted. |
 | =redact-tool-output.py= | After shell and MCP tool calls, masks known secret values and shape patterns, drops credential-page images, and returns =decision: block= with the masked output; fails closed. |
 | =regenerate-manual-after-edit.sh= | Regenerates validated declared sibling Texinfo and existing Info names independently; disables local/Babel evaluation, refuses unsafe destinations or unsupported export directives (a =#+texinfo_header:= that is only an =@c= comment is allowed), and reports partial failures without raw private errors. |

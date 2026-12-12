@@ -8,7 +8,7 @@
 # live under the shared external worktrees root
 # ~/repos/.worktrees/reasoning-tasks/qa-<issue|slug> — never inside the
 # repository checkout or ~/My Drive — and this GC removes the stale ones at
-# every session start (wired into sync-reasoning-tasks-worktree.sh) plus on
+# every worktree sync (wired into sync-reasoning-tasks-worktree.sh) plus on
 # demand. Leftovers in the legacy in-repo .cr-tmp/ location are swept too
 # until none remain.
 #

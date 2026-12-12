@@ -434,10 +434,10 @@
     },
     {
       "name": "epoch-brief-freshness.sh",
-      "claude": "claude/hooks/epoch-brief-freshness.sh",
+      "claude": null,
       "codex": "codex/hooks/epoch-brief-freshness.sh",
-      "status": "paired",
-      "note": "paired PostToolUse wrappers around the Epoch helper projects/shared/scripts/brief_freshness_notice.py, which lists a just-read project brief's possibly stale TODOs once per session and brief. Claude registers on Read|Bash, Codex on its shell matcher; both with timeout 40 (the helper's audit times out at 30). The wrappers differ only in their header comment."
+      "status": "codex-only",
+      "note": "Retired on 2026-12-12 and inert. The Claude hook and its registration are gone; the Codex file stays as a no-op because Codex trusts hooks by their position in codex/hooks.json."
     },
     {
       "name": "lib-codex-hook-json.sh",
@@ -566,25 +566,11 @@
       "note": "Claude config README commit gate. Runs for both agents from the global Git pre-commit hook through claude/bin/agent-commit-gates, which passes a canonical git commit so the staged files are read from the index."
     },
     {
-      "name": "sync-reasoning-tasks-worktree.sh",
-      "claude": "claude/hooks/sync-reasoning-tasks-worktree.sh",
-      "codex": null,
-      "status": "unsupported-or-replaced",
-      "note": "Claude-only SessionStart support for reasoning-tasks worktrees, budgeted for its 30 s registration timeout (banner 15 s, fetch 10 s, merge aborted on TERM, atomic settings write; tests/test_sync_reasoning_tasks_hook.py runs the real hook). Key-link repair precedes eligibility guards; eligible worktrees sync upstream without pushing, reapply the local overlay, inject private project skills, and install freshness protection. The bulk wrapper fetches once. Codex has no SessionStart counterpart and uses creation-time Emacs setup or explicit shared sync. Full behavior: claude/hooks/README.org."
-    },
-    {
       "name": "track-elisp-skill.sh",
       "claude": "claude/hooks/track-elisp-skill.sh",
       "codex": "codex/hooks/track-elisp-skill.sh",
       "status": "paired",
       "note": "Both leave a per-session marker in /tmp that the guard policy elisp_skill needs before a .el edit, and remove markers over a week old. Intended difference: Claude sets it on the Skill tool; Codex has no Skill tool and loads a skill by reading its SKILL.md, so its PostToolUse shell hook sets it when the command text names elisp-conventions/SKILL.md (2026-12-12). Claude registration is in mutable ~/.claude/settings.json; Codex's in codex/hooks.json, trusted in /hooks."
-    },
-    {
-      "name": "cr-issue-comment-freshness.sh",
-      "claude": "claude/hooks/cr-issue-comment-freshness.sh",
-      "codex": null,
-      "status": "claude-only",
-      "note": "Claude-only PreToolUse gate registered in each reasoning-tasks worktree's untracked settings.local.json. It blocks issue-comment posting when a newer comment has not been acknowledged, includes the newest comment in the denial, and intentionally fails open on API errors. Codex posting is routed to Claude. Details live in claude/hooks/README.org."
     },
     {
       "name": "lib-untrusted-execution.py",

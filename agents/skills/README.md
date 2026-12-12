@@ -1,6 +1,6 @@
 # Selected agent skills
 
-Browse 62 selected skills maintained in this dotfiles repository, 54 of them
+Browse 61 selected skills maintained in this dotfiles repository, 54 of them
 enabled. Each row links to the Claude Code and Codex source instructions. The
 complete skill directory contains its supporting scripts, references, templates
 and evaluation fixtures.
@@ -146,7 +146,6 @@ These are switched off for both runtimes; their sources remain for reference.
 | `google-sheets-comments` | Review and act on current Google Sheets comment threads through gdoc. | [Source](../../claude/skills/google-sheets-comments/SKILL.md) | [Source](../../codex/skills/google-sheets-comments/SKILL.md) |
 | `install-mcp-server` | Install, authenticate and verify Claude MCP servers. | [Source](../../.claude/skills/install-mcp-server/SKILL.md) | [Source](../../.codex/skills/install-mcp-server/SKILL.md) |
 | `optimize-agent-instructions` | Simplify persistent agent instructions while preserving scope and discoverability. | [Source](../../.claude/skills/optimize-agent-instructions/SKILL.md) | [Source](../../.codex/skills/optimize-agent-instructions/SKILL.md) |
-| `overnight-todos` | Classify and process authorized personal Org TODOs unattended. | [Source](../../claude/skills/overnight-todos/SKILL.md) | [Source](../../codex/skills/overnight-todos/SKILL.md) |
 | `pin-elisp-pr` | Pin an effective Elpaca package owner to a fork, branch or PR. | [Source](../../claude/skills/pin-elisp-pr/SKILL.md) | [Source](../../codex/skills/pin-elisp-pr/SKILL.md) |
 | `skill-resolver` | Resolve exact skill identities across Claude and Codex roots. | [Source](../../.claude/skills/skill-resolver/SKILL.md) | [Source](../../.codex/skills/skill-resolver/SKILL.md) |
 | `symptom-check` | Check proposed repairs against invariants and analogous paths. | [Source](../../claude/skills/symptom-check/SKILL.md) | [Source](../../codex/skills/symptom-check/SKILL.md) |

@@ -31,13 +31,6 @@
       "reason": "Zero lifetime invocations in the merged Claude usage counters since creation on 2026-05-17.",
       "threshold_days": 60
     },
-    "overnight-todos": {
-      "claude_last_used": "not found",
-      "codex_last_used": "not found",
-      "disabled_at": "2026-08-11T14:28:04+00:00",
-      "reason": "Zero lifetime invocations in the merged Claude usage counters since creation on 2026-05-16.",
-      "threshold_days": 60
-    },
     "pin-elisp-pr": {
       "claude_last_used": "not found",
       "codex_last_used": "not found",

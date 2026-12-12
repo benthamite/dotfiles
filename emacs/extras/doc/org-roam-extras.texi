@@ -310,9 +310,8 @@ filter spec mirrors @code{org-roam-extras-node-find-special}: @code{(:tag . TAG)
 restricts to a tag@comma{} and @code{(:dir DIRECTORY)} restricts to nodes whose
 file lives under a directory.
 
-This is the input feed for the @samp{overnight-todos} Claude skill@comma{} which
-classifies each TODO and acts on those it can complete without user
-input.  It can also be called ad hoc from the shell@comma{} for example:
+It is meant for batch processing outside Emacs and can be called from
+the shell@comma{} for example:
 
 @example
 emacsclient -e "(org-roam-extras-dump-actionable-todos \"/tmp/todos.json\")"

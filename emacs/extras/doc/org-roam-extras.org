@@ -254,9 +254,8 @@ filter spec mirrors ~org-roam-extras-node-find-special~: ~(:tag . TAG)~
 restricts to a tag, and ~(:dir DIRECTORY)~ restricts to nodes whose
 file lives under a directory.
 
-This is the input feed for the =overnight-todos= Claude skill, which
-classifies each TODO and acts on those it can complete without user
-input.  It can also be called ad hoc from the shell, for example:
+It is meant for batch processing outside Emacs and can be called from
+the shell, for example:
 
 #+begin_src bash
 emacsclient -e "(org-roam-extras-dump-actionable-todos \"/tmp/todos.json\")"

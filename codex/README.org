@@ -676,13 +676,8 @@ When a task is filed under a project in another file, it leaves the note's
 identity heading and any =:public:= or =EXPORT_FILE_NAME= subtree in place,
 because stafforini.com exports those by the file they live in.
 
-The =overnight-todos= skill — disabled, see =skills-disabled.json= — requires an
-explicit personal-TODO run. Its default dry run classifies metadata without
-reading note bodies or starting workers. Act mode uses private outputs,
-token-based task accounting and an idempotent ledger; only verified outcomes
-justify completion, and budget limits produce deferrals. The orchestrator
-checks each worker's evidence against stated criteria instead of repeating its
-verification. Existing ledger history requires explicit migration, not a reset.
+The =overnight-todos= skill, disabled since 2026-08-11 and never invoked, was
+retired on 2026-12-12 with its ledger and triage scripts and their tests.
 
 The =overnight-watch= skill runs in its own session while Pablo sleeps. Its
 =watch_snapshot.py= reads every live agent.el session's transcript, subagent

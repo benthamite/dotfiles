@@ -200,13 +200,6 @@
       "equivalence": "Equivalent after removing tool-specific skill frontmatter; body and auxiliary files match."
     },
     {
-      "name": "overnight-todos",
-      "claude": "claude/skills/overnight-todos/SKILL.md",
-      "codex": "codex/skills/overnight-todos/SKILL.md",
-      "status": "paired",
-      "equivalence": "Equivalent after removing tool-specific skill frontmatter; body and auxiliary files match."
-    },
-    {
       "name": "org-note-conventions",
       "claude": "claude/skills/org-note-conventions/SKILL.md",
       "codex": "codex/skills/org-note-conventions/SKILL.md",
@@ -735,7 +728,7 @@
       "path": "codex/config.toml",
       "tracked": true,
       "live_path": "~/.codex/config.toml",
-      "note": "Codex model (pin, 2026-11-29)/trust/plugin/MCP/hook config. Account copies: writable, seeded by agent; keep .git/.agent-workspace project_root_markers in each. Claude loads ancestors natively (no config counterpart). Desktop owns per-home browser hashes; the shim retains signed runtimes. CODEX_CLI_PATH: Resources/codex-cli/bin/codex. Keep hook source/key/hash trust; new hooks need hooks/list and config/batchWrite per home. skill-prune disables skills; codex-config-prune removes dead records. Moves need trust-key rewrites (last 2026-11-06); Trajectory trust is retired. See codex/README.org."
+      "note": "Codex model (pin, 2026-11-29)/trust/plugin/MCP/hook config. Account copies: writable, agent-seeded, each with .git/.agent-workspace project_root_markers. Claude loads ancestors natively (no counterpart). Desktop owns per-home browser hashes; the shim retains signed runtimes. CODEX_CLI_PATH: Resources/codex-cli/bin/codex. Keep hook source/key/hash trust; new hooks need hooks/list and config/batchWrite per home. skill-prune disables skills (retired: deleted); codex-config-prune prunes dead records. Moves need trust-key rewrites (last 2026-11-06); Trajectory trust: retired. See codex/README.org."
     },
     {
       "tool": "Codex",

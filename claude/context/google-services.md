@@ -277,6 +277,8 @@ Use `--account epoch` for the Epoch account. When the browser opens, sign in as 
 
 ### Manual recipe (both accounts)
 
+Pablo runs this recipe himself, in his own terminal. An agent never runs it: it prints the token, and `secrets.md` forbids printing a secret.
+
 Choose your scopes by what the token will be used for:
 
 - Epoch (full set): `mail.google.com`, `calendar`, `drive`, `documents`, `spreadsheets`.
@@ -395,4 +397,3 @@ The credential file is missing or the refresh token is expired. Regenerate using
 ### Other issues
 
 - **403 "caller does not have permission"**: either the relevant API isn't enabled on the GCP project, or the document isn't shared with the account the token belongs to.
-- **MCP server not appearing in `/mcp`**: MCP servers go in `~/.claude.json`, NOT `~/.claude/settings.json`. The latter is for Claude Code settings (hooks, permissions, theme).

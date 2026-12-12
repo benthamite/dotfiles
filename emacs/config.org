@@ -13283,11 +13283,6 @@ mu4e is loaded from Homebrew's =mu= formula (=/opt/homebrew/share/emacs/site-lis
   :custom
   (mu4e-extras-inbox-folder "/Inbox")
   (mu4e-extras-daily-folder "/Daily")
-  (mu4e-extras-epoch-inbox-folder "/epoch/Inbox")
-  (mu4e-extras-epoch-sent-folder "/epoch/Sent")
-  (mu4e-extras-epoch-drafts-folder "/epoch/Drafts")
-  (mu4e-extras-epoch-refiled-folder "/epoch/Refiled")
-  (mu4e-extras-epoch-trash-folder "/epoch/Trash")
   (mu4e-extras-forethought-inbox-folder "/forethought/Inbox")
   (mu4e-extras-forethought-sent-folder "/forethought/Sent")
   (mu4e-extras-forethought-drafts-folder "/forethought/Drafts")

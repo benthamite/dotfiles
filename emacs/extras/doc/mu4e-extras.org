@@ -24,9 +24,9 @@ Gmail-based workflow.  It depends on =el-patch= for patching internal
 
 The package solves several practical problems that arise when using
 =mu4e= with Gmail.  The personal account syncs via =mbsync= (IMAP),
-while the Epoch AI and Forethought Google Workspace accounts sync via
+while the Forethought Google Workspace account syncs via
 =gmail-maildir-sync=, a custom tool that uses the Gmail API directly
-(necessary because their Workspace admins have disabled IMAP).  The
+(necessary because its Workspace admins have disabled IMAP).  The
 Gmail API accounts are described by a single table,
 ~mu4e-extras-gmail-api-accounts~ ([[#h:gmail-api-accounts][Gmail API accounts]]), so each one gets
 the same folder routing, contexts, sending and Gmail integration.  All
@@ -61,11 +61,6 @@ contains only a single URL.
 #+vindex: mu4e-extras-inbox-folder
 #+vindex: mu4e-extras-daily-folder
 #+vindex: mu4e-extras-newsletters-folder
-#+vindex: mu4e-extras-epoch-inbox-folder
-#+vindex: mu4e-extras-epoch-sent-folder
-#+vindex: mu4e-extras-epoch-drafts-folder
-#+vindex: mu4e-extras-epoch-refiled-folder
-#+vindex: mu4e-extras-epoch-trash-folder
 #+vindex: mu4e-extras-forethought-inbox-folder
 #+vindex: mu4e-extras-forethought-sent-folder
 #+vindex: mu4e-extras-forethought-drafts-folder
@@ -85,18 +80,6 @@ The user option ~mu4e-extras-newsletters-folder~ specifies the maildir
 path for a newsletters folder.  The default value is an empty string.
 This option is available for use in custom configurations but is not
 referenced by any default function in the package.
-
-The user option ~mu4e-extras-epoch-inbox-folder~ specifies the maildir
-path for the Epoch AI inbox folder, used by
-~mu4e-extras-set-shortcuts~ and ~mu4e-extras-set-bookmarks~.  The
-default value is an empty string.
-
-The user options ~mu4e-extras-epoch-sent-folder~,
-~mu4e-extras-epoch-drafts-folder~, ~mu4e-extras-epoch-refiled-folder~,
-and ~mu4e-extras-epoch-trash-folder~ specify the maildir paths for the
-corresponding Epoch AI folders.  They are used by
-~mu4e-extras-set-shortcuts~ to add uppercase-key maildir shortcuts for
-Epoch folders.  The default value for each is an empty string.
 
 The user options ~mu4e-extras-forethought-inbox-folder~,
 ~mu4e-extras-forethought-sent-folder~,
@@ -122,7 +105,7 @@ with these keys:
 - =:address= or =:address-env= :: the account's email address, given
   literally or as the name of an environment variable.
 - =:maildir= :: the maildir prefix owned by the account, such as
-  ="/epoch/"=.
+  ="/forethought/"=.
 - =:chrome-profile= :: the Chrome profile directory used to open the
   account's Gmail ([[#h:chrome-profiles][Chrome profile selection]]).
 - =:state-db= :: the account's =gmail-maildir-sync= SQLite state
@@ -130,10 +113,7 @@ with these keys:
 - =:html-signature= and =:plain-text-signature= :: the variables
   holding the account's signatures, from =org-msg-extras.el=.
 
-The default value describes two accounts.  Epoch (=:name "epoch"=)
-takes its address from =EPOCH_EMAIL=, owns =/epoch/=, uses Chrome
-profile ="Profile 2"= and the state database
-=~/.local/share/gmail-maildir-sync/state.db=.  Forethought
+The default value describes one account.  Forethought
 (=:name "forethought"=) uses =pablo@forethought.org=, owns
 =/forethought/=, uses Chrome profile ="Profile 10"= and the state
 database =~/.local/share/gmail-maildir-sync/forethought/state.db=.
@@ -478,13 +458,11 @@ manipulation does not apply to them.
 #+findex: mu4e-extras-set-index-params
 The function ~mu4e-extras-set-shortcuts~ adds predefined entries to
 ~mu4e-maildir-shortcuts~.  Personal folders use lowercase keys (~i~ for
-inbox, ~y~ for daily) and Epoch folders use uppercase keys (~I~ for
-inbox, ~T~ for sent, ~D~ for drafts, ~R~ for refiled, ~X~ for trash).
-Forethought folders use ~f~ for inbox, ~s~ for sent, ~w~ for drafts,
+inbox, ~y~ for daily).  Forethought folders use ~f~ for inbox, ~s~ for sent, ~w~ for drafts,
 ~F~ for refiled, and ~z~ for trash.
 
 The function ~mu4e-extras-set-bookmarks~ adds an "All inboxes" bookmark
-(key ~a~) to ~mu4e-bookmarks~ that queries the personal, Epoch and
+(key ~a~) to ~mu4e-bookmarks~ that queries the personal and
 Forethought inbox folders, providing a combined view of all incoming
 mail.  It replaces any existing "All inboxes" bookmark, so calling it
 again after changing the inbox folders does not add a duplicate.  The
@@ -507,15 +485,14 @@ does not accept.
 
 The function ~mu4e-extras-set-contexts~ defines and sets
 ~mu4e-contexts~, in this order: personal HTML and plain text, an HTML
-and a plain-text context for each Gmail API account (Epoch, then
-Forethought), and Tlon HTML and plain text.  Context names are numbered
-in that order (="1 Personal HTML"= to ="8 Tlon plain text"=).  The
+and a plain-text context for each Gmail API account (Forethought), and Tlon HTML and plain text.
+Context names are numbered in that order (="1 Personal HTML"= to ="6 Tlon
+plain text"=).  The
 personal and Tlon contexts use environment variables (=PERSONAL_GMAIL=,
 =WORK_EMAIL=) for email addresses; the Gmail API account contexts use
 the account's address.  Each context references account-specific
 signature variables from =org-msg-extras.el=
-(~org-msg-extras-epoch-html-signature~,
-~org-msg-extras-forethought-html-signature~,
+(~org-msg-extras-forethought-html-signature~,
 ~org-msg-extras-tlon-html-signature~, etc.).  The Gmail API account
 contexts also set the account's sent and drafts folders and use
 ~mu4e-extras-send-via-gmail-api~ to send messages via

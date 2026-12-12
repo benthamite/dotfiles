@@ -58,31 +58,6 @@
   :type 'string
   :group 'mu4e-extras)
 
-(defcustom mu4e-extras-epoch-inbox-folder ""
-  "Name of the Epoch AI `inbox' folder."
-  :type 'string
-  :group 'mu4e-extras)
-
-(defcustom mu4e-extras-epoch-sent-folder ""
-  "Name of the Epoch AI `sent' folder."
-  :type 'string
-  :group 'mu4e-extras)
-
-(defcustom mu4e-extras-epoch-drafts-folder ""
-  "Name of the Epoch AI `drafts' folder."
-  :type 'string
-  :group 'mu4e-extras)
-
-(defcustom mu4e-extras-epoch-refiled-folder ""
-  "Name of the Epoch AI `refiled' folder."
-  :type 'string
-  :group 'mu4e-extras)
-
-(defcustom mu4e-extras-epoch-trash-folder ""
-  "Name of the Epoch AI `trash' folder."
-  :type 'string
-  :group 'mu4e-extras)
-
 (defcustom mu4e-extras-forethought-inbox-folder ""
   "Name of the Forethought `inbox' folder."
   :type 'string
@@ -109,15 +84,7 @@
   :group 'mu4e-extras)
 
 (defcustom mu4e-extras-gmail-api-accounts
-  '((:name "epoch"
-     :label "Epoch"
-     :address-env "EPOCH_EMAIL"
-     :maildir "/epoch/"
-     :chrome-profile "Profile 2"
-     :state-db "~/.local/share/gmail-maildir-sync/state.db"
-     :html-signature org-msg-extras-epoch-html-signature
-     :plain-text-signature org-msg-extras-epoch-plain-text-signature)
-    (:name "forethought"
+  '((:name "forethought"
      :label "Forethought"
      :address "pablo@forethought.org"
      :maildir "/forethought/"
@@ -134,7 +101,7 @@ Each element is a plist with these keys:
                         `:address-env'.
 `:address-env'          environment variable holding the email address.
 `:maildir'              maildir prefix owned by the account, with leading and
-                        trailing slashes, e.g. \"/epoch/\".
+                        trailing slashes, e.g. \"/forethought/\".
 `:chrome-profile'       Chrome profile directory used to open the account's
                         Gmail; see `mu4e-extras-chrome-profile-personal'.
 `:state-db'             path to the account's `gmail-maildir-sync' SQLite state
@@ -281,11 +248,6 @@ function marks the saved copy as read."
   "Set the variable `mu4e-maildir-shortcuts'."
   (dolist (shortcut `((:maildir ,mu4e-extras-inbox-folder :key ?i)
 		      (:maildir ,mu4e-extras-daily-folder :key ?y)
-		      (:maildir ,mu4e-extras-epoch-inbox-folder :key ?I)
-		      (:maildir ,mu4e-extras-epoch-sent-folder :key ?T)
-		      (:maildir ,mu4e-extras-epoch-drafts-folder :key ?D)
-		      (:maildir ,mu4e-extras-epoch-refiled-folder :key ?R)
-		      (:maildir ,mu4e-extras-epoch-trash-folder :key ?X)
 		      (:maildir ,mu4e-extras-forethought-inbox-folder :key ?f)
 		      (:maildir ,mu4e-extras-forethought-sent-folder :key ?s)
 		      (:maildir ,mu4e-extras-forethought-drafts-folder :key ?w)
@@ -306,12 +268,11 @@ again after changing the inbox folders does not add a second one."
 		       :key ?a)))
 
 (defun mu4e-extras-all-inboxes-query ()
-  "Return a `mu' query matching the personal, Epoch and Forethought inboxes.
+  "Return a `mu' query matching the personal and Forethought inboxes.
 Inbox folders whose name is empty are omitted."
   (mapconcat (lambda (folder) (concat "maildir:" folder))
 	     (seq-remove #'string-empty-p
 			 (list mu4e-extras-inbox-folder
-			       mu4e-extras-epoch-inbox-folder
 			       mu4e-extras-forethought-inbox-folder))
 	     " OR "))
 

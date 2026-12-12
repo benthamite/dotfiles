@@ -272,14 +272,9 @@
 ;;;; set-shortcuts
 
 (defmacro mu4e-extras-test--with-shortcut-folders (&rest body)
-  "Run BODY with distinct personal, Epoch and Forethought folders."
+  "Run BODY with distinct personal and Forethought folders."
   `(let ((mu4e-extras-inbox-folder "/INBOX")
          (mu4e-extras-daily-folder "/Daily")
-         (mu4e-extras-epoch-inbox-folder "/epoch/INBOX")
-         (mu4e-extras-epoch-sent-folder "/epoch/Sent")
-         (mu4e-extras-epoch-drafts-folder "/epoch/Drafts")
-         (mu4e-extras-epoch-refiled-folder "/epoch/Refiled")
-         (mu4e-extras-epoch-trash-folder "/epoch/Trash")
          (mu4e-extras-forethought-inbox-folder "/forethought/Inbox")
          (mu4e-extras-forethought-sent-folder "/forethought/Sent")
          (mu4e-extras-forethought-drafts-folder "/forethought/Drafts")
@@ -295,15 +290,12 @@
         (lambda (a b) (< (car a) (car b)))))
 
 (ert-deftest mu4e-extras-test-set-shortcuts-populates-list ()
-  "Setting shortcuts maps each personal, Epoch and Forethought folder to its key."
+  "Setting shortcuts maps each personal and Forethought folder to its key."
   (skip-unless mu4e-extras-test--loadable)
   (mu4e-extras-test--with-shortcut-folders
    (mu4e-extras-set-shortcuts)
    (should (equal (mu4e-extras-test--shortcut-alist)
                   (sort (list (cons ?i "/INBOX") (cons ?y "/Daily")
-                              (cons ?I "/epoch/INBOX") (cons ?T "/epoch/Sent")
-                              (cons ?D "/epoch/Drafts") (cons ?R "/epoch/Refiled")
-                              (cons ?X "/epoch/Trash")
                               (cons ?f "/forethought/Inbox")
                               (cons ?s "/forethought/Sent")
                               (cons ?w "/forethought/Drafts")
@@ -317,7 +309,7 @@
   (mu4e-extras-test--with-shortcut-folders
    (mu4e-extras-set-shortcuts)
    (mu4e-extras-set-shortcuts)
-   (should (= 12 (length mu4e-maildir-shortcuts)))))
+   (should (= 7 (length mu4e-maildir-shortcuts)))))
 
 (ert-deftest mu4e-extras-test-set-shortcuts-uses-custom-folders ()
   "Shortcuts use the values of the custom folder variables."
@@ -333,19 +325,16 @@
 
 (defvar org-msg-extras-personal-html-signature "personal-html")
 (defvar org-msg-extras-personal-plain-text-signature "personal-plain")
-(defvar org-msg-extras-epoch-html-signature "epoch-html")
-(defvar org-msg-extras-epoch-plain-text-signature "epoch-plain")
 (defvar org-msg-extras-forethought-html-signature "forethought-html")
 (defvar org-msg-extras-forethought-plain-text-signature "forethought-plain")
 (defvar org-msg-extras-tlon-html-signature "tlon-html")
 (defvar org-msg-extras-tlon-plain-text-signature "tlon-plain")
 
 (defmacro mu4e-extras-test--with-addresses (&rest body)
-  "Run BODY with fixed personal, Epoch and Tlon addresses in the environment."
+  "Run BODY with fixed personal and Tlon addresses in the environment."
   `(let ((process-environment
           (append '("PERSONAL_GMAIL=me@gmail.test"
                     "PERSONAL_EMAIL=me@personal.test"
-                    "EPOCH_EMAIL=me@epoch.test"
                     "WORK_EMAIL=me@tlon.test")
                   process-environment)))
      ,@body))
@@ -363,28 +352,35 @@
 (ert-deftest mu4e-extras-test-msg-account-by-maildir ()
   "The owning Gmail API account is resolved from the maildir prefix."
   (skip-unless mu4e-extras-test--loadable)
-  (should (equal "epoch" (plist-get (mu4e-extras-msg-account '(:maildir "/epoch/Inbox")) :name)))
   (should (equal "forethought"
                  (plist-get (mu4e-extras-msg-account '(:maildir "/forethought/Sent")) :name)))
   (should-not (mu4e-extras-msg-account '(:maildir "/Inbox")))
-  (should-not (mu4e-extras-msg-account '(:maildir "/epochs/Inbox")))
+  (should-not (mu4e-extras-msg-account '(:maildir "/forethoughts/Inbox")))
   (should-not (mu4e-extras-msg-account nil)))
 
 (ert-deftest mu4e-extras-test-account-for-address ()
   "The sending account is resolved from its email address."
   (skip-unless mu4e-extras-test--loadable)
   (mu4e-extras-test--with-addresses
-   (should (equal "epoch" (plist-get (mu4e-extras-account-for-address "me@epoch.test") :name)))
    (should (equal "forethought"
                   (plist-get (mu4e-extras-account-for-address "Pablo@Forethought.org") :name)))
    (should-not (mu4e-extras-account-for-address "me@gmail.test"))
    (should-not (mu4e-extras-account-for-address nil))))
 
+(ert-deftest mu4e-extras-test-account-for-address-from-environment ()
+  "An account's `:address-env' names the variable holding its address."
+  (skip-unless mu4e-extras-test--loadable)
+  (let ((mu4e-extras-gmail-api-accounts
+         '((:name "work" :address-env "MU4E_EXTRAS_TEST_EMAIL" :maildir "/work/")))
+        (process-environment (cons "MU4E_EXTRAS_TEST_EMAIL=me@work.test"
+                                   process-environment)))
+    (should (equal "work" (plist-get (mu4e-extras-account-for-address "me@work.test")
+                                     :name)))
+    (should-not (mu4e-extras-account-for-address "me@gmail.test"))))
+
 (ert-deftest mu4e-extras-test-refile-and-trash-folders-per-account ()
   "Refile and trash folders live in the owning account's maildir."
   (skip-unless mu4e-extras-test--loadable)
-  (should (equal "/epoch/Refiled" (mu4e-extras-refile-folder '(:maildir "/epoch/Inbox"))))
-  (should (equal "/epoch/Trash" (mu4e-extras-trash-folder '(:maildir "/epoch/Inbox"))))
   (should (equal "/forethought/Refiled"
                  (mu4e-extras-refile-folder '(:maildir "/forethought/Inbox"))))
   (should (equal "/forethought/Trash"
@@ -396,7 +392,6 @@
   "Each account opens Gmail in its own Chrome profile."
   (skip-unless mu4e-extras-test--loadable)
   (let ((mu4e-extras-chrome-profile-personal "Default"))
-    (should (equal "Profile 2" (mu4e-extras-chrome-profile-for-msg '(:maildir "/epoch/Inbox"))))
     (should (equal "Profile 10"
                    (mu4e-extras-chrome-profile-for-msg '(:maildir "/forethought/Inbox"))))
     (should (equal "Default" (mu4e-extras-chrome-profile-for-msg '(:maildir "/Inbox"))))
@@ -424,8 +419,6 @@
 (ert-deftest mu4e-extras-test-account-state-db-paths ()
   "Each Gmail API account has its own state database."
   (skip-unless mu4e-extras-test--loadable)
-  (should (equal "~/.local/share/gmail-maildir-sync/state.db"
-                 (plist-get (mu4e-extras-msg-account '(:maildir "/epoch/Inbox")) :state-db)))
   (should (equal "~/.local/share/gmail-maildir-sync/forethought/state.db"
                  (plist-get (mu4e-extras-msg-account '(:maildir "/forethought/Inbox"))
                             :state-db))))
@@ -436,7 +429,6 @@
   (let (retagged)
     (cl-letf (((symbol-function 'mu4e-action-retag-message)
                (lambda (msg _tags) (push (plist-get msg :maildir) retagged))))
-      (mu4e-extras-gmail-fix-flags 'refile '(:maildir "/epoch/Inbox"))
       (mu4e-extras-gmail-fix-flags 'refile '(:maildir "/forethought/Inbox"))
       (mu4e-extras-gmail-fix-flags 'refile '(:maildir "/Inbox")))
     (should (equal '("/Inbox") retagged))))
@@ -447,7 +439,6 @@
   "The \"All inboxes\" bookmark covers every inbox and is not duplicated."
   (skip-unless mu4e-extras-test--loadable)
   (let ((mu4e-extras-inbox-folder "/Inbox")
-        (mu4e-extras-epoch-inbox-folder "/epoch/Inbox")
         (mu4e-extras-forethought-inbox-folder "/forethought/Inbox")
         (mu4e-bookmarks '((:name "Unread messages" :query "flag:unread" :key ?u))))
     (mu4e-extras-set-bookmarks)
@@ -458,7 +449,7 @@
                              (equal (plist-get bookmark :name) "All inboxes"))
                            mu4e-bookmarks)))
       (should (= 1 (length all)))
-      (should (equal "maildir:/Inbox OR maildir:/epoch/Inbox OR maildir:/forethought/Inbox"
+      (should (equal "maildir:/Inbox OR maildir:/forethought/Inbox"
                      (plist-get (car all) :query)))
       (should (= 2 (length mu4e-bookmarks))))))
 
@@ -487,11 +478,10 @@
   (skip-unless mu4e-extras-test--loadable)
   (mu4e-extras-test--with-contexts t
     (should (equal '("1 Personal HTML" "2 Personal plain text"
-                     "3 Epoch HTML" "4 Epoch plain text"
-                     "5 Forethought HTML" "6 Forethought plain text"
-                     "7 Tlon HTML" "8 Tlon plain text")
+                     "3 Forethought HTML" "4 Forethought plain text"
+                     "5 Tlon HTML" "6 Tlon plain text")
                    (mapcar #'mu4e-context-name mu4e-contexts)))
-    (let ((vars (mu4e-context-vars (nth 5 mu4e-contexts))))
+    (let ((vars (mu4e-context-vars (nth 3 mu4e-contexts))))
       (should (equal "pablo@forethought.org" (alist-get 'user-mail-address vars)))
       (should (equal "/forethought/Sent" (alist-get 'mu4e-sent-folder vars)))
       (should (equal "/forethought/Drafts" (alist-get 'mu4e-drafts-folder vars)))
@@ -499,28 +489,22 @@
                   (alist-get 'message-send-mail-function vars)))
       (should (equal "forethought-plain" (alist-get 'org-msg-signature vars))))
     (let ((vars (mu4e-context-vars (nth 2 mu4e-contexts))))
-      (should (equal "me@epoch.test" (alist-get 'user-mail-address vars)))
-      (should (equal "/epoch/Sent" (alist-get 'mu4e-sent-folder vars)))
-      (should (equal "epoch-html" (alist-get 'org-msg-signature vars))))))
+      (should (equal "forethought-html" (alist-get 'org-msg-signature vars))))))
 
 (ert-deftest mu4e-extras-test-contexts-maildir-ownership-wins ()
   "The owning maildir decides the context of Gmail API account messages."
   (skip-unless mu4e-extras-test--loadable)
   (mu4e-extras-test--with-contexts t
-    (should (equal "5 Forethought HTML"
+    (should (equal "3 Forethought HTML"
                    (mu4e-extras-test--context-name-for
                     (mu4e-extras-test--msg "/forethought/Inbox"
-                                           "me@epoch.test" "pablo@forethought.org"))))
-    (should (equal "5 Forethought HTML"
+                                           "me@tlon.test" "pablo@forethought.org"))))
+    (should (equal "3 Forethought HTML"
                    (mu4e-extras-test--context-name-for
                     (mu4e-extras-test--msg "/forethought/Inbox" "me@gmail.test"))))
-    (should (equal "5 Forethought HTML"
+    (should (equal "3 Forethought HTML"
                    (mu4e-extras-test--context-name-for
-                    (mu4e-extras-test--msg "/forethought/Sent" "someone@else.test"))))
-    (should (equal "3 Epoch HTML"
-                   (mu4e-extras-test--context-name-for
-                    (mu4e-extras-test--msg "/epoch/Inbox"
-                                           "pablo@forethought.org" "me@gmail.test"))))))
+                    (mu4e-extras-test--msg "/forethought/Sent" "someone@else.test"))))))
 
 (ert-deftest mu4e-extras-test-contexts-recipient-rules-for-mbsync-mail ()
   "Recipient headers still decide the context of non-API mail."
@@ -529,13 +513,10 @@
     (should (equal "2 Personal plain text"
                    (mu4e-extras-test--context-name-for
                     (mu4e-extras-test--msg "/Inbox" "me@gmail.test"))))
-    (should (equal "4 Epoch plain text"
-                   (mu4e-extras-test--context-name-for
-                    (mu4e-extras-test--msg "/Inbox" "me@epoch.test"))))
-    (should (equal "6 Forethought plain text"
+    (should (equal "4 Forethought plain text"
                    (mu4e-extras-test--context-name-for
                     (mu4e-extras-test--msg "/Inbox" "pablo@forethought.org"))))
-    (should (equal "8 Tlon plain text"
+    (should (equal "6 Tlon plain text"
                    (mu4e-extras-test--context-name-for
                     (mu4e-extras-test--msg "/Inbox" "me@tlon.test"))))
     (should-not (mu4e-extras-test--context-name-for
@@ -564,8 +545,6 @@
   (mu4e-extras-test--with-addresses
    (should (equal '("--account" "forethought" "send")
                   (last (mu4e-extras-test--send-args "pablo@forethought.org") 3)))
-   (should (equal '("--account" "epoch" "send")
-                  (last (mu4e-extras-test--send-args "me@epoch.test") 3)))
    (should-error (mu4e-extras-test--send-args "me@gmail.test"))))
 
 (ert-deftest mu4e-extras-test-reaction-send-uses-message-account ()
@@ -589,10 +568,13 @@
               #'mu4e-extras-test--contact-matches))
      (should (equal "pablo@forethought.org"
                     (mu4e-extras-reaction-from-address
-                     (mu4e-extras-test--msg "/forethought/Inbox" "me@epoch.test"))))
-     (should (equal "me@epoch.test"
+                     (mu4e-extras-test--msg "/forethought/Inbox" "me@tlon.test"))))
+     (should (equal "pablo@forethought.org"
                     (mu4e-extras-reaction-from-address
-                     (mu4e-extras-test--msg "/Inbox" "me@epoch.test"))))
+                     (mu4e-extras-test--msg "/Inbox" "pablo@forethought.org"))))
+     (should (equal "me@tlon.test"
+                    (mu4e-extras-reaction-from-address
+                     (mu4e-extras-test--msg "/Inbox" "me@tlon.test"))))
      (should (equal "me@gmail.test"
                     (mu4e-extras-reaction-from-address
                      (mu4e-extras-test--msg "/Inbox" "someone@else.test")))))))
@@ -604,7 +586,6 @@
   (skip-unless mu4e-extras-test--loadable)
   (let ((command (mu4e-extras-all-mail-command)))
     (should (string-match-p "mbsync gmail-all & " command))
-    (should (string-match-p "gmail-maildir-sync --account epoch pull --include-all & " command))
     (should (string-match-p "gmail-maildir-sync --account forethought pull --include-all & "
                             command))
     (should (string-search "for pid in $pids; do wait $pid || status=$?; done; exit $status"

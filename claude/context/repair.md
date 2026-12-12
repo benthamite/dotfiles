@@ -1,6 +1,6 @@
 # Repairing Pablo's automations
 
-Alerts for a failure follow `alerting.md`, when a job runs `scheduling.md`, where an always-on service runs `hosting.md`. This note covers what happens after a job fails.
+Alerts for a failure follow `alerting.md`, when a job runs `scheduling.md`, where a job runs `hosting.md`. This note covers what happens after a job fails.
 
 Principle (Pablo, 2026-12-05): a failed automation is first handled by a watchdog that tries to diagnose and fix it without Pablo, and every scheduled or always-on job is either covered by one or carries a written, dated opt-out. Pablo is never the relay who pastes a failure email into an agent session. Until 5 Dec 2026 he was: the personal watchdog handled 5 of 49 launchd jobs, because a job was covered only if someone listed it by hand and nothing required that.
 
@@ -29,7 +29,7 @@ By where the job runs, never a new one per project:
 
 ## Where a new job runs
 
-Decide before writing it, and record the answer where the job is registered. A job stays on the Mac only if one of these holds; otherwise it is a GitHub workflow:
+Decide before writing it, and record the answer where the job is registered. `hosting.md` decides it: an organization's service runs on that organization's server, and a job that needs Pablo's personal credentials stays on the Mac. Any other job stays on the Mac only if one of these holds; otherwise it is a GitHub workflow:
 
 1. the Mac, its apps or what Pablo does on it is the subject (Emacs server, Time Machine, screenshots);
 2. its data exists only on the Mac;
@@ -55,7 +55,7 @@ Not built: a session cannot itself rerun the failing step with the job's credent
 
 ## Adding or changing a job
 
-1. Decide where it runs (above), then `hosting.md` if it is always-on.
+1. Decide where it runs (`hosting.md`, and the Mac reasons above).
 2. Register it: a launchd job only through `~/repos/launchd/bin/launchd-install.py`.
 3. Give it its alert route (`alerting.md`) and, if it must run on time, a second trigger (`scheduling.md`).
 4. Confirm its watchdog covers it, or record the opt-out.

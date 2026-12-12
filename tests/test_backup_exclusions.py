@@ -1,4 +1,4 @@
-"""Contracts of the Backblaze exclusion installer, on temporary files."""
+"""Contracts of the backup exclusion script, on temporary files."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ DOTFILES = Path(__file__).resolve().parents[1]
 
 def load_script():
     loader = importlib.machinery.SourceFileLoader(
-        "isolated_backblaze_exclusions", str(DOTFILES / "bin/backblaze-exclusions"))
+        "isolated_backup_exclusions", str(DOTFILES / "bin/backup-exclusions"))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
     sys.modules[loader.name] = module
@@ -113,6 +113,48 @@ class InstallTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             script.apply(self.block)
         self.assertEqual(self.installed.read_text(), "<bzexclusions>")
+
+
+class TimeMachineTest(unittest.TestCase):
+    RULES = "folder ~/.pyenv\nanywhere /node_modules/\nanywhere /build/ except /my drive/\n"
+
+    def tree(self, tmp):
+        home = Path(tmp)
+        for path in (".pyenv/versions", "repos/a/node_modules/x/node_modules", "repos/a/src",
+                     "repos/b/Build", "My Drive/site/build", "done/node_modules"):
+            (home / path).mkdir(parents=True)
+        (home / "link").symlink_to(home / "repos/a/node_modules")
+        return home
+
+    def test_finds_named_folders_without_descending_into_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = self.tree(tmp)
+            found = script.unmarked_folders(self.RULES, home, marked=lambda path: path.name == "done")
+            self.assertEqual(sorted(str(path.relative_to(home)) for path in found),
+                             [".pyenv", "repos/a/node_modules", "repos/b/Build"])
+
+    def test_a_marked_folder_is_not_marked_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = self.tree(tmp)
+            self.assertEqual(script.unmarked_folders(self.RULES, home, marked=lambda path: True), [])
+
+    def test_marks_through_tmutil_in_batches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = self.tree(tmp)
+            run = mock.Mock()
+            with mock.patch.object(script, "TM_BATCH", 2), \
+                    mock.patch.object(script, "has_time_machine_mark", return_value=False):
+                self.assertEqual(script.mark_for_time_machine(self.RULES, home, run=run), 0)
+            self.assertEqual([len(call.args[0]) - 2 for call in run.call_args_list], [2, 2])
+            self.assertEqual(run.call_args_list[0].args[0][:2], ["/usr/bin/tmutil", "addexclusion"])
+
+    def test_a_fragment_of_several_folders_is_refused(self):
+        with self.assertRaises(ValueError):
+            script.time_machine_targets("anywhere /a/b/\n", Path("/Users/someone"))
+
+    def test_the_shipped_list_names_only_single_folders(self):
+        folders, names = script.time_machine_targets(script.RULES_FILE.read_text(), Path("/Users/someone"))
+        self.assertTrue(folders and names)
 
 
 if __name__ == "__main__":

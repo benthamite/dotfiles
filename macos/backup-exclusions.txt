@@ -1,8 +1,11 @@
-# What Backblaze must not back up, approved by Pablo on 2026-12-12.
+# What Backblaze and Time Machine must not back up, approved by Pablo on
+# 2026-12-12 (Backblaze, then Time Machine the same day).
 # Principle: back up what cannot be regenerated; leave out caches,
 # dependencies, build output and bulk working data that can be rebuilt.
-# `bin/backblaze-exclusions apply` installs these rules and `check` compares
-# them with what is installed (a Backblaze reinstall resets its rules).
+# `bin/backup-exclusions apply` installs these rules in Backblaze and `check`
+# compares them with what is installed (a Backblaze reinstall resets its
+# rules). `bin/backup-exclusions time-machine` marks the matching folders
+# under the home folder for Time Machine, which has no pattern rules.
 #
 # folder PATH             everything under PATH (~ is the home folder)
 # anywhere FRAGMENT       any file under /Users whose path contains FRAGMENT

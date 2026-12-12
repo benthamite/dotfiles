@@ -1,37 +1,50 @@
 #!/usr/bin/env python3
-"""Install and check the files Backblaze must not back up.
+"""Keep what can be regenerated out of Backblaze and Time Machine.
 
-The approved list is `macos/backblaze-exclusions.txt`. Backblaze reads its
+The approved list is `macos/backup-exclusions.txt`. Backblaze reads its
 exclusions from `bzexcluderules_editable.xml`, a file it documents as
 editable and resets on a reinstall. `apply` writes the list there as one
 marked block of rules, leaving Backblaze's own rules alone. `check` exits 1
 and says why when the installed block is missing or differs from the list,
 so a reset cannot go unnoticed. `render` prints the block.
+
+Time Machine has no pattern rules: it skips a folder that carries its
+exclusion mark. `time-machine` walks the home folder and marks every folder
+the list names that is not marked yet, so it must run again as new ones
+appear (the nightly backup job runs it before each backup).
 """
 
 from __future__ import annotations
 
 import argparse
+import ctypes
+import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import time
 from xml.sax.saxutils import quoteattr
 
 DOTFILES = Path(__file__).resolve().parents[1]
-RULES_FILE = DOTFILES / "macos/backblaze-exclusions.txt"
+RULES_FILE = DOTFILES / "macos/backup-exclusions.txt"
 INSTALLED_FILE = Path("/Library/Backblaze.bzpkg/bzdata/bzexcluderules_editable.xml")
 BACKUP_DIR = Path.home() / ".local/state/backblaze-exclusions"
+# The markers keep the script's first name: the installed block is found by them.
 BEGIN = "<!-- BEGIN dotfiles backblaze-exclusions (bin/backblaze-exclusions apply) -->"
 END = "<!-- END dotfiles backblaze-exclusions -->"
 CLOSING_TAG = "</bzexclusions>"
 ANY_HOME = "users/"
+TM_MARK = b"com.apple.metadata:com_apple_backup_excludeItem"
+TM_BATCH = 200
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("action", choices=["apply", "check", "render"])
+    parser.add_argument("action", choices=["apply", "check", "render", "time-machine"])
     action = parser.parse_args().action
+    if action == "time-machine":
+        return mark_for_time_machine(RULES_FILE.read_text(), Path.home())
     block = render(RULES_FILE.read_text(), Path.home())
     if action == "render":
         print(block)
@@ -99,7 +112,7 @@ def installed_block(text: str) -> str | None:
 
 def difference(block: str, installed: str | None) -> str | None:
     """Say how INSTALLED differs from BLOCK, or return None if it does not."""
-    fix = f"Run {DOTFILES}/bin/backblaze-exclusions apply."
+    fix = f"Run {DOTFILES}/bin/backup-exclusions apply."
     if installed is None:
         return f"Backblaze's rules file {INSTALLED_FILE} is missing. {fix}"
     current = installed_block(installed)
@@ -145,6 +158,77 @@ def apply(block: str) -> int:
         return 1
     print(f"Installed {block.count('<excludefname_rule')} rules; "
           f"the previous file is {backup}.")
+    return 0
+
+
+def time_machine_targets(rules: str, home: Path) -> tuple[list[Path], dict[str, str]]:
+    """Return the folders RULES names, and each folder name with its exception.
+
+    The names map to the lower-case path fragment that exempts a match, or "".
+    """
+    folders, names = [], {}
+    for number, raw in enumerate(rules.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        rule(line, home, number)
+        kind, _, rest = line.partition(" ")
+        if kind == "folder":
+            folders.append(home / rest.strip()[2:].strip("/"))
+            continue
+        fragment, _, unless = rest.partition(" except ")
+        name = fragment.strip().strip("/").lower()
+        if "/" in name:
+            raise ValueError(f"line {number}: Time Machine needs a single folder name, not {fragment}")
+        names[name] = unless.strip().lower()
+    return folders, names
+
+
+def unmarked_folders(rules: str, home: Path, marked=None) -> list[Path]:
+    """Return the folders under HOME that RULES excludes and that lack the mark.
+
+    The walk stays on HOME's volume, follows no links, and does not descend
+    into a folder that is excluded already or is about to be.
+    """
+    marked = marked or has_time_machine_mark
+    folders, names = time_machine_targets(rules, home)
+    found = [folder for folder in folders if folder.is_dir() and not marked(folder)]
+    # Time Machine never backs up the Trash.
+    skip = {str(folder) for folder in folders} | {str(home / ".Trash")}
+    device = home.stat().st_dev
+    for top, dirs, _files in os.walk(home):
+        keep = []
+        for name in dirs:
+            path = os.path.join(top, name)
+            if path in skip or os.path.islink(path) or marked(Path(path)):
+                continue
+            try:
+                if os.stat(path).st_dev != device:
+                    continue
+            except OSError:
+                continue
+            unless = names.get(name.lower())
+            if unless is not None and not (unless and unless in f"{path}/".lower()):
+                found.append(Path(path))
+                continue
+            keep.append(name)
+        dirs[:] = keep
+    return found
+
+
+def has_time_machine_mark(path: Path) -> bool:
+    """Whether PATH carries Time Machine's exclusion mark."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    return libc.getxattr(os.fsencode(path), TM_MARK, None, 0, 0, 1) >= 0
+
+
+def mark_for_time_machine(rules: str, home: Path, run=subprocess.run) -> int:
+    """Mark every folder RULES excludes so that Time Machine skips it."""
+    found = unmarked_folders(rules, home)
+    for start in range(0, len(found), TM_BATCH):
+        batch = [str(path) for path in found[start:start + TM_BATCH]]
+        run(["/usr/bin/tmutil", "addexclusion", *batch], check=True, timeout=600)
+    print(f"Marked {len(found)} folders for Time Machine to skip.")
     return 0
 
 

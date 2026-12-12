@@ -235,7 +235,7 @@ the "Already tried" list in place.
   without a stall.
 - Backblaze exclusions settled in one list (Pablo, 12 Dec): the survey of
   Backblaze's own file list found 9.8 M files; the approved rules
-  (=macos/backblaze-exclusions.txt=, installed by =bin/backblaze-exclusions
+  (=macos/backup-exclusions.txt=, installed by =bin/backup-exclusions
   apply=, dotfiles =912e2203a=) leave out 7.1 M of them (844 of 5,477 GB):
   Python and JavaScript dependencies, caches, build output, reinstallable
   programs, and six bulk folders he chose to drop (=~/Trajectory/reasoning-tasks=,

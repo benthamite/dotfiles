@@ -58,7 +58,7 @@ class InheritedSandboxTest(unittest.TestCase):
                         OP_SERVICE_ACCOUNT_TOKEN="test-fixture-token")
 
     def run_wrapper(self, outer=None):
-        command = [str(ROOT / "bin/op-automations"), "--version"]
+        command = [str(ROOT / "bin/op-automations"), "@epoch", "--version"]
         if outer:
             command = ["/usr/bin/sandbox-exec", "-p", outer, *command]
         return subprocess.run(command, env=self.env, capture_output=True,

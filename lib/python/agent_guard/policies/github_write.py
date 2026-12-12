@@ -35,7 +35,7 @@ import shlex
 import subprocess
 import tempfile
 
-from .. import classifiers, codex_payload, ere, repo
+from .. import classifiers, codex_payload, ere, inert_python, repo
 from ..codex_payload import bash_pwd, command_substitution, jq_raw, jq_text
 from ..core import CLAUDE, CODEX, CODEX_SHELL_TOOLS, DOTFILES, Call, HookFailure, Result
 from ..inert_text import mask_inert_text
@@ -1219,6 +1219,11 @@ def decide(call: Call) -> Result:
     command = call.shell_command()
     if not command:
         return Result.allow()
+    # A Python heredoc that provably runs nothing (inert_python) cannot write
+    # to GitHub, whatever its strings say (`'cd X && git push | tail'` in a
+    # list of commands to print). Only its body is dropped: the rest of the
+    # command is judged as before.
+    command = inert_python.blank_inert_program(command)
     try:
         return _Guard(call, tool, command).run()
     except _Exit as done:

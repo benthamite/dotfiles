@@ -31,10 +31,10 @@ op_read() {
   op-automations cache read "$1" 2>/dev/null || true
 }
 
-# The account is the value of `--account` (default epoch); it selects the
+# The account is the value of `--account`, which is required; it selects the
 # address and refresh token.  Each account has its own override variable, so an
 # ambient Epoch token can never be used under another account's selection.
-account=epoch
+account=
 prev=
 for arg in "$@"; do
   case "$arg" in
@@ -62,6 +62,10 @@ case "$account" in
     GOOGLE_WORKSPACE_CLIENT_SECRET="${GOOGLE_WORKSPACE_CLIENT_SECRET:-$(personal_automation google-workspace-client-secret)}"
     GMAIL_SYNC_EMAIL=pablo@forethought.org
     GOOGLE_WORKSPACE_REFRESH_TOKEN="${GOOGLE_WORKSPACE_REFRESH_TOKEN_FORETHOUGHT:-$(forethought_automation google-workspace-refresh-token-forethought)}"
+    ;;
+  '')
+    printf '%s\n' "gmail-maildir-sync: --account is required" >&2
+    exit 2
     ;;
   *)
     printf 'gmail-maildir-sync: unknown account %s\n' "$account" >&2

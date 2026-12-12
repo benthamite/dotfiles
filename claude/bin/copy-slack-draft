@@ -442,7 +442,7 @@ def send_staged(path: Path, socket: str) -> str:
 
 
 def prefill_channel_message(channel: str, path: Path | None, socket: str,
-                            previous: str | None = None, workspace: str = "epoch") -> str:
+                            previous: str | None, workspace: str) -> str:
     """Open the exact loaded room of WORKSPACE; stage PATH unless this is open-only."""
     expr = f"""
 (progn
@@ -696,8 +696,8 @@ def main() -> int:
         ),
     )
     parser.add_argument(
-        "--workspace", default="epoch",
-        help="slack.py workspace key for --channel (default: epoch); "
+        "--workspace",
+        help="slack.py workspace key, required with --channel; "
              "a --permalink's domain selects its workspace",
     )
     parser.add_argument(
@@ -740,6 +740,8 @@ def main() -> int:
                 raise ValueError("Specify exactly one target")
             if args.channel and not re.fullmatch(r"[CGD][A-Z0-9]{8,}", args.channel):
                 raise ValueError("Invalid channel ID")
+            if args.channel and not args.workspace:
+                raise ValueError("--channel needs --workspace")
             result["stage"] = "clear"
             result["clear"] = clear_staged(args)
             result.update(status="ok", stage="complete")
@@ -769,6 +771,8 @@ def main() -> int:
             permalink_info(args.permalink)
         if args.channel and not re.fullmatch(r"[CGD][A-Z0-9]{8,}", args.channel):
             raise ValueError("Invalid channel ID")
+        if args.channel and not args.workspace:
+            raise ValueError("--channel needs --workspace")
         socket = validate_socket(args.socket) if args.socket else default_socket()
         if socket is None:
             raise ValueError("No running Emacs server socket found; supply --socket")

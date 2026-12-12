@@ -6,7 +6,7 @@ server. Auth is shared with sheets.py via _gworkspace_auth.py and uses the
 GOOGLE_WORKSPACE_* env vars; see that module for the per-account env-var
 mapping.
 
-Pass --account {epoch,personal,baish,email-triage} on any subcommand. Default is `epoch`.
+Pass --account {epoch,personal,baish,email-triage} on any subcommand. Default is `personal`, as in gdoc.
 
 Usage:
   gmail.py [--account epoch|personal|baish|email-triage] query <gmail-search-query> [--max=N]
@@ -384,7 +384,7 @@ def _account_parser(default):
     parser.add_argument(
         "--account",
         choices=ACCOUNTS,
-        help="Which Google Workspace account to authenticate as (default: epoch).",
+        help="Which Google Workspace account to authenticate as (default: personal).",
         **kwargs,
     )
     return parser
@@ -393,7 +393,7 @@ def _account_parser(default):
 def build_parser():
     # The root parser owns the default. Subparsers accept --account too, but must
     # not overwrite a value supplied before the subcommand.
-    root_account = _account_parser("epoch")
+    root_account = _account_parser("personal")
     sub_account = _account_parser(argparse.SUPPRESS)
 
     p = argparse.ArgumentParser(description="Gmail API wrapper", parents=[root_account])

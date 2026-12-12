@@ -498,7 +498,7 @@ class CopySlackDraftTest(unittest.TestCase):
             path.write_text("DRAFT")
             captured = []
             with mock.patch.object(self.mod, "run_emacs_eval", side_effect=lambda e, s: captured.append(e) or "draft-composer-staged"):
-                self.mod.prefill_channel_message("C12345678", None if open_only else path, "/tmp/socket", previous)
+                self.mod.prefill_channel_message("C12345678", None if open_only else path, "/tmp/socket", previous, "baish")
             display_snippet = '(erase-buffer) (insert "NEW USER INPUT")' if display_change else ""
             corrupt_snippet = ""
             if corrupt:
@@ -508,7 +508,7 @@ class CopySlackDraftTest(unittest.TestCase):
             return self.batch(f'''(progn (require 'cl-lib) (require 'json)
               (defvar slack-debug nil)
               (defun slack-team-find-by-domain (domain)
-                (unless (equal domain "epochai") (error "Wrong workspace")) 'team)
+                (unless (equal domain "baish") (error "Wrong workspace")) 'team)
               (defun slack-room-find (&rest _) 'room)
               (defun slack-team-connectedp (_) t)
               (defun slack-create-message-buffer (_ cursor _)
@@ -644,7 +644,7 @@ class CopySlackDraftTest(unittest.TestCase):
             path.write_text("draft")
             path.chmod(0o600)
             timeout = subprocess.TimeoutExpired(["emacsclient"], 65)
-            with mock.patch.object(sys, "argv", ["copy", "--socket", "/tmp/socket", "--file", str(path), "--channel", "C12345678"]), mock.patch.object(self.mod, "validate_socket", return_value="/tmp/socket"), mock.patch.object(self.mod.subprocess, "run", side_effect=timeout), mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+            with mock.patch.object(sys, "argv", ["copy", "--socket", "/tmp/socket", "--file", str(path), "--workspace", "baish", "--channel", "C12345678"]), mock.patch.object(self.mod, "validate_socket", return_value="/tmp/socket"), mock.patch.object(self.mod.subprocess, "run", side_effect=timeout), mock.patch("sys.stdout", new_callable=io.StringIO) as output:
                 self.assertEqual(self.mod.main(), 1)
         result = json.loads(output.getvalue())
         self.assertEqual((result["status"], result["stage"]), ("uncertain", "composer"))
@@ -656,7 +656,7 @@ class CopySlackDraftTest(unittest.TestCase):
             path.write_text("draft")
             path.chmod(0o600)
             refusal = self.mod.Refused("Slack message input in x already contains unsent text")
-            with mock.patch.object(sys, "argv", ["copy", "--socket", "/tmp/socket", "--file", str(path), "--channel", "C12345678"]), mock.patch.object(self.mod, "validate_socket", return_value="/tmp/socket"), mock.patch.object(self.mod, "prefill_channel_message", side_effect=refusal), mock.patch.object(self.mod, "copy_to_kill_ring") as ring, mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+            with mock.patch.object(sys, "argv", ["copy", "--socket", "/tmp/socket", "--file", str(path), "--workspace", "baish", "--channel", "C12345678"]), mock.patch.object(self.mod, "validate_socket", return_value="/tmp/socket"), mock.patch.object(self.mod, "prefill_channel_message", side_effect=refusal), mock.patch.object(self.mod, "copy_to_kill_ring") as ring, mock.patch("sys.stdout", new_callable=io.StringIO) as output:
                 self.assertEqual(self.mod.main(), 1)
                 ring.assert_not_called()
         result = json.loads(output.getvalue())
@@ -733,18 +733,18 @@ class CopySlackDraftTest(unittest.TestCase):
                 client.assert_not_called()
 
     def test_open_only_main_never_reads_file_or_stages_ring(self):
-        with mock.patch.object(sys, "argv", ["copy", "--socket", "/tmp/socket", "--channel", "C12345678", "--open-only"]), mock.patch.object(self.mod, "validate_socket", return_value="/tmp/socket"), mock.patch.object(self.mod, "draft_snapshot") as snapshot, mock.patch.object(self.mod, "copy_to_kill_ring") as ring, mock.patch.object(self.mod, "prefill_channel_message", return_value="draft-opened") as stage, mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+        with mock.patch.object(sys, "argv", ["copy", "--socket", "/tmp/socket", "--workspace", "baish", "--channel", "C12345678", "--open-only"]), mock.patch.object(self.mod, "validate_socket", return_value="/tmp/socket"), mock.patch.object(self.mod, "draft_snapshot") as snapshot, mock.patch.object(self.mod, "copy_to_kill_ring") as ring, mock.patch.object(self.mod, "prefill_channel_message", return_value="draft-opened") as stage, mock.patch("sys.stdout", new_callable=io.StringIO) as output:
             self.assertEqual(self.mod.main(), 0)
             snapshot.assert_not_called()
             ring.assert_not_called()
-            stage.assert_called_once_with("C12345678", None, "/tmp/socket", None, "epoch")
+            stage.assert_called_once_with("C12345678", None, "/tmp/socket", None, "baish")
             self.assertFalse(json.loads(output.getvalue())["composer"])
 
     def test_composer_success_ring_failure_is_partial(self):
         from contextlib import nullcontext
         snapshot = tempfile.NamedTemporaryFile()
         self.addCleanup(snapshot.close)
-        with mock.patch.object(sys, "argv", ["copy", "--socket", "/tmp/socket", "--channel", "C12345678", "--file", "/synthetic"]), mock.patch.object(self.mod, "validate_socket", return_value="/tmp/socket"), mock.patch.object(self.mod, "draft_snapshot", return_value=nullcontext(pathlib.Path(snapshot.name))), mock.patch.object(self.mod, "prefill_channel_message", return_value="draft-composer-staged"), mock.patch.object(self.mod, "copy_to_kill_ring", side_effect=self.mod.UncertainResult()), mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+        with mock.patch.object(sys, "argv", ["copy", "--socket", "/tmp/socket", "--workspace", "baish", "--channel", "C12345678", "--file", "/synthetic"]), mock.patch.object(self.mod, "validate_socket", return_value="/tmp/socket"), mock.patch.object(self.mod, "draft_snapshot", return_value=nullcontext(pathlib.Path(snapshot.name))), mock.patch.object(self.mod, "prefill_channel_message", return_value="draft-composer-staged"), mock.patch.object(self.mod, "copy_to_kill_ring", side_effect=self.mod.UncertainResult()), mock.patch("sys.stdout", new_callable=io.StringIO) as output:
             self.assertEqual(self.mod.main(), 1)
             result = json.loads(output.getvalue())
             self.assertTrue(result["composer"])
@@ -771,11 +771,11 @@ class CopySlackDraftTest(unittest.TestCase):
         stdin.buffer = io.BytesIO(b"draft\n")
         seen = []
 
-        def fake_stage(channel, snapshot, socket, previous, workspace="epoch"):
+        def fake_stage(channel, snapshot, socket, previous, workspace="baish"):
             seen.append((channel, snapshot.read_bytes(), socket))
             return "draft-composer-staged"
 
-        with mock.patch.object(sys, "argv", ["copy", "--stdin", "--channel", "C12345678"]), mock.patch.object(sys, "stdin", stdin), mock.patch.object(self.mod, "default_socket", return_value="/tmp/default-socket"), mock.patch.object(self.mod, "validate_socket") as validate, mock.patch.object(self.mod, "prefill_channel_message", side_effect=fake_stage), mock.patch.object(self.mod, "copy_to_kill_ring") as ring, mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+        with mock.patch.object(sys, "argv", ["copy", "--stdin", "--workspace", "baish", "--channel", "C12345678"]), mock.patch.object(sys, "stdin", stdin), mock.patch.object(self.mod, "default_socket", return_value="/tmp/default-socket"), mock.patch.object(self.mod, "validate_socket") as validate, mock.patch.object(self.mod, "prefill_channel_message", side_effect=fake_stage), mock.patch.object(self.mod, "copy_to_kill_ring") as ring, mock.patch("sys.stdout", new_callable=io.StringIO) as output:
             self.assertEqual(self.mod.main(), 0)
             validate.assert_not_called()
             self.assertEqual(seen, [("C12345678", b"draft", "/tmp/default-socket")])
@@ -785,8 +785,18 @@ class CopySlackDraftTest(unittest.TestCase):
     def test_main_without_server_or_with_both_sources_fails_before_client(self):
         stdin = mock.Mock()
         stdin.buffer = io.BytesIO(b"draft")
-        for argv in (["copy", "--stdin", "--channel", "C12345678"], ["copy", "--stdin", "--file", "/x", "--channel", "C12345678"]):
+        for argv in (["copy", "--stdin", "--workspace", "baish", "--channel", "C12345678"], ["copy", "--stdin", "--file", "/x", "--workspace", "baish", "--channel", "C12345678"]):
             with self.subTest(argv=argv), mock.patch.object(sys, "argv", argv), mock.patch.object(sys, "stdin", stdin), mock.patch.object(self.mod, "default_socket", return_value=None), mock.patch.object(self.mod, "run_emacs_eval") as client, mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+                self.assertEqual(self.mod.main(), 1)
+                client.assert_not_called()
+                self.assertEqual(json.loads(output.getvalue())["stage"], "validation")
+
+    def test_channel_without_workspace_fails_before_client(self):
+        """There is no default workspace: a bare --channel is refused."""
+        stdin = mock.Mock()
+        stdin.buffer = io.BytesIO(b"draft")
+        for argv in (["copy", "--stdin", "--channel", "C12345678"], ["copy", "--clear", "--channel", "C12345678"]):
+            with self.subTest(argv=argv), mock.patch.object(sys, "argv", argv), mock.patch.object(sys, "stdin", stdin), mock.patch.object(self.mod, "default_socket", return_value="/tmp/s"), mock.patch.object(self.mod, "run_emacs_eval") as client, mock.patch("sys.stdout", new_callable=io.StringIO) as output:
                 self.assertEqual(self.mod.main(), 1)
                 client.assert_not_called()
                 self.assertEqual(json.loads(output.getvalue())["stage"], "validation")
@@ -878,7 +888,7 @@ class CopySlackDraftTest(unittest.TestCase):
         self.assertIsNone(self.mod.read_staged_hash(key))
 
     def test_clear_refuses_draft_arguments(self):
-        code, result, client = self.run_clear_main(["--stdin", "--channel", "C12345678"])
+        code, result, client = self.run_clear_main(["--stdin", "--workspace", "baish", "--channel", "C12345678"])
         self.assertEqual((code, result["status"]), (1, "failed"))
         client.assert_not_called()
 
@@ -894,7 +904,7 @@ class CopySlackDraftTest(unittest.TestCase):
     def test_send_without_acknowledgement_is_uncertain(self):
         stdin = mock.Mock()
         stdin.buffer = io.BytesIO(b"draft\n")
-        with mock.patch.object(sys, "argv", ["copy", "--stdin", "--send", "--channel", "C12345678"]), mock.patch.object(sys, "stdin", stdin), mock.patch.object(self.mod, "default_socket", return_value="/tmp/s"), mock.patch.object(self.mod, "prefill_channel_message", return_value="draft-composer-staged"), mock.patch.object(self.mod, "send_staged", side_effect=self.mod.UncertainResult("x")), mock.patch.object(self.mod, "record_staged_hash"), mock.patch.object(self.mod, "read_staged_hash", return_value=None), mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+        with mock.patch.object(sys, "argv", ["copy", "--stdin", "--send", "--workspace", "baish", "--channel", "C12345678"]), mock.patch.object(sys, "stdin", stdin), mock.patch.object(self.mod, "default_socket", return_value="/tmp/s"), mock.patch.object(self.mod, "prefill_channel_message", return_value="draft-composer-staged"), mock.patch.object(self.mod, "send_staged", side_effect=self.mod.UncertainResult("x")), mock.patch.object(self.mod, "record_staged_hash"), mock.patch.object(self.mod, "read_staged_hash", return_value=None), mock.patch("sys.stdout", new_callable=io.StringIO) as output:
             self.assertEqual(self.mod.main(), 1)
             self.assertEqual(json.loads(output.getvalue())["status"], "uncertain")
 

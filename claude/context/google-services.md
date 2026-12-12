@@ -240,10 +240,9 @@ through the Google APIs via `gdoc`, never by assuming one command covers both.
 
 Pick the account with `--account epoch`, `--account personal`,
 `--account baish` or `--account email-triage` on `gmail.py`; `sheets.py` takes
-the first three. Both tools still default to `epoch` in code, from when Pablo
-worked there, so pass `--account` for any other account. The wrapper exchanges the refresh token for an access token and
+the first three. Both default to `personal`, as `gdoc` does. The wrapper exchanges the refresh token for an access token and
 caches per-account at `/tmp/gworkspace-access-token-<account>.json`.
-`bin/gmail-maildir-sync --account <epoch|forethought>` (code default `epoch`) injects
+`bin/gmail-maildir-sync --account <epoch|forethought>` (`--account` required) injects
 that account's address (`GMAIL_SYNC_EMAIL`) and refresh token before running the
 Python package used by mu4e; the package refuses (exit 4) when the credentials
 authenticate as a different address. Mail lands in `~/Mail/<account>/`. The email-triage

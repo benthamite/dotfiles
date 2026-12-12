@@ -4,7 +4,7 @@
 Replaces the sheets_* tools from the (former) google-workspace-epoch MCP
 server. Auth is shared with gmail.py via _gworkspace_auth.py.
 
-Pass --account {epoch,personal,baish} on any subcommand. Default is `epoch`.
+Pass --account {epoch,personal,baish} on any subcommand. Default is `personal`, as in gdoc.
 
 A "spreadsheet ID" is the long string in a Sheets URL:
   https://docs.google.com/spreadsheets/d/<ID>/edit
@@ -141,14 +141,14 @@ def _account_parser(default):
     parser.add_argument(
         "--account",
         choices=["epoch", "personal", "baish"],
-        help="Which Google Workspace account to authenticate as (default: epoch).",
+        help="Which Google Workspace account to authenticate as (default: personal).",
         **kwargs,
     )
     return parser
 
 
 def build_parser():
-    root_account = _account_parser("epoch")
+    root_account = _account_parser("personal")
     sub_account = _account_parser(argparse.SUPPRESS)
 
     p = argparse.ArgumentParser(description="Google Sheets API wrapper", parents=[root_account])

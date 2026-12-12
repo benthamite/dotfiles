@@ -251,7 +251,7 @@ def get_access_token(account):
     return fresh["token"]
 
 
-def api_request(method, url, body=None, headers=None, account="epoch"):
+def api_request(method, url, body=None, headers=None, *, account):
     """Make an authenticated request as `account`, return parsed JSON. Exits on HTTP error."""
     token = get_access_token(account)
     req_headers = {"Authorization": f"Bearer {token}"}

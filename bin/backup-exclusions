@@ -20,8 +20,8 @@ import argparse
 import ctypes
 import os
 from pathlib import Path
+import plistlib
 import shutil
-import subprocess
 import sys
 import time
 from xml.sax.saxutils import quoteattr
@@ -36,7 +36,9 @@ END = "<!-- END dotfiles backblaze-exclusions -->"
 CLOSING_TAG = "</bzexclusions>"
 ANY_HOME = "users/"
 TM_MARK = b"com.apple.metadata:com_apple_backup_excludeItem"
-TM_BATCH = 200
+# What `tmutil addexclusion` writes. Written directly because tmutil took over
+# ten minutes for 200 folders (2026-12-12), which the nightly run cannot afford.
+TM_VALUE = plistlib.dumps("com.apple.backupd", fmt=plistlib.FMT_BINARY)
 
 
 def main() -> int:
@@ -222,13 +224,27 @@ def has_time_machine_mark(path: Path) -> bool:
     return libc.getxattr(os.fsencode(path), TM_MARK, None, 0, 0, 1) >= 0
 
 
-def mark_for_time_machine(rules: str, home: Path, run=subprocess.run) -> int:
+def set_time_machine_mark(path: Path) -> None:
+    """Put Time Machine's exclusion mark on PATH."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.setxattr(os.fsencode(path), TM_MARK, TM_VALUE, len(TM_VALUE), 0, 1) != 0:
+        raise OSError(ctypes.get_errno(), f"cannot mark {path}")
+
+
+def mark_for_time_machine(rules: str, home: Path, mark=set_time_machine_mark) -> int:
     """Mark every folder RULES excludes so that Time Machine skips it."""
     found = unmarked_folders(rules, home)
-    for start in range(0, len(found), TM_BATCH):
-        batch = [str(path) for path in found[start:start + TM_BATCH]]
-        run(["/usr/bin/tmutil", "addexclusion", *batch], check=True, timeout=600)
-    print(f"Marked {len(found)} folders for Time Machine to skip.")
+    refused = []
+    for path in found:
+        try:
+            mark(path)
+        except PermissionError:
+            refused.append(path)
+    print(f"Marked {len(found) - len(refused)} folders for Time Machine to skip.")
+    if refused:
+        # A folder this user cannot write to; Time Machine keeps backing it up.
+        print(f"{len(refused)} read-only folders could not be marked:")
+        print("\n".join(f"  {path}" for path in refused))
     return 0
 
 

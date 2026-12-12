@@ -138,15 +138,37 @@ class TimeMachineTest(unittest.TestCase):
             home = self.tree(tmp)
             self.assertEqual(script.unmarked_folders(self.RULES, home, marked=lambda path: True), [])
 
-    def test_marks_through_tmutil_in_batches(self):
+    def test_marks_each_folder_found(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = self.tree(tmp)
-            run = mock.Mock()
-            with mock.patch.object(script, "TM_BATCH", 2), \
-                    mock.patch.object(script, "has_time_machine_mark", return_value=False):
-                self.assertEqual(script.mark_for_time_machine(self.RULES, home, run=run), 0)
-            self.assertEqual([len(call.args[0]) - 2 for call in run.call_args_list], [2, 2])
-            self.assertEqual(run.call_args_list[0].args[0][:2], ["/usr/bin/tmutil", "addexclusion"])
+            marked = []
+            with mock.patch.object(script, "has_time_machine_mark", return_value=False):
+                self.assertEqual(script.mark_for_time_machine(self.RULES, home, mark=marked.append), 0)
+            self.assertEqual(len(marked), 4)
+
+    def test_a_read_only_folder_is_reported_and_the_rest_marked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = self.tree(tmp)
+            marked = []
+
+            def mark(path):
+                if path.name == ".pyenv":
+                    raise PermissionError(13, "no")
+                marked.append(path)
+            with mock.patch.object(script, "has_time_machine_mark", return_value=False), \
+                    mock.patch("builtins.print") as out:
+                self.assertEqual(script.mark_for_time_machine(self.RULES, home, mark=mark), 0)
+            self.assertEqual(len(marked), 3)
+            self.assertIn(".pyenv", out.call_args_list[-1].args[0])
+
+    def test_the_mark_is_the_one_time_machine_reads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "x"
+            folder.mkdir()
+            self.assertFalse(script.has_time_machine_mark(folder))
+            script.set_time_machine_mark(folder)
+            self.assertTrue(script.has_time_machine_mark(folder))
+            self.assertIn(b"com.apple.backupd", script.TM_VALUE)
 
     def test_a_fragment_of_several_folders_is_refused(self):
         with self.assertRaises(ValueError):

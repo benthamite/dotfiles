@@ -2,7 +2,6 @@
 name: gitguardian-triage
 description: Triage and remediate GitGuardian secret incidents. Use for gitguardian/GG triage, secret audit, rotating leaked secrets, processing incidents, or clearing the GitGuardian dashboard.
 user-invocable: true
-model: opus
 ---
 
 # GitGuardian triage and remediation

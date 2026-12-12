@@ -416,7 +416,8 @@ release creation. Preparation alone grants no publication authority.
 
 The paired =triage-personal-todos= skill keeps brief-only requests read-only,
 binds the personal corpus and canonical repository, and verifies current task
-evidence before selection. Confirmed completion uses the shared helper's
+evidence before selection. Since 2026-12-12 it excludes any organization's
+project material without naming Epoch. Confirmed completion uses the shared helper's
 prepared update, with Org workflow/date checks and explicit rollback limits.
 The engine is a separate private dependency configured, with excluded roots, in
 =~/.config/triage-notes/config.json=; the launcher never discovers or copies it

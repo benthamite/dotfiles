@@ -1,6 +1,6 @@
 ---
 name: triage-personal-todos
-description: Triage personal Org TODOs or choose what to do next in a selected personal notes repository; brief-only requests stay read-only. Not for Epoch tasks. Assign missing 1–9 priorities when requested, preserve existing ones, assess actionability, and brief one task.
+description: Triage personal Org TODOs or choose what to do next in a selected personal notes repository; brief-only requests stay read-only. Assign missing 1–9 priorities when requested, preserve existing ones, assess actionability, and brief one task.
 user-invocable: true
 ---
 
@@ -25,7 +25,7 @@ main personal notes repository is `~/repos/notes`. Do not assume a basename prov
 ownership, or scan every personal repository to answer a single-repository
 request. State the selected root and scope first.
 
-Epoch work belongs to its available `triage-project-todos` workflow, including
+An employer's or organization's project material is out of scope, including
 moved checkouts, worktrees and symlink aliases. Canonical path checks and the
 project's ownership instructions matter; a `personal-notes` corpus label is
 not permission to use a personal rubric on employer material.

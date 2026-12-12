@@ -997,9 +997,10 @@ markup; citation lookup failures do not justify deletion, and URL cleanup keeps
 functional query parameters. Inline edits and read-only reviews stay in scope.
 Calling workflows invoke it explicitly; it is no longer a =wikipedia-article= phase.
 
-Org task triage is split across two skills over one engine. =triage-personal-todos=
-here owns personal notes; the project-local =triage-project-todos= in the Epoch
-workspace owns Epoch work. =bin/triage-notes= loads its owner-supplied engine
+Org task triage for personal notes is =triage-personal-todos=. Since 2026-12-12
+it no longer names Epoch, which Pablo left: any organization's project material
+is out of its scope (the Epoch workspace had its own =triage-project-todos=
+over the same engine). =bin/triage-notes= loads its owner-supplied engine
 and excluded roots from =~/.config/triage-notes/config.json=, then binds
 personal commands and artifacts to their corpus; project ownership still needs
 checking beyond a corpus label. Index/worktree publication uses snapshot checks

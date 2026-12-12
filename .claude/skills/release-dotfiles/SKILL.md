@@ -540,6 +540,24 @@ and any unresolved gate. Remove this workflow's temporary report, review
 material, lockfile candidate and notes only after verification or a deliberate
 abort; preserve them for a pending resume.
 
+Then check that `codex/hooks.json` runs the live profile's Codex hook wrapper.
+Its eight `codex-hook-wrapper` commands name one profile directory
+(`~/.config/emacs-profiles/<profile>/elpaca/sources/codex/bin/codex-hook-wrapper`),
+and nothing updates them when the live profile changes: only `codex-mode`
+regenerates them, and this configuration never turns it on. When the profile
+they name differs from the one `.current-profile` names:
+
+1. Confirm the live profile's wrapper exists and is executable.
+2. In a dotfiles worktree, replace the old profile directory with the live one
+   in those eight commands only, check that the file still parses as JSON, and
+   land it (`bin/dotfiles-worktree finish`).
+3. Tell the user that Codex now skips those eight hooks until they are trusted
+   again: Codex trusts a hook by its exact definition, so in a Codex session
+   they open `/hooks` and trust each changed entry.
+
+When the user has not moved to the new profile yet, say that this step is still
+due and why, so it is done after the move.
+
 For access, network or Emacs-query failures, diagnose the exact error and use
 available authorized recovery paths. Do not label every 403 as rate limiting,
 switch credentials speculatively or claim success with an unmeasured gate.

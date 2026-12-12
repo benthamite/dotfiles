@@ -1576,9 +1576,12 @@ the event's required empty matcher. Stop and compact events forward lifecycle
 state; they do not create a Claude Notification event. The wrapper calls Emacs
 through the =emacsclient= shim. Only =PermissionRequest= waits for an answer,
 for at most =codex-hook-answer-timeout= seconds; the other events are sent in
-the background, so a stalled Emacs server never holds up a Codex turn. After
-loading a different profile, =(codex--ensure-hooks-json)= rewrites the wrapper
-paths.
+the background, so a stalled Emacs server never holds up a Codex turn. The wrapper
+paths name one profile, and nothing updates them by itself: only =codex-mode=
+runs =(codex--ensure-hooks-json)=, and this configuration never turns it on.
+The =release-dotfiles= skill's last step repoints them at the live profile in a
+worktree; Codex then skips the eight changed hooks until they are trusted again
+in =/hooks= (2026-12-12).
 
 =rules/default.rules= is the native command policy. Hook allow/deny decisions
 supplement it; allowing one layer does not bypass another guard or authorize an

@@ -279,7 +279,7 @@ data, which is printed into the message."
 ;; Workaround (2026-12-07): Forge pulls (`forge--pull') send GraphQL
 ;; requests without an errorback, so ghub signals their failure inside a
 ;; network callback, where it only reaches *Messages*.  The scheduled jobs
-;; that pull Forge topics (Tlön's and Epoch's) would then fail silently
+;; that pull Forge topics (Tlön's) would then fail silently
 ;; (dotfiles claude/context/repair.md, principle 4).  So a request started
 ;; while a scheduled job runs is tagged with that job, and its failure is
 ;; reported under it at ghub's single failure point.  Requests with their

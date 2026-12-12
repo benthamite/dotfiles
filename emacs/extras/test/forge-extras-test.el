@@ -663,14 +663,14 @@
       (let ((scheduled (ghub--make-graphql-req))
             (own-errorback (ghub--make-graphql-req :errorback #'ignore))
             (unscheduled (ghub--make-graphql-req)))
-        (let ((simple-extras-scheduled-job-current 'epoch-pull-forge-repos))
+        (let ((simple-extras-scheduled-job-current 'tlon-pull-issues-in-all-repos))
           (forge-extras--tag-scheduled-request scheduled)
           (forge-extras--tag-scheduled-request own-errorback))
         (forge-extras--tag-scheduled-request unscheduled)
         (dolist (req (list scheduled own-errorback unscheduled))
           (forge-extras--report-scheduled-request-failure
            req '(((message . "Could not resolve to a Repository")))))))
-    (should (equal (mapcar #'car reported) '(epoch-pull-forge-repos)))
+    (should (equal (mapcar #'car reported) '(tlon-pull-issues-in-all-repos)))
     (should (string-match-p "Could not resolve" (cdar reported)))
     (should (advice-member-p #'forge-extras--tag-scheduled-request 'ghub--graphql-retrieve))
     (should (advice-member-p #'forge-extras--report-scheduled-request-failure

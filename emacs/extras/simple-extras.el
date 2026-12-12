@@ -1617,8 +1617,8 @@ dropped."
 ;; - the steps of `midnight-hook', which run once a day
 ;;   (`simple-extras-scheduled-job-immediate', saved with the job by the
 ;;   steps that fail later in a sentinel or callback);
-;; - the jobs in `simple-extras-scheduled-job-immediate-jobs': the Tlön and
-;;   Epoch Forge pulls and Tlön's database refresh, which run on idle timers
+;; - the jobs in `simple-extras-scheduled-job-immediate-jobs': the Tlön
+;;   Forge pull and Tlön's database refresh, which run on idle timers
 ;;   of one hour or more (the audit counts them only when they repeat:
 ;;   `emacs_jobs' in launchd's registry/jobs.json); and the failures
 ;;   org-linear, agent-auto and wikipedia report once per condition, under

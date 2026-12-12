@@ -24,7 +24,7 @@ This package addresses two specific annoyances:
 - The default modeline format does not show how many pomodoros have been completed in the current session. The function ~org-extras-pomodoro-format-timer~ enriches the display with a pomodoro count ([[#h:timer-formatting][Timer formatting]]).
 - When a pomodoro is killed prematurely, the original notification includes a humorous but distracting message. A patch silences this in favor of a clean, empty notification body ([[#h:killed-notification][Silencing the killed notification]]).
 
-It also adds a break lock, which covers the screen when a pomodoro finishes until an NFC tag elsewhere in the house is tapped with the phone ([[#h:break-lock][Break lock]]). The tap starts the break, and the next pomodoro starts by itself when the break finishes, if you agree to it on the phone ([[#h:auto-start][Automatic start]]).
+It also adds a break lock, which covers the screen when a pomodoro finishes until an NFC tag elsewhere in the house is tapped with the phone ([[#h:break-lock][Break lock]]). After the tap, the next pomodoro starts by itself when the break finishes, if you agree to it on the phone ([[#h:auto-start][Automatic start]]).
 
 The package depends on =el-patch= for modifying built-in behavior.
 
@@ -76,13 +76,12 @@ The user option ~org-pomodoro-extras-break-lock-command~ is the command to run, 
 :CUSTOM_ID: h:auto-start
 :END:
 
-While ~org-pomodoro-extras-break-lock-mode~ is on, the next pomodoro starts without a command, in three steps:
+While ~org-pomodoro-extras-break-lock-mode~ is on, the next pomodoro starts without a command, in two steps:
 
-1. When the break lock ends, a break starts, and the mode line counts it down. It has the length ~org-pomodoro~ gives its breaks and replaces the break that started when the pomodoro finished, so the break is counted from the tap. Every way the lock can end counts: a tap, the emergency passage, a Home Assistant outage or a failure.
-2. At the same moment a notification on the phone asks whether another pomodoro should start after the break, with a Yes and a No button.
-3. When the break finishes, a pomodoro starts on the task clocked last, provided you pressed Yes. It starts as though ~org-pomodoro~ had been called on the task's heading, so ~org-pomodoro-started-hook~ runs there. A notification names the task.
+1. When the break lock ends, a notification on the phone asks whether another pomodoro should start after the break, with a Yes and a No button. The break is the one ~org-pomodoro~ started when the pomodoro finished; it is left as it is. Every way the lock can end counts: a tap, the emergency passage, a Home Assistant outage or a failure.
+2. When the break finishes, a pomodoro starts on the task clocked last, provided you pressed Yes. It starts as though ~org-pomodoro~ had been called on the task's heading, so ~org-pomodoro-started-hook~ runs there. A notification names the task.
 
-Nothing starts without a Yes. After a No, the break runs to its end and nothing follows. If the break finishes before you answer, Emacs says that the pomodoro waits for the answer, and it starts when you press Yes. If the phone could not be asked, Emacs says so and nothing starts; call ~org-pomodoro~ yourself. The question is removed from the phone when you start or stop a pomodoro yourself, and when ~org-pomodoro-extras-auto-start-limit~ is reached.
+Nothing starts without a Yes. After a No, the break runs to its end and nothing follows. If the break finishes before you answer, or had finished before the lock ended, Emacs says that the pomodoro waits for the answer, and it starts when you press Yes. If the phone could not be asked, Emacs says so and nothing starts; call ~org-pomodoro~ yourself. The question is removed from the phone when you start or stop a pomodoro yourself, and when ~org-pomodoro-extras-auto-start-limit~ is reached.
 
 If the task clocked last is done, or if no task was clocked before, Emacs asks in the minibuffer which task to work on, and offers none as the default. The candidates are the refile targets. If you quit the prompt, no pomodoro starts.
 
@@ -90,12 +89,12 @@ The pomodoro starts only when you are at the computer. If the computer has not b
 
 The sequence only continues a recent pomodoro. Nothing starts when the lock ends, or you come back, more than ~org-pomodoro-extras-auto-start-limit~ minutes after the last pomodoro finished, or when no pomodoro has finished since Emacs started. This is logged in =*Messages*=.
 
-A break that finishes while the lock is still up starts nothing, because the lock's end starts a new break.
+A break that finishes while the lock is still up starts nothing: the question comes when the lock ends, and a Yes then starts the pomodoro at once.
 
 To stop the sequence, press No on the phone, stop the break with ~org-pomodoro~ before it finishes, or stop the new pomodoro once it has started, which also removes its clock entry.
 
 #+vindex: org-pomodoro-extras-auto-start
-The user option ~org-pomodoro-extras-auto-start~ says whether the break and the next pomodoro start by themselves. The default is t. Set it to nil to have neither.
+The user option ~org-pomodoro-extras-auto-start~ says whether the next pomodoro starts by itself. The default is t. Set it to nil to ask nothing and start nothing.
 
 #+vindex: org-pomodoro-extras-ask-command
 The user option ~org-pomodoro-extras-ask-command~ is the command that asks the question, as a list of the program and its arguments. The default is =bin/pomodoro-ask-next= in the dotfiles repository, which sends the question to the phone through Home Assistant; its =--service= argument names the phone's notify service. Set the option to nil to start the next pomodoro without asking.

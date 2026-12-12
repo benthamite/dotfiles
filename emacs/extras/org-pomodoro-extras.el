@@ -26,7 +26,7 @@
 
 ;; Extensions for `org-pomodoro', including a lock that covers the screen when
 ;; a pomodoro finishes until an NFC tag elsewhere in the house is tapped, and
-;; the start of the next pomodoro after the break that the tap begins.
+;; the start of the next pomodoro when the break finishes, if you agree.
 
 ;;; Code:
 
@@ -50,9 +50,9 @@ A list of the program and its arguments."
 
 (defcustom org-pomodoro-extras-auto-start t
   "Whether the next pomodoro starts by itself after the break lock ends.
-If non-nil, a break starts when the lock ends, and a pomodoro starts when that
-break finishes, provided you agree to it as `org-pomodoro-extras-ask-command'
-describes."
+If non-nil, a pomodoro starts when the break that followed the last pomodoro
+finishes, or when the lock ends if that is later, provided you agree to it as
+`org-pomodoro-extras-ask-command' describes."
   :type 'boolean
   :group 'org-pomodoro-extras)
 
@@ -114,7 +114,7 @@ updated."
 ;;;###autoload
 (define-minor-mode org-pomodoro-extras-break-lock-mode
   "Lock the screen after each pomodoro until the break tag is tapped.
-A break then starts, and the next pomodoro after it, as
+The next pomodoro then starts when the break finishes, as
 `org-pomodoro-extras-auto-start' describes.  Turning the mode off does not
 remove a lock that has already started."
   :global t
@@ -151,7 +151,7 @@ remove a lock that has already started."
 (defun org-pomodoro-extras--break-lock-sentinel (process _event)
   "Report how the break lock PROCESS ended and kill its buffer.
 Only a failure reaches the echo area; the lock itself announces an outage.
-Then start the break that the next pomodoro follows."
+Then ask about the next pomodoro."
   (unless (process-live-p process)
     (let* ((buffer (process-buffer process))
 	   (output (if (buffer-live-p buffer)
@@ -163,7 +163,7 @@ Then start the break that the next pomodoro follows."
       (message (if succeeded "Break lock ended: %s" "Break lock failed: %s") output)
       (when (buffer-live-p buffer)
 	(kill-buffer buffer)))
-    (org-pomodoro-extras--start-rest)))
+    (org-pomodoro-extras--ask-after-lock)))
 
 ;;;;; Automatic start
 
@@ -171,25 +171,23 @@ Then start the break that the next pomodoro follows."
   "Record that a pomodoro has just finished."
   (setq org-pomodoro-extras--last-finished (current-time)))
 
-(defun org-pomodoro-extras--start-rest ()
-  "Start the break that the next pomodoro follows, and ask about that pomodoro.
-The break has the length `org-pomodoro' gives its breaks and replaces a running
-one.  Do nothing while a pomodoro runs or when no pomodoro finished recently."
+(defun org-pomodoro-extras--ask-after-lock ()
+  "Ask whether the next pomodoro should start, now that the lock has ended.
+Leave a running break alone: the pomodoro follows it.  Do nothing while a
+pomodoro runs or when no pomodoro finished recently."
   (when (and org-pomodoro-extras-break-lock-mode
 	     org-pomodoro-extras-auto-start
 	     (not (memq org-pomodoro-state '(:pomodoro :overtime))))
     (if (not (org-pomodoro-extras--finished-recently-p))
 	(org-pomodoro-extras--log-too-late)
       (org-pomodoro-extras--cancel-auto-start)
-      (org-pomodoro-start
-       (if (eq org-pomodoro-state :long-break) :long-break :short-break))
       (org-pomodoro-extras--ask))))
 
 (defun org-pomodoro-extras--ask ()
   "Ask on the phone whether the next pomodoro should start.
 If `org-pomodoro-extras-ask-command' is nil, take the answer to be yes."
   (if (null org-pomodoro-extras-ask-command)
-      (setq org-pomodoro-extras--answer 'yes)
+      (org-pomodoro-extras--accept)
     (let ((default-directory (expand-file-name "~/")))
       (setq org-pomodoro-extras--ask-process
 	    (make-process
@@ -230,10 +228,8 @@ Its last line is the answer.  Anything but yes, no and unanswered is a failure
 to ask, which is reported."
   (pcase (car (last (split-string output "\n" t)))
     ("yes"
-     (setq org-pomodoro-extras--answer 'yes)
      (org-pomodoro-extras--log-answer "accepted")
-     (unless (org-pomodoro-active-p)
-       (org-pomodoro-extras--await-return)))
+     (org-pomodoro-extras--accept))
     ((or "no" "unanswered")
      (setq org-pomodoro-extras--answer 'no)
      (org-pomodoro-extras--log-answer "declined or left unanswered"))
@@ -241,6 +237,13 @@ to ask, which is reported."
      (setq org-pomodoro-extras--answer 'failed)
      (org-pomodoro-extras--report-not-started
       (format "your phone could not be asked (%s)" output)))))
+
+(defun org-pomodoro-extras--accept ()
+  "Record that the next pomodoro should start.
+If the break is already over, start waiting for you to be at the computer."
+  (setq org-pomodoro-extras--answer 'yes)
+  (unless (org-pomodoro-active-p)
+    (org-pomodoro-extras--await-return)))
 
 (defun org-pomodoro-extras--log-answer (answer)
   "Log ANSWER, a phrase that says how the question was answered."
@@ -262,8 +265,8 @@ to ask, which is reported."
 
 (defun org-pomodoro-extras--await-return ()
   "Start the next pomodoro as soon as you are at the computer, if you agreed.
-Run when a break finishes.  Do nothing while the break lock is running, because
-its end starts a new break.  If the question is still open, say so: the
+Run when a break finishes.  Do nothing while the break lock is running: the
+question is asked when it ends.  If the question is still open, say so: the
 pomodoro then waits for the answer."
   (org-pomodoro-extras--cancel-wait)
   (when (and org-pomodoro-extras-auto-start

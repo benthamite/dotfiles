@@ -290,8 +290,8 @@ class ChromeProfileOpenTest(unittest.TestCase):
                 chrome_root,
                 {
                     "Profile 2": {
-                        "name": "Epoch",
-                        "user_name": "pablo@epoch.ai",
+                        "name": "Work",
+                        "user_name": "owner@work.example",
                     },
                     "Profile 4": {
                         "name": "Trajectory Labs",
@@ -300,17 +300,17 @@ class ChromeProfileOpenTest(unittest.TestCase):
                 },
             )
 
-            self.mod.write_alias_config(config_path, chrome_root, "epoch", "Profile 2")
+            self.mod.write_alias_config(config_path, chrome_root, "work", "Profile 2")
             self.mod.write_alias_config(
                 config_path, chrome_root, "trajectory", "Profile 4"
             )
 
-            epoch = self.mod.load_alias_config(config_path, "epoch", chrome_root)
+            work = self.mod.load_alias_config(config_path, "work", chrome_root)
             trajectory = self.mod.load_alias_config(
                 config_path, "trajectory", chrome_root
             )
 
-        self.assertEqual(epoch.profile_directory, "Profile 2")
+        self.assertEqual(work.profile_directory, "Profile 2")
         self.assertEqual(trajectory.profile_directory, "Profile 4")
 
     def test_load_alias_fails_closed_when_alias_missing(self):
@@ -331,8 +331,8 @@ class ChromeProfileOpenTest(unittest.TestCase):
                 config_path, chrome_root, "trajectory", "Profile 4"
             )
 
-            with self.assertRaisesRegex(self.mod.ConfigError, "Alias 'epoch'"):
-                self.mod.load_alias_config(config_path, "epoch", chrome_root)
+            with self.assertRaisesRegex(self.mod.ConfigError, "Alias 'work'"):
+                self.mod.load_alias_config(config_path, "work", chrome_root)
 
     def test_load_alias_fails_closed_when_profile_no_longer_exists(self):
         with tempfile.TemporaryDirectory() as temp_dir:

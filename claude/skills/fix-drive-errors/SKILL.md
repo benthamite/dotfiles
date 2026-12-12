@@ -80,33 +80,7 @@ link; follow the secrets context before handling credentials.
   current account access. Use the mapped Google tools and explicit account from
   `claude/context/service-access.md` and `claude/context/google-services.md`
   to verify the original document and cause. Read the secrets context first if
-  credential handling becomes necessary. Do not treat every Google-file error
-  as an Epoch `.gdoc`.
-
-### Epoch Google Docs pointer replacement
-
-Use this route only for a verified Google Docs document intended to open in
-Epoch and an authorized replacement of its rejected personal-root pointer.
-It does not support Sheets, Slides, or another account.
-
-1. Preserve the exact document ID and original pointer bytes/identity. Inspect
-   the destination and existing trusted `epoch-doc:` handler/profile route;
-   do not install/rebind handlers, alter Chrome aliases, change sharing, or
-   duplicate the cloud document as an implicit repair.
-2. Run `epoch-doc-link create DOC_ID PATH.url` with literal, quoted arguments.
-   It creates a regular Internet Shortcut containing
-   `epoch-doc:///document/DOC_ID`, not a plain HTTPS shortcut. An identical
-   existing file is reusable; a conflicting destination must be preserved.
-3. Verify the actual saved `.url` opening route through the OS handler into the
-   configured Epoch Chrome profile, and observe the correct document and
-   account. `epoch-doc-link open` takes the custom URI, not the file path;
-   invoking it directly bypasses the file/handler route. A zero exit status,
-   login page, or profile label alone does not prove successful document access.
-   Use `end-to-end` for this live acceptance, within the authorized scope.
-4. Only after that check, recheck that the original pointer is unchanged and
-   trash it if deletion was authorized. Preserve it if verification is blocked
-   or it changed. Verify the replacement syncs if cloud availability is part
-   of the requirement; local creation alone does not establish that.
+  credential handling becomes necessary.
 
 Google documents pointer corruption and unsupported desktop copying as other
 possible causes; its generic recovery actions do not override this skill's

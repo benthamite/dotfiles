@@ -156,5 +156,23 @@ class InterpreterAndDiscoveryTests(AuditCase):
                     "pbpaste | head -c 20", "security find-generic-password -w -s x"])
 
 
+class ProcessListingTests(AuditCase):
+    """`ps` with safe columns may take its process IDs from a plain pgrep."""
+
+    def test_ps_of_the_processes_a_pgrep_finds(self):
+        self.check(r"Process arguments and environments can contain credentials", cwd="/",
+            allowed=["ps -o pid,comm -p $(pgrep -x Emacs)", 'ps -o pid=,ppid= -p "$(pgrep -f \'[w]orker.py\')"',
+                     "ps -o pid,etime -p $(pgrep -n -x Emacs)", 'ps -o pid=,ppid= -p "$q"', "ps -o pid=,ppid= -p 123"],
+            denied=["ps aux", "ps -ef", "ps -o command", "ps -axo pid,command", "ps -o pid,args= -p 1", "pgrep -fl emacs",
+                    "pgrep -a emacs",
+                    # The substitution must be one pgrep that prints process IDs and nothing else.
+                    "ps -o pid,comm -p $(pgrep -l Emacs)", "ps -o pid,comm -p $(pgrep -d ' -o command ' Emacs)",
+                    "ps -o pid,comm -p $(pgrep -x Emacs; echo -o command)", "ps -o pid,comm -p $(cat pids.txt)",
+                    'ps -o pid,comm -p $(pgrep -x "$NAME")', "ps -o pid,comm $(pgrep -x Emacs)",
+                    "ps -o pid,args -p $(pgrep -x Emacs)", "ps -p $(pgrep -x Emacs)",
+                    # Unquoted, a variable could split into further options (decided 7 December).
+                    "ps -o pid=,ppid= -p $q"])
+
+
 if __name__ == "__main__":
     unittest.main()

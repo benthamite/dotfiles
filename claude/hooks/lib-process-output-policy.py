@@ -56,17 +56,43 @@ def fields(value):
 # only where they parse it as that option's value (`pgrep -u -P "$X"` is not).
 PID = "\x01pid"
 
-def literal_pids(base, arguments):
+def prints_only_pids(inner):
+    """Whether INNER, the text of a `$(...)`, is one plain pgrep that can print
+    nothing but process IDs: `pgrep -x Emacs`, `pgrep -f '[w]orker.py'`.
+
+    Only the matching flags -f, -x, -n, -o and -i and one literal pattern are
+    accepted. A listing flag (-l, -a) would add names or arguments, and -d
+    sets a delimiter, which could spell a further ps option.
+    """
+    try:
+        pipelines = TOKENS._split_simple(TOKENS._tokenize(inner.strip()))
+    except TOKENS.Deny:
+        return False
+    if len(pipelines) != 1 or len(pipelines[0]) != 1:
+        return False
+    words = pipelines[0][0].words
+    if not words or words[0].text != "pgrep" or pipelines[0][0].assignments:
+        return False
+    flags = [word for word in words[1:] if word.text.startswith("-")]
+    patterns = [word for word in words[1:] if not word.text.startswith("-")]
+    return (all(re.fullmatch(r"-[fxnoi]+", word.text) and not word.quoted for word in flags)
+            and len(patterns) == 1 and not patterns[0].expands and "\x00" not in patterns[0].text)
+
+def literal_pids(base, arguments, captures=()):
     """ARGUMENTS with each variable that may be a process ID replaced by PID.
 
     The variable must be the whole, double-quoted value of `-p` (ps) or `-P`
     (pgrep): unquoted, it could split into further options. `$$` and `$!` are
-    always numbers.
+    always numbers. So is the output of a `$(pgrep ...)` in CAPTURES that
+    prints only process IDs (prints_only_pids), quoted or not.
     """
     result = []
     for index, word in enumerate(arguments):
         previous = arguments[index - 1].text if index else ""
         quoted = re.fullmatch(r'"\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\}|[0-9$!])"', word.raw)
+        lifted = re.fullmatch(r"\x00SUBST([0-9]+)\x00", word.text)
+        if lifted and int(lifted[1]) < len(captures):
+            quoted = quoted or prints_only_pids(captures[int(lifted[1])].inner)
         if previous == ("-p" if base == "ps" else "-P") and (quoted or word.raw in {"$$", "$!"}):
             word = TOKENS.Word(PID, True, False, PID)
         result.append(word)
@@ -469,8 +495,8 @@ def classify(source, depth=0):
                 if base in {"cat", "head", "tail", "less", "more", "od", "xxd", "strings", "grep", "rg", "sed", "awk"} and any(re.search(r"/proc/[^\s]+/(?:cmdline|environ)(?:$|/)", word.text) for word in arguments + [TOKENS.Word(r.target.strip("\"'"), False, False, r.target) for r in simple.redirects if r.op.startswith("<")]):
                     raise Denied("process command-line and environment files can expose credentials")
                 if base in {"ps", "pgrep"}:
-                    arguments = literal_pids(base, arguments)
-                    if any(word.expands or "\x00" in word.text for word in arguments): raise Denied('dynamic process-listing options cannot be classified; a variable is accepted only as a quoted process ID, as in ps -o pid,comm -p "$PID"')
+                    arguments = literal_pids(base, arguments, captures)
+                    if any(word.expands or "\x00" in word.text for word in arguments): raise Denied('dynamic process-listing options cannot be classified; a variable is accepted only as a quoted process ID, as in ps -o pid,comm -p "$PID", and a substitution only as ps -o pid,comm -p $(pgrep -x NAME)')
                     (check_ps if base == "ps" else check_pgrep)([word.text for word in arguments])
                 elif base in SHELLS:
                     for index, word in enumerate(arguments):

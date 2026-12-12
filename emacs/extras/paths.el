@@ -464,9 +464,9 @@ This should be the path you set `org-directory' to."
   (mapcar (lambda (name)
             (file-name-as-directory
              (file-name-concat paths-dir-personal-repos name)))
-          '("notes" "bibliographic-notes" "people" "epoch-notes" "dotfiles"
-            "tlon-notes" "home" "forethought-notes" "journal" "android"
-            "fias-notes" "finance" "bibliography" "ledger" "shopping"))
+          '("notes" "bibliographic-notes" "people" "dotfiles" "tlon-notes"
+            "home" "forethought-notes" "journal" "android" "fias-notes"
+            "finance" "bibliography" "ledger" "shopping"))
   "Directories outside `paths-dir-org' that hold Org notes.
 These repositories lived under `paths-dir-org' until they moved to
 `paths-dir-personal-repos'.  Code that reads Org notes from

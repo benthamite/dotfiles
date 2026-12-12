@@ -47,7 +47,6 @@ User options
 * Clock report parameters::
 * Participant exclusion regexp::
 * Babel evaluation languages::
-* Epoch meeting notes::
 
 Commands
 
@@ -128,7 +127,6 @@ Links and sorting
 
 * Sorting links::
 * Copying EWW content as Org::
-* Opening the meeting note for a Google Doc::
 
 Babel and encryption
 
@@ -264,7 +262,6 @@ improve clock resolution@comma{} agenda file handling@comma{} and citation inser
 * Clock report parameters::
 * Participant exclusion regexp::
 * Babel evaluation languages::
-* Epoch meeting notes::
 @end menu
 
 @node Agenda file exclusions
@@ -394,20 +391,6 @@ is needed (@ref{Babel and encryption, , Babel and encryption}).  Every other lan
 The default value is @samp{("emacs-lisp" "python")}.  Add additional
 language names (such as @samp{"shell"} or @samp{"ruby"}) if you trust their
 evaluation in your workflow.
-
-@node Epoch meeting notes
-@section Epoch meeting notes
-
-@vindex org-extras-epoch-meetings-directory
-@vindex org-extras-epoch-doc-id-properties
-The user option @code{org-extras-epoch-meetings-directory} is the directory
-of private Epoch meeting notes that
-@code{org-extras-epoch-open-meeting-for-doc} searches
-(@ref{Opening the meeting note for a Google Doc, , Opening the meeting note for a Google Doc}).  It defaults to
-the @samp{meetings/} subdirectory of @code{paths-dir-epoch}.  The user option
-@code{org-extras-epoch-doc-id-properties} lists the Org properties that
-record a meeting's source Google Doc: @samp{GEMINI_DOC_ID}@comma{} @samp{GOOGLE_DOC_ID}
-and @samp{GDOCS_DOCUMENT_ID} by default.
 
 @node Commands
 @chapter Commands
@@ -1119,10 +1102,10 @@ duration of the scan it prunes saved entries for excluded paths@comma{} drops
 them from the files passed in and from @code{org-id-extra-files}@comma{} and filters
 @code{org-agenda-files} and @code{org-buffer-list} so excluded files do not get
 scanned via Org's implicit agenda-file or ``open Org files'' sources.
-Without it@comma{} a direct scan read the test fixtures that @code{org-id-extra-files}
-collects from the Epoch workspace and the legacy Dropbox copy of the user
-configuration that profile builds keep open@comma{} and reported every ID they
-share with the notes they copy as a duplicate.
+Without it@comma{} a direct scan read test fixtures that @code{org-id-extra-files}
+collected and the legacy Dropbox copy of the user configuration that
+profile builds keep open@comma{} and reported every ID they share with the notes
+they copy as a duplicate.
 
 The companion function @code{org-extras-id-update-id-locations-background}
 runs the same update with @code{debug-on-error} locally disabled.  It is for
@@ -1245,7 +1228,6 @@ skipped.
 @menu
 * Sorting links::
 * Copying EWW content as Org::
-* Opening the meeting note for a Google Doc::
 @end menu
 
 @node Sorting links
@@ -1275,19 +1257,6 @@ bullet characters are replaced with Org list markers (@samp{-}).
 
 This is an enhanced version of @code{org-eww-copy-for-org-mode} from the
 @samp{ol-eww} library.
-
-@node Opening the meeting note for a Google Doc
-@subsection Opening the meeting note for a Google Doc
-
-@findex org-extras-epoch-open-meeting-for-doc
-The command @code{org-extras-epoch-open-meeting-for-doc} visits the private
-Epoch meeting note made from a given Google Doc.  It prompts for a Docs
-URL or a bare document ID@comma{} offering the Org link@comma{} URL or ID at point as
-the default@comma{} and opens the first Org file under
-@code{org-extras-epoch-meetings-directory} whose properties record that
-document@comma{} at the matching property.  It signals an error when no note
-records it.  Shared workspace notes can refer to a meeting by its Google
-Doc alone@comma{} and this command resolves the reference to my private notes.
 
 @node Babel and encryption
 @section Babel and encryption

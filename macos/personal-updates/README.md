@@ -219,21 +219,31 @@ everyday model. Each `scan` therefore runs `personal-updates codex-model`,
 which compares the model pinned in `~/.codex` and every `~/.codex-*` home with
 the one listed model whose description in that account's catalog says "most
 capable" (the catalog has no field for capability). A home pinned to another
-model is reported by email to Pablo's personal address, through
-`claude/bin/gmail.py`, not through the `personal-updates` monitor: it is news,
-not a failure (Pablo, 2026-11-29). The email is sent once per finding and
-again only when its text changes. It is detection only: the pins are changed
-by hand, in every home.
+model is switched to it: the scan rewrites that one line of the home's
+`config.toml`, logs `codex model switched`, and sends Pablo nothing (Pablo,
+2026-12-12: he wants the best model and no message about it; until then the
+scan emailed him to change the pins by hand). The default home's file is
+`codex/config.toml` in the main dotfiles checkout, where a switch stays
+uncommitted in the working file, next to the entries Codex itself writes
+there; `dotfiles-worktree finish` refuses a commit that touches that file.
 
 The catalog is read live: `codex debug models` refreshes
 `models_cache.json`, and a cache older than a day is not trusted, because that
 command prints Codex's built-in list without any error when a home is signed
 out. A home whose own catalog cannot be read is compared with the best model
-the other homes report. When no home can be read for three scans in a row, or
-when no model or more than one carries the phrase, the email says the check
-cannot tell. A failed email fails the scan after its Homebrew steps have run.
-State lives in `~/.local/state/personal-updates/codex-model.json`.
-`codex-model --dry-run` prints the findings without saving or emailing.
+the other homes report.
+
+The scan cannot tell which model is best when no home can be read, or when no
+model or more than one carries the phrase. The catalog depends on the Codex
+version: an outdated Codex is not offered the newest model, yet its list
+already calls the previous one "previous generation" (2026-12-12: the 02:15
+scan ran Codex 0.177.0, the 03:00 fast lane then installed 0.177.3, and Pablo
+got an email that asked nothing of him). So while Homebrew offers a newer
+Codex the scan logs the state and waits. Otherwise it counts, and on the third
+scan in a row it fails, which hands the incident to the launchd responder, not
+to Pablo. State lives in `~/.local/state/personal-updates/codex-model.json`.
+`codex-model --dry-run` prints what it would switch without saving or changing
+anything.
 
 Claude Code uses its native installer and updater, outside Homebrew.
 The fast lane for Codex, additional entries in `fast-brew.txt`,

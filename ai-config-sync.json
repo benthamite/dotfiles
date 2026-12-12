@@ -636,44 +636,7 @@
       "note": "Claude TeammateIdle hook registered in mutable ~/.claude/settings.json: keeps an agent-team teammate busy while a background shell it launched still has a writer on its output file, working around Claude Code leaving teammates' completion notices undelivered. Codex has no agent teams, so there is no counterpart. See docs/plans/2026-10-10-teammate-idle-with-running-task.md."
     }
   ],
-  "mcp_servers": [
-    {
-      "name": "epoch-asana",
-      "scope": "epoch-project-local",
-      "claude_config": "{epoch_workspace}/.mcp.json",
-      "codex_config": "{epoch_workspace}/.codex/config.toml",
-      "claude_server": "asana",
-      "codex_server": "asana",
-      "compare_public_config": true,
-      "required_env": [
-        "ASANA_ACCESS_TOKEN",
-        "EPOCH_OP_BIN",
-        "NPX_BIN",
-        "EPOCH_ASANA_EXPECTED_EMAIL"
-      ],
-      "identity_checks": [
-        {
-          "label": "Claude Asana token resolves to pablo@epoch.ai",
-          "command": [
-            "{epoch_workspace}/scripts/check-asana-mcp-identity.sh",
-            "pablo@epoch.ai",
-            "{epoch_workspace}/.mcp.json",
-            "claude"
-          ]
-        },
-        {
-          "label": "Codex Asana token resolves to pablo@epoch.ai",
-          "command": [
-            "{epoch_workspace}/scripts/check-asana-mcp-identity.sh",
-            "pablo@epoch.ai",
-            "{epoch_workspace}/.codex/config.toml",
-            "codex"
-          ]
-        }
-      ],
-      "note": "Epoch's Asana MCP is local to the Epoch workspace checkout ({epoch_workspace} is EPOCH_WORKSPACE, ~/repos/epoch/ai-enablement on Pablo's machine since the 2026-10-06 split, which is also the code default). Both configs are untracked per-machine files; env pins EPOCH_OP_BIN (the op routing shim), NPX_BIN and EPOCH_ASANA_EXPECTED_EMAIL, since the server's child process lacks a shim-first PATH and must expose the same server to Claude Code and Codex with the Epoch Asana identity. The audit checks account identity via Asana /users/me and never compares or prints token values."
-    }
-  ],
+  "mcp_servers": [],
   "registrations": [
     {
       "tool": "Codex",

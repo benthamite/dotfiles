@@ -188,24 +188,6 @@ def add_claude_plugin_roots(
             )
 
 
-def epoch_skill_parents() -> list[tuple[Path, str, int]]:
-    """Return the Epoch notes roots whose skills apply in every directory.
-
-    The shared workspace comes first; `add_root` drops a duplicate by
-    resolved path should both variables name one directory.
-    """
-    return [
-        (env_path("EPOCH_WORKSPACE", HOME / "repos" / "epoch" / "ai-enablement"),
-         "epoch-workspace", 40),
-        (env_path("EPOCH_PRIVATE_ROOT", HOME / "repos" / "epoch-notes"), "epoch-private", 41),
-    ]
-
-
-def env_path(name: str, default: Path) -> Path:
-    value = os.environ.get(name, "").strip()
-    return Path(value).expanduser() if value else default
-
-
 def discover_roots(cwd: Path, tool: str) -> list[SkillRoot]:
     roots: list[SkillRoot] = []
     seen: set[tuple[str, str]] = set()
@@ -239,26 +221,6 @@ def discover_roots(cwd: Path, tool: str) -> list[SkillRoot]:
                 "claude",
                 f"project-local:{parent}",
                 10 + depth,
-            )
-
-    for epoch_root, source, priority in epoch_skill_parents():
-        if "codex" in wanted:
-            add_root(
-                roots,
-                seen,
-                epoch_root / ".codex" / "skills",
-                "codex",
-                source,
-                priority,
-            )
-        if "claude" in wanted:
-            add_root(
-                roots,
-                seen,
-                epoch_root / ".claude" / "skills",
-                "claude",
-                source,
-                priority,
             )
 
     if "codex" in wanted:
